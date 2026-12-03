@@ -31,6 +31,26 @@ describe("city art: every junction's ground is one planar partition", () => {
     for (const m of merges(track)) if (m.s1 - m.s0 < 0.5) never.add(`${m.fromStretch}:${m.lane}`);
     const asph = new THREE.Color(SURFACE_COLOUR.asphalt);
     const bad: string[] = [];
+    // the street network's ground (it takes over from the junction at the domain circle on the arms)
+    const { buildGround } = await import("./ground");
+    const { buildNetwork } = await import("./network");
+    const net = buildNetwork(ctx, buildGround(ctx));
+    net.updateMatrixWorld(true);
+    const netTris: { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3 }[] = [];
+    net.traverse((m) => {
+      // (the network's roads and casings are decals over the terrain: only its paint is left out)
+      if (!(m instanceof THREE.Mesh) || m.name === "net-paint") return;
+      const geo = m.geometry as THREE.BufferGeometry;
+      const pos = geo.getAttribute("position");
+      const idx = geo.index;
+      const n = (idx ? idx.count : pos.count) / 3;
+      for (let t = 0; t < n; t++) {
+        const v = [0, 1, 2].map((q) => new THREE.Vector3().fromBufferAttribute(pos, idx ? idx.getX(t * 3 + q) : t * 3 + q).applyMatrix4(m.matrixWorld)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+        const nrm = new THREE.Vector3().subVectors(v[1], v[0]).cross(new THREE.Vector3().subVectors(v[2], v[0])).normalize();
+        if (Math.abs(nrm.y) < 0.95) continue;
+        netTris.push({ a: v[0], b: v[1], c: v[2] });
+      }
+    });
 
     for (const ring of ringsOf(ctx)) {
       const rb = ring.rb;
@@ -284,7 +304,39 @@ describe("city art: every junction's ground is one planar partition", () => {
         }
       }
       if (step) bad.push(`${id}: ${step} steps in the carriageway at the domain circle (${fs})`);
-      if (seam > 3) bad.push(`${id}: ${seam} mismatches at the domain circle (${fm})`);
+
+      // --- 5. the perimeter: no strip of terrain between the junction's ground and the route's or
+      // the network's ground beyond the circle (where the ground goes on, it goes on at the circle) ---
+      const near = [...routeTris, ...netTris.filter((t) => Math.hypot(t.a.x - rb.cx, t.a.z - rb.cz) < R + 12)];
+      const outsideAt = (x: number, z: number, y: number | null): boolean => near.some((t) => {
+        const d = (t.b.z - t.c.z) * (t.a.x - t.c.x) + (t.c.x - t.b.x) * (t.a.z - t.c.z);
+        if (Math.abs(d) < 1e-12) return false;
+        const l1 = ((t.b.z - t.c.z) * (x - t.c.x) + (t.c.x - t.b.x) * (z - t.c.z)) / d;
+        const l2 = ((t.c.z - t.a.z) * (x - t.c.x) + (t.a.x - t.c.x) * (z - t.c.z)) / d;
+        const l3 = 1 - l1 - l2;
+        if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) return false;
+        return y === null || Math.abs(l1 * t.a.y + l2 * t.b.y + l3 * t.c.y - y) < 0.5;
+      });
+      const N = 720;
+      const per = (2 * Math.PI * R) / N;
+      let band = 0;
+      let fb = "";
+      for (let k = 0; k < N; k++) {
+        const a = (k / N) * Math.PI * 2;
+        const P = (r: number): [number, number] => [rb.cx + Math.cos(a) * r, rb.cz + Math.sin(a) * r];
+        const [xi, zi] = P(R - 0.3);
+        const li = cover(xi, zi)[0] ?? SURF.NONE;
+        // (a splitter island ends at the circle in a kerbed edge where the network's two streets
+        // part: the land between them is not a gap in the ground)
+        if (li === SURF.NONE || li === SURF.HARD || li === SURF.GREEN) continue;
+        const y = part.height(xi, zi);
+        if (outsideAt(...P(R + 0.3), null)) continue;
+        if (outsideAt(...P(R + 1.5), y) || outsideAt(...P(R + 3), y)) {
+          band++;
+          fb ||= `${SURF_NAME[li]} inside, terrain at ${P(R + 0.3).map((q) => q.toFixed(1)).join(",")}, ground again beyond`;
+        }
+      }
+      if (band * per > 1) bad.push(`${id}: ${(band * per).toFixed(1)} m of terrain showing in a strip just outside the circle (${fb})`);
     }
     expect(bad.slice(0, 60)).toEqual([]);
   }, 600_000);
