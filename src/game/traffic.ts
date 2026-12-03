@@ -147,7 +147,7 @@ export function flowAllows(o: Spawnish, layoutFn: LayoutFn, origin: LaneLayout):
   return true;
 }
 
-/** Is there a boundary where a lane changes flow (an oncoming lane meeting a ring) near `at`? */
+/** Is there a boundary where a lane changes flow (e.g. the other direction's lane meeting a ring) near `at`? */
 function flowChangeNear(at: number): boolean {
   const course = getCourse();
   if (!course) return false;
@@ -164,8 +164,9 @@ function laneCarries(o: Spawnish, layoutFn: LayoutFn, at: number): boolean {
   for (let i = 0; i < layout.offsets.length; i++) if (Math.abs((layout.offsets[i] ?? 0) - o.x) < LANE_DRIFT) lane = i;
   if (lane < 0) return false;
   const flow = layout.flow[lane] ?? 0;
-  // Nothing drives against the ring's direction on a roundabout (not even a scooter).
-  if (o.k > 0 && layoutFn === layoutAt && getCourse()?.track.sectionAt(at).roundabout != null) return false;
+  // Nothing drives against the ring's direction on a roundabout (not even a scooter): the runner
+  // goes round against the ring traffic, so everything there comes towards it.
+  if (o.k < 0 && layoutFn === layoutAt && getCourse()?.track.sectionAt(at).roundabout != null) return false;
   const kind = layout.kinds?.[lane] ?? "road";
   const walker = o.kind === "peaton" && flow === 0 && kind !== "road";
   if (o.kind !== "peaton" && o.kind !== "moto" && kind !== "road") return false;

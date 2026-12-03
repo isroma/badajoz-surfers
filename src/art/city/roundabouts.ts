@@ -60,7 +60,8 @@ export function ringsOf(ctx: CityCtx): Ring[] {
       cross += rx * f.tz - rz * f.tx;
       samples.push([Math.atan2(rz, rx), f.h]);
     }
-    out.push({ rb, y: n ? h / n : rb.h, dir: cross >= 0 ? 1 : -1, samples });
+    // (the runner goes round against the ring traffic, issue #40: the traffic turns the other way)
+    out.push({ rb, y: n ? h / n : rb.h, dir: cross >= 0 ? -1 : 1, samples });
   }
   cache.set(ctx, out);
   return out;
@@ -216,10 +217,12 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring, onRouteSpan:
     const t = Math.min(1, out / 6);
     return fh * (1 - t) + hr * t;
   };
+  /** When set, P puts every point at this height (a flush floor piece at the route's own level). */
+  let yFix: number | null = null;
   const P = (a: number, r: number, dy: number): THREE.Vector3 => {
     const x = rb.cx + Math.cos(a) * r;
     const z = rb.cz + Math.sin(a) * r;
-    return new THREE.Vector3(x, yAt(x, z) + dy, z);
+    return new THREE.Vector3(x, (yFix ?? yAt(x, z)) + dy, z);
   };
   // raised pavement / kerb pieces never on the runner's road or median lanes (any corner or centre)
   const roadLaneAt = (x: number, z: number): boolean => {
@@ -606,9 +609,12 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring, onRouteSpan:
   const pedRoute = (x: number, z: number): boolean => {
     const pr = ctx.track.project(x, z);
     if (Math.abs(pr.lateral) >= 12) return false;
-    if (ctx.track.layoutAt(pr.s).carriageways.length > 0) return false;
-    const sp = ctx.routeSpan(pr.s);
-    return pr.lateral > sp.lo - 1.0 && pr.lateral < sp.hi + 1.0;
+    // (a few metres either way too: a short ring clip starts right where a pedestrian street ends)
+    return [0, -4, 4].some((ds) => {
+      if (ctx.track.layoutAt(pr.s + ds).carriageways.length > 0) return false;
+      const sp = ctx.routeSpan(pr.s + ds);
+      return pr.lateral > sp.lo - 1.0 && pr.lateral < sp.hi + 1.0;
+    });
   };
   const pavePed = new THREE.Color(SURFACE_COLOUR.slabs);
   const nearRouteSurface = (x: number, z: number): boolean => {
@@ -828,11 +834,16 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring, onRouteSpan:
     const a1 = ((k + 1) / N) * Math.PI * 2;
     const am = (a0 + a1) / 2;
     const pm = P(am, rb.rOuter + 1.4, 0);
-    const pc = [P(a0, rb.rOuter + 0.4, 0), P(a1, rb.rOuter + 0.4, 0), P(a0, footR(rb), 0), P(a1, footR(rb), 0), pm];
+    // (edge midpoints too: a short pass clips the footprint between the corners)
+    const pc = [P(a0, rb.rOuter + 0.4, 0), P(a1, rb.rOuter + 0.4, 0), P(a0, footR(rb), 0), P(a1, footR(rb), 0), pm, P(am, footR(rb), 0), P(a0, rb.rOuter + 1.4, 0), P(a1, rb.rOuter + 1.4, 0)];
     if (pc.some((q) => pedRoute(q.x, q.z))) {
       // a pedestrian approach crosses here: one flush floor, no kerb or raised pavement across it
+      // (at the route's own height where the sector's middle lies: its corners may project onto
+      // another leg of a short corner clip, whose height differs)
       checked = false;
+      yFix = ctx.track.frameAt(ctx.track.project(pm.x, pm.z).s).h;
       sector(flat, a0, a1, rb.rOuter + 0.4, footR(rb) + 0.15, 0, pavePed);
+      yFix = null;
       checked = true;
       continue;
     }
@@ -840,8 +851,12 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring, onRouteSpan:
       const q = P(am, rb.rOuter + 1.4, 0);
       // a mouth is road (flush, out to where the arm / road.ts take over), except where walk-R crosses
       const cs = [P(a0, rb.rOuter + 0.4, 0), P(a1, rb.rOuter + 0.4, 0), P(a0, footR(rb), 0), P(a1, footR(rb), 0), q];
-      if (walkLane(q.x, q.z) && !cs.some((c0) => roadLaneAt(c0.x, c0.z))) sector(flat, a0, a1, rb.rOuter + 0.4, footR(rb), 0.035, pave); // walk-R: flush
-      else sector(flat, a0, a1, rb.rOuter + 0.4, footR(rb) + 0.15, 0, asphalt); // a hair past the circle: no sliver
+      if (walkLane(q.x, q.z) && !cs.some((c0) => roadLaneAt(c0.x, c0.z))) {
+        // walk-L / walk-R: flush (the corners were checked: never dropped as a raised piece)
+        checked = false;
+        sector(flat, a0, a1, rb.rOuter + 0.4, footR(rb), 0.035, pave);
+        checked = true;
+      } else sector(flat, a0, a1, rb.rOuter + 0.4, footR(rb) + 0.15, 0, asphalt); // a hair past the circle: no sliver
       continue;
     }
     const mid = P(am, rb.rOuter + 1.4, 0);

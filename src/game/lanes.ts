@@ -3,9 +3,11 @@
  * solver, bots, collisions) asks `layoutAt(distance)` (or an injected `LayoutFn`) where the lanes
  * are and which way traffic flows in them. Lanes are indices into `offsets` (0 = leftmost).
  *
- * Spain drives on the right: with the runner going forward (-Z), same-direction traffic (+1) is in
- * the right-hand lanes and oncoming traffic (-1) in the left-hand ones. 0 = no vehicles
- * (pedestrian streets: only scooters and street clutter).
+ * Spain drives on the right, and on the real lap the runner runs against the traffic (issue #40):
+ * the runner's own carriageway carries oncoming traffic (-1); the other direction of a two-way
+ * street (+1, the runner's way) is on its right. 0 = no vehicles (pavement, pedestrian streets:
+ * only scooters and street clutter). The zone layouts below (no course installed) are the old
+ * synthetic three lanes used by the unit tests.
  *
  * Pure: no three.js.
  */
@@ -264,9 +266,13 @@ interface Geometry {
   before: (MergeTrack["transitions"][number] | null)[];
   /** For each stretch, lane → the lane of the previous stretch that continues into it (-1: none). */
   pred: number[][];
-  /** Half length of the boundary blend at the start of each stretch, and the most it may grow to. */
-  halfIn: number[];
-  halfMax: number[];
+  /**
+   * The boundary blend at the start of each stretch: how far it reaches back into the previous
+   * stretch and on into this one. Symmetric where both stretches have room; a short stretch (a
+   * corner clip of a ring) takes at most a third of its length and the long neighbour the rest.
+   */
+  preIn: number[];
+  postIn: number[];
   /** Largest offset change of a lane that continues across the boundary at each stretch's start. */
   shiftIn: number[];
   /** By stretch, by lane: a lane that begins and opens out of its neighbour over [from, to]. */
@@ -305,7 +311,6 @@ function geometry(track: MergeTrack): Geometry {
     before[t.toIndex] = t;
   }
   const len = (k: number): number => st[k]!.toS - st[k]!.fromS;
-  const halfMax = st.map((_, k) => Math.min(len(k) / 3, len((k - 1 + NS) % NS) / 3));
   const halfIn = st.map((_, k) => Math.min(BLEND_LENGTH / 2, len(k) / 2, len((k - 1 + NS) % NS) / 2));
   const pred = st.map((s, k) => {
     const out = s.layout.offsets.map(() => -1);
@@ -330,12 +335,12 @@ function geometry(track: MergeTrack): Geometry {
     if (ending.length === 0) continue;
     const alive = a.offsets.map((_, i) => i).filter(survives);
     if (alive.length === 0) continue;
-    // The route's own carriageway: own-1 sits on the centreline; the nearest surviving lane
-    // without oncoming traffic is the anchor every ending lane merges towards.
-    // (a lane's flow after the boundary counts: opp-1 becomes a ring lane at the Puente Real ring)
+    // The route's own carriageway: own-1 sits on the centreline; the nearest surviving lane that
+    // is not the other direction's (an "opp-*" lane of a two-way street) is the anchor every
+    // ending lane merges towards. (A lane's id after the boundary counts.)
     const nb = st[(k + 1) % NS]!.layout;
-    const flowOn = (i: number): number => nb.flow[t.map[i] ?? -1] ?? a.flow[i] ?? 0;
-    const calm = alive.filter((i) => flowOn(i) !== -1);
+    const otherWay = (i: number): boolean => (nb.ids[t.map[i] ?? -1] ?? a.ids[i] ?? "").startsWith("opp-");
+    const calm = alive.filter((i) => !otherWay(i));
     const pool = calm.length > 0 ? calm : alive;
     const anchor = pool.reduce((b, i) => (Math.abs(a.offsets[i] ?? 0) < Math.abs(a.offsets[b] ?? 0) ? i : b));
     const into = new Map<number, number>();
@@ -343,9 +348,9 @@ function geometry(track: MergeTrack): Geometry {
       const dir = anchor > i ? 1 : -1;
       const j = i + dir;
       if (j < 0 || j >= a.offsets.length) continue;
-      if (!survives(j) || flowOn(j) !== -1) into.set(i, j);
+      if (!survives(j) || !otherWay(j)) into.set(i, j);
       else {
-        // The only neighbour carries oncoming traffic: the nearest calm survivor instead.
+        // The only neighbour is the other direction's lane: the nearest calm survivor instead.
         const x = a.offsets[i] ?? 0;
         into.set(i, pool.reduce((b, l) => (Math.abs((a.offsets[l] ?? 0) - x) < Math.abs((a.offsets[b] ?? 0) - x) ? l : b)));
       }
@@ -442,12 +447,23 @@ function geometry(track: MergeTrack): Geometry {
     return m;
   });
   // Boundary blends: at least BLEND_TIME of running at the geometry's speed, and long enough that
-  // the biggest shift there never moves the runner faster than BLEND_RATE m/s.
-  const halfFix = st.map((s2, k) => {
+  // the biggest shift there never moves the runner faster than BLEND_RATE m/s. Each side takes at
+  // most a third of its stretch; what a short side cannot take, the other side does.
+  const preIn: number[] = [];
+  const postIn: number[] = [];
+  st.forEach((s2, k) => {
     const vb = vMax(s2.fromS + 10, 20);
-    return Math.max(halfIn[k]!, Math.min(halfMax[k]!, Math.max((BLEND_TIME * vb) / 2, (1.5 * shiftIn[k]! * vb) / (2 * BLEND_RATE))));
+    const h = Math.max((BLEND_TIME * vb) / 2, (1.5 * shiftIn[k]! * vb) / (2 * BLEND_RATE));
+    const capPre = len((k - 1 + NS) % NS) / 3;
+    const capPost = len(k) / 3;
+    let pre = Math.min(capPre, h);
+    let post = Math.min(capPost, h);
+    if (pre < h) post = Math.min(capPost, 2 * h - pre);
+    if (post < h) pre = Math.min(capPre, 2 * h - post);
+    preIn.push(Math.max(halfIn[k]!, pre));
+    postIn.push(Math.max(halfIn[k]!, post));
   });
-  const g: Geometry = { merges, byLane, preByLane, earliest, after, before, pred, halfIn: halfFix, halfMax, shiftIn, beginIn };
+  const g: Geometry = { merges, byLane, preByLane, earliest, after, before, pred, preIn, postIn, shiftIn, beginIn };
   geometries.set(track, g);
   return g;
 }
@@ -476,11 +492,6 @@ function startOf(_g: Geometry, m: LaneMerge, _carry: SpeedFn | undefined, _lapBa
 /** Engine blends last at least this long (s) at speed, so a 1 m shift never moves the runner faster than ~2.5 m/s. */
 export const BLEND_TIME = 0.7;
 
-/** Half length of the blend at the start of stretch k (fixed: see geometry). */
-function halfAt(g: Geometry, k: number, _carry: SpeedFn | undefined, _at: number): number {
-  return g.halfIn[k]!;
-}
-
 /** The engine's boundary blends keep the runner's sideways carry under this (m/s) where they can. */
 export const BLEND_RATE = 2.5;
 
@@ -489,20 +500,24 @@ function baseOffset(track: MergeTrack, g: Geometry, k: number, i: number, w: num
   const st = track.stretches[k]!;
   const own = st.layout.offsets[i] ?? 0;
   const NS = track.stretches.length;
-  const hIn = halfAt(g, k, carry, lapBase + st.fromS);
-  if (w < st.fromS + hIn) {
+  void carry;
+  void lapBase;
+  const preIn = g.preIn[k]!;
+  const postIn = g.postIn[k]!;
+  if (w < st.fromS + postIn) {
     const p = g.pred[k]![i] ?? -1;
     const prev = track.stretches[(k - 1 + NS) % NS]!.layout.offsets[p];
-    if (p >= 0 && prev !== undefined && g.before[k]) return prev + (own - prev) * smooth((w - (st.fromS - hIn)) / (2 * hIn));
+    if (p >= 0 && prev !== undefined && g.before[k]) return prev + (own - prev) * smooth((w - (st.fromS - preIn)) / (preIn + postIn));
     return own;
   }
   const kn = (k + 1) % NS;
-  const hOut = halfAt(g, kn, carry, lapBase + st.toS);
+  const preOut = g.preIn[kn]!;
+  const postOut = g.postIn[kn]!;
   const t = g.after[k];
-  if (t && w > st.toS - hOut) {
+  if (t && w > st.toS - preOut) {
     const j = t.map[i];
     const next = j === null || j === undefined ? undefined : track.stretches[kn]!.layout.offsets[j];
-    if (next !== undefined) return own + (next - own) * smooth((w - (st.toS - hOut)) / (2 * hOut));
+    if (next !== undefined) return own + (next - own) * smooth((w - (st.toS - preOut)) / (preOut + postOut));
   }
   return own;
 }

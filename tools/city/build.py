@@ -36,7 +36,7 @@ R_MIN = 14.0  # minimum corner radius after smoothing
 R_RING_MIN = 12.0  # roundabout rings keep their real radius if at least this
 MAX_GRADE = 0.08
 PINNED_WAYS = {96659407}
-DECK_WAY = 97944373  # Puente Real, south-east-bound carriageway, bridge=yes (the cable-stayed deck)
+DECK_WAY = 98717181  # Puente Real, north-west-bound carriageway (run south-east, against its traffic), bridge=yes (the cable-stayed deck)
 START_BEFORE_DECK = 20  # metres  # footway out of the Puerta de Palmas archway (+ the connector to the bridge path)
 
 ZONE_IDS = ["puente-real", "valdepasillas", "san-francisco", "casco-antiguo", "alcazaba-palmas", "margen-derecha"]
@@ -287,7 +287,9 @@ def profile_heights(route: Route, osm: OSM, geo: Geo, dtm: Raster, dsm: Raster, 
         dmin = np.array([np.nanmin(d[max(0, k - 3):k + 4]) for k in range(len(d))])
         name = osm.ways[route.way[i]].tags.get("name", "")
         L = (j - i + 1) * STEP
-        use_dsm = L > 40 and np.isfinite(dmin).all() and np.abs(dmin - lin).max() < 8
+        # Puente Real: MDT02 keeps its deck (linear between the abutments); along its north-west-bound
+        # carriageway the DSM catches the pylon and cable anchors, so it is never used there
+        use_dsm = L > 40 and np.isfinite(dmin).all() and np.abs(dmin - lin).max() < 8 and name != "Puente Real"
         if use_dsm:
             prof = gaussian_filter1d(dmin, 5, mode="nearest")
             # pin to the abutments
@@ -365,13 +367,13 @@ def find_dual(osm: OSM, geo: Geo, way_id: int, route: Route, k: int, road_tree, 
         ov /= np.hypot(*ov)
         if ot.get("oneway") == "-1":
             ov = -ov
-        if ov @ np.array([tx, tz]) > -0.7:
-            continue
+        if ov @ np.array([tx, tz]) < 0.7:
+            continue  # the other carriageway's traffic runs the runner's way
         v = np.array([q.x - px, q.y - pz])
         cross = tx * v[1] - tz * v[0]
         lat = math.copysign(d, cross)
-        if lat > 0 or d > 30:
-            continue  # right-hand traffic: the other carriageway is on the left
+        if lat < 0 or d > 30:
+            continue  # running against the traffic: the other carriageway is on our right
         if best is None or d < abs(best["offset"]):
             lanes = num(ot.get("lanes"))
             best = {"offset": qn(lat), "lanes": int(lanes) if lanes else None, "name": ot.get("name"), "osmWay": oid}
@@ -401,6 +403,23 @@ def facade_width(route: Route, bld_tree, blds, k: int, raw: bool = True) -> tupl
     return out[0], out[1]
 
 
+def traffic_flow(osm: OSM, geo: Geo, way_id: int, route: Route, i: int, j: int) -> int:
+    """Which way the traffic of a one-way way runs along the route samples i..j: +1 with the
+    runner, -1 towards it (the runner runs against the traffic on every directional carriageway
+    and ring, issue #40)."""
+    w = osm.ways[way_id]
+    c = geo.way_xz(w)
+    ln = LineString(c)
+    votes = 0.0
+    for k in range(i, j + 1, max(1, (j - i) // 6 or 1)):
+        q = Point(*route.p[k])
+        ss = ln.project(q)
+        a, b = ln.interpolate(max(ss - 1.5, 0)), ln.interpolate(min(ss + 1.5, ln.length))
+        votes += (b.x - a.x) * route.tan[k][0] + (b.y - a.y) * route.tan[k][1]
+    sign = -1 if w.tags.get("oneway") == "-1" else 1
+    return int(np.sign(votes) * sign) or 1
+
+
 def build_sections(osm: OSM, geo: Geo, route: Route, rings: dict, blds: list[Polygon]) -> list[dict]:
     roads = [w for w in osm.ways.values() if "highway" in w.tags and geo.way_xz(w) is not None]
     road_ids = [w.id for w in roads]
@@ -428,6 +447,7 @@ def build_sections(osm: OSM, geo: Geo, route: Route, rings: dict, blds: list[Pol
         dual = dual_cache[wid]
         ring = wid in rings
         oneway = t.get("oneway") in ("yes", "-1", "true", "1") or ring
+        traffic = traffic_flow(osm, geo, wid, route, i, j) if oneway else 0
         lanes_tag = num(t.get("lanes"))
         lf, lb = num(t.get("lanes:forward")), num(t.get("lanes:backward"))
         if lf and lb and not oneway:
@@ -495,6 +515,7 @@ def build_sections(osm: OSM, geo: Geo, route: Route, rings: dict, blds: list[Pol
             "lanes": lanes,
             "lanesSource": lsrc,
             "oneway": bool(oneway),
+            "traffic": traffic,
             "dual": bool(dual),
             "opposite": dual,
             "width": qn(width),
@@ -558,7 +579,7 @@ def build_sections(osm: OSM, geo: Geo, route: Route, rings: dict, blds: list[Pol
                     break
     refine_duals(out, osm, geo, route, road_tree, road_ids)
     # sections split only because the old per-way opposite differed are merged again
-    same = ("name", "highway", "lanes", "lanesSource", "oneway", "dual", "width", "widthSource", "bridge", "deckWidth",
+    same = ("name", "highway", "lanes", "lanesSource", "oneway", "traffic", "dual", "width", "widthSource", "bridge", "deckWidth",
             "tunnel", "surface", "pedestrian", "roundabout", "sidewalk", "maxspeed")
     merged2: list[dict] = []
     for d in out:
@@ -581,7 +602,8 @@ def sec_index(route: Route, sec: dict) -> tuple[int, int]:
 
 def opposite_samples(osm: OSM, geo: Geo, route: Route, sec: dict, road_tree, road_ids) -> list[tuple[int, int, float, tuple]]:
     """For samples every 4 m of a one-way section: the nearest anti-parallel (within 15°) one-way
-    road 4–30 m to the LEFT. Returns (sample index, way id, signed lateral, point on that way)."""
+    road 4–30 m to the RIGHT (the runner runs against the traffic of its own carriageway, so the
+    other one is on its right). Returns (sample index, way id, signed lateral, point on that way)."""
     i0, i1 = sec_index(route, sec)
     own = set(sec["osmWays"])
     name = sec["name"]
@@ -620,16 +642,16 @@ def opposite_samples(osm: OSM, geo: Geo, route: Route, sec: dict, road_tree, roa
             ov /= nv
             if ot.get("oneway") == "-1":
                 ov = -ov
-            if ov @ t > -cos15:
-                continue  # not running the other way, parallel within 15°
+            if ov @ t < cos15:
+                continue  # its traffic must run the runner's way (the other way to ours), within 15°
             q = ln.interpolate(ss)
             cross = t[0] * (q.y - pz) - t[1] * (q.x - px)
-            if cross >= 0:
-                continue  # right-hand traffic: the other carriageway is on our left
+            if cross <= 0:
+                continue  # running against the traffic: the other carriageway is on our right
             if best is None or d < best[2]:
                 best = (k, oid, d, (q.x, q.y))
         if best:
-            out.append((best[0], best[1], -best[2], best[3]))
+            out.append((best[0], best[1], best[2], best[3]))
     return out
 
 
@@ -649,7 +671,7 @@ def refine_duals(secs: list[dict], osm: OSM, geo: Geo, route: Route, road_tree, 
             continue
         ids = [o for _, o, _, _ in smp]
         top = max(set(ids), key=ids.count)
-        same_road = smp  # every match is the same opposite carriageway (name/class, anti-parallel, on the left)
+        same_road = smp  # every match is the same opposite carriageway (name/class, anti-parallel, on the right)
         if len(same_road) < 0.5 * n_s or (sec["toS"] - sec["fromS"] < 20 and len(same_road) < 0.8 * n_s):
             sec["dual"], sec["opposite"] = False, None
             continue
@@ -911,7 +933,7 @@ def build_roundabouts(osm: OSM, geo: Geo, route: Route, secs: list[dict], rmeta:
         ix = int(np.argmin(np.abs(route.s - exitS))) % len(route.s)
         ang_in = bearing(*route.tan[ie])
         ang_out = bearing(*route.tan[ix])
-        # sweep round the centre on the map (anticlockwise positive)
+        # sweep round the centre on the map (anticlockwise positive; the runner goes clockwise)
         mr = in_range(route.s, entryS, exitS, route.length)
         idx = np.where(mr)[0]
         if len(idx) and idx[0] == 0 and idx[-1] == len(route.s) - 1:  # wraps
@@ -1088,8 +1110,9 @@ def build_marks(route: Route, secs: list[dict], zones: list[dict], roundabouts: 
         "puentePalmasEnd": qn(palmas["toS"]),
         "elvasRoundabout": rng(by_id["rb-28-57"]["entryS"], by_id["rb-28-57"]["exitS"]),
     }
-    # the bar: right-hand side just behind the start (end of the lap), clear of buildings, water and
-    # the carriageway (+3 m), with the ground there close to the road surface
+    # the bar: on the kerb side of the runner's carriageway (the LEFT, since the runner runs against
+    # the traffic) just behind the start (end of the lap), clear of buildings, water and the
+    # carriageway (+3 m), with the ground there close to the road surface
     half = np.zeros(len(route.s))
     for x in secs:
         half[(route.s >= x["fromS"]) & (route.s < x["toS"])] = x["width"] / 2
@@ -1103,7 +1126,7 @@ def build_marks(route: Route, secs: list[dict], zones: list[dict], roundabouts: 
         sb = L - back
         i = int(np.argmin(np.abs(route.s - sb)))
         t = route.tan[i]
-        nrm = np.array([-t[1], t[0]])  # right-hand normal (x east, z south)
+        nrm = np.array([t[1], -t[0]])  # left-hand normal (x east, z south)
         for lat in np.arange(6.0, 14.1, 0.5):
             q = route.p[i] + nrm * lat
             if lat < half[i] + 3.0 or contains_xy(blds, q[0], q[1]) or contains_xy(wet, q[0], q[1]):
@@ -1120,8 +1143,8 @@ def build_marks(route: Route, secs: list[dict], zones: list[dict], roundabouts: 
                 best = (score, sb, lat, q, g, dh)
     if best:
         _, sb, lat, q, g, dh = best
-        marks["barSite"] = {"s": qn(sb - L), "sLap": qn(sb), "x": qn(q[0]), "z": qn(q[1]), "h": qn(g), "lateral": qn(lat),
-                            "side": "right", "groundMinusRoad": qn(dh),
+        marks["barSite"] = {"s": qn(sb - L), "sLap": qn(sb), "x": qn(q[0]), "z": qn(q[1]), "h": qn(g), "lateral": qn(-lat),
+                            "side": "left", "groundMinusRoad": qn(dh),
                             "note": "on land at the north-west bridge head; ≥ 3 m clear of the carriageway, ≥ 1 m from buildings, off water"}
     return marks
 

@@ -54,7 +54,7 @@ export interface Course {
   clearanceAt(s: number): number | null;
   /** Signals and crossings on the route, sorted by s (one lap). */
   readonly stopLines: readonly StopLine[];
-  /** Bus stops beside our carriageway (right side), sorted by s. */
+  /** Bus stops beside our carriageway (its kerb, on the runner's left), sorted by s. */
   readonly busStops: readonly { s: number; lateral: number; name: string | null }[];
   /** Bars, cafés and restaurants beside the route (to put their terraces outside), sorted by s. */
   readonly bars: readonly { s: number; side: "left" | "right"; name: string }[];
@@ -300,7 +300,8 @@ export function buildCourse(city: CityData, track: Track): Course {
     if ((f.type === "traffic_signals" || f.type === "crossing") && Math.abs(f.lateral) < CROSSING_LATERAL) {
       stopLines.push({ s: f.s, kind: f.type === "traffic_signals" ? "signal" : "crossing" });
     }
-    if (f.type === "bus_stop" && f.lateral > 0 && f.lateral < BUS_STOP_LATERAL) busStops.push({ s: f.s, lateral: f.lateral, name: f.name ?? null });
+    // (the kerb of our carriageway is on the runner's left: it runs against the traffic)
+    if (f.type === "bus_stop" && f.lateral < 0 && f.lateral > -BUS_STOP_LATERAL) busStops.push({ s: f.s, lateral: f.lateral, name: f.name ?? null });
   }
   // Give way at roundabout entries.
   for (let i = 0; i < track.stretches.length; i++) {

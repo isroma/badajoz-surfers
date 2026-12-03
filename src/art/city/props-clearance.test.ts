@@ -19,6 +19,7 @@ describe("city art: props stay out of the runnable surface", () => {
     const { buildGuides } = await import("./guides");
     const { buildGround } = await import("./ground");
     const { buildLandmarks } = await import("./landmarks");
+    const { laneOffsetAt } = await import("../../game/lanes");
     const city = validateCity(JSON.parse(readFileSync("public/data/city.json", "utf8")));
     const track = createTrack(city);
     const ctx = buildContext(city, track);
@@ -40,7 +41,9 @@ describe("city art: props stay out of the runnable surface", () => {
           if (onIsland(v.x, v.z)) continue;
           const pr = track.project(v.x, v.z);
           const lay = track.layoutAt(pr.s);
-          if (!lay.offsets.some((o, k) => Math.abs(pr.lateral - o) < (lay.widths[k] ?? 0) / 2 - 0.05)) continue;
+          // where each lane really is (the engine's offsets: a lane closing along its taper leaves
+          // room for the roadworks fences that close it)
+          if (!lay.offsets.some((_, k) => Math.abs(pr.lateral - laneOffsetAt(track, k, pr.s)) < (lay.widths[k] ?? 0) / 2 - 0.05)) continue;
           const f = track.frameAt(pr.s);
           const dy = v.y - f.h;
           if (dy > 0.25 && dy < 4.5) {
@@ -82,7 +85,7 @@ describe("city art: props stay out of the runnable surface", () => {
     const { buildGuides } = await import("./guides");
     const { buildGround } = await import("./ground");
     const { buildLandmarks } = await import("./landmarks");
-    const { ringsOf } = await import("./roundabouts");
+    const { ringsOf, ringHeight } = await import("./roundabouts");
     const { widthOf } = await import("./network");
     const city = validateCity(JSON.parse(readFileSync("public/data/city.json", "utf8")));
     const track = createTrack(city);
@@ -132,6 +135,9 @@ describe("city art: props stay out of the runnable surface", () => {
           if (Math.abs(nn.y) > 0.9 && Math.max(w0.y, w1.y, w2.y) - Math.min(w0.y, w1.y, w2.y) < 0.2 && m.name !== "trees") {
             const pr0 = track.project(w0.x, w0.z);
             if (w0.y - track.frameAt(pr0.s).h < 0.8) continue;
+            // a ring object's own ground (its arms reach 14 m out): measured from the ring's surface
+            const near = ringsOf(ctx).find((r) => Math.hypot(w0.x - r.rb.cx, w0.z - r.rb.cz) < r.rb.rOuter + 16);
+            if (near && m.name.startsWith("roundabouts") && w0.y - ringHeight(near)(Math.atan2(w0.z - near.rb.cz, w0.x - near.rb.cx)) < 0.8) continue;
           }
           // the deliberate red-and-white barriers close arms and merges: allowed
           if (col) {
@@ -141,7 +147,11 @@ describe("city art: props stay out of the runnable surface", () => {
           v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
           if (ringsOf(ctx).some((r) => Math.hypot(v.x - r.rb.cx, v.z - r.rb.cz) < r.rb.rInner - 0.3)) continue; // the island
           const pr = track.project(v.x, v.z);
-          const dy = v.y - track.frameAt(pr.s).h;
+          let dy = v.y - track.frameAt(pr.s).h;
+          // a ring object's kerbs on its arms stand on the ring's ground, not on the route's (which
+          // may run at another height where it passes a corner of the ring)
+          const ringNear = m.name.startsWith("roundabouts") ? ringsOf(ctx).find((r) => Math.hypot(v.x - r.rb.cx, v.z - r.rb.cz) < r.rb.rOuter + 16) : undefined;
+          if (ringNear) dy = Math.min(dy, v.y - ringHeight(ringNear)(Math.atan2(v.z - ringNear.rb.cz, v.x - ringNear.rb.cx)));
           // standing bodies only (overhead awnings, arms and plates are not in the way); kerbs and
           // pavements of the ring object are ground; the Alcazaba walls are the walls
           if (dy < (m.name.startsWith("roundabouts") ? 0.65 : 0.25) || dy > 2.0 || m.name.startsWith("murallas")) continue;
