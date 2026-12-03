@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { OBSTACLE_DEFS } from "../contracts";
 import { PACE_MIN, tableAt } from "./course";
 import { PLAIN_JUMP, PLAIN_ROLL, forcedRows, narrowPoints, unfairPoints } from "./fairness";
-import { layoutAt, merges, nearestLane } from "./lanes";
+import { laneOffsetAt, laneOpenAt, layoutAt, merges, nearestLane } from "./lanes";
 import { sweep, footprintOf } from "./traffic";
 import { CALM_CURVATURE, TrackGenerator } from "./track";
 import { WELCOME_GAP, WELCOME_UNTIL, paceAt, speedAt } from "./tuning";
@@ -155,6 +155,75 @@ describe("an obvious way through, everywhere", () => {
     expect(bad.slice(0, 5)).toEqual([]);
     expect(cut).toBeGreaterThan(0);
   }, 120_000);
+
+  it("every stopped bus (#42) leaves another lane plainly passable all along it, or has a ramp onto its roof", () => {
+    const bad: string[] = [];
+    let stopped = 0;
+    let roofs = 0;
+    const RUNNER = 0.3;
+    for (let seed = 1; seed <= 40; seed++) {
+      const gen = new TrackGenerator(seed * 977);
+      gen.generateUntil(L + 300);
+      const all = gen.obstacles;
+      const bits = (x: number, d: number): number => {
+        let b = 0;
+        for (const o of all) {
+          const [a, e] = footprintOf(o);
+          if (d < a - 0.2 || d > e + 0.2 || Math.abs(o.x - x) >= (o.span ?? OBSTACLE_DEFS[o.kind].width) / 2 + RUNNER) continue;
+          b |= PLAIN_JUMP.has(o.kind) ? 1 : PLAIN_ROLL.has(o.kind) ? 2 : 4;
+        }
+        return b;
+      };
+      for (const bus of all) {
+        if (bus.kind !== "bus" || (bus.k !== 0 && bus.stop === undefined) || bus.d > L) continue;
+        stopped++;
+        const [a, e] = footprintOf(bus);
+        // A roof route: the ramp truck stands just behind it in its lane.
+        const ramp = all.some((r) => r.kind === "camion-rampa" && Math.abs(r.x - bus.x) < 0.3 && footprintOf(r)[1] <= a + 0.5 && footprintOf(r)[1] > a - 30);
+        if (ramp) {
+          roofs++;
+          continue;
+        }
+        for (let d = a; d <= e; d += 0.5) {
+          const lay = layoutAt(d);
+          let open = false;
+          for (let l = 0; l < lay.offsets.length && !open; l++) {
+            const x = laneOffsetAt(track, l, d);
+            if (Math.abs(x - bus.x) < 0.3 || !laneOpenAt(track, l, d)) continue;
+            const b = bits(x, d);
+            open = (b & 4) === 0 && b !== 3;
+          }
+          if (!open) {
+            bad.push(`seed ${seed}: bus at ${bus.d.toFixed(0)} (${bus.role ?? "driving"}) blocks every lane at ${d.toFixed(0)}`);
+            break;
+          }
+        }
+      }
+      if (bad.length > 10) break;
+    }
+    expect(bad).toEqual([]);
+    // (the check is not vacuous: stopped buses at real stops and on roof routes are common)
+    // (about 17 per seed's lap, a third of them on a ramp's roof route)
+    expect(stopped).toBeGreaterThan(400);
+    expect(roofs).toBeGreaterThan(100);
+  }, 300_000);
+
+  it("roofs are a main way to play (#42): a two-minute run offers at least two roof routes", () => {
+    // Distance covered in two minutes at the planned speed.
+    let d2 = 0;
+    for (let t = 0; t < 120; t += 0.05) d2 += speedAt(d2) * 0.05;
+    const ROOF_ROUTES = new Set(["rampRoof", "carHop", "trafficJam"]);
+    const short: string[] = [];
+    const seeds = 30;
+    for (let seed = 1; seed <= seeds; seed++) {
+      const gen = new TrackGenerator(seed * 4241);
+      gen.generateUntil(d2 + 200);
+      const n = gen.placed.filter((p) => p.start < d2 && ROOF_ROUTES.has(p.name)).length;
+      if (n < 2) short.push(`seed ${seed}: ${n}`);
+    }
+    // "Typical": nine runs in ten.
+    expect(short.length, short.join(", ")).toBeLessThanOrEqual(seeds / 10);
+  });
 
   it("a wall of parked cars across every lane is caught (the check itself)", () => {
     const at = track.marks.pylon - 30;

@@ -516,7 +516,7 @@ export function createShell(root: HTMLElement): ShellWithCity {
       case "shield-break":
         audio.play("shieldBreak");
         hud.stumble();
-        fx.toast({ title: "¡El patinete te ha salvado!", text: "Por esta vez…", icon: ICON_PATINETE, color: POWERUP_COLORS.patinete, variant: "gold", key: "shield" });
+        fx.toast({ title: "¡La BiBa te ha salvado!", text: "Por esta vez…", icon: ICON_PATINETE, color: POWERUP_COLORS.patinete, variant: "gold", key: "shield" });
         break;
       case "word-complete":
         run.stats.words++;
