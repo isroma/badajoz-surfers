@@ -10,7 +10,7 @@ import type { CityPoi } from "../../city/data";
 import { PAL } from "../palette";
 import { T, xf } from "../geom";
 import type { Bag } from "./bag";
-import { styleOf } from "./buildings";
+import { groundSteps, styleOf } from "./buildings";
 import { drawLabel, flatMaterial, glowMaterial, shopGlassUv, signMaterial, signSlot, windowsMaterial } from "./cmats";
 import { CLEARANCE, plausibleName, wallFeet, type CityCtx, type PreparedBuilding } from "./context";
 import { hash01 } from "./shared";
@@ -117,6 +117,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
           acc.quad(V(dx - dw, 0.15, 0.09), V(dx + dw, 0.15, 0.09), V(dx + dw, 1.95, 0.09), V(dx - dw, 1.95, 0.09), [0, 0], [0, 0], [0, 0], [0, 0], door, door, door, door, nn);
         }
       }
+      const steps = groundSteps(pb, st, len, footAt(i, 0), footAt(i, 1), pb.top);
       // the ground floor of every façade facing the route: shop fronts on the blocks along the wider
       // streets, doors and barred windows everywhere else (narrow old-town streets, sheds, schools,
       // churches), so no wall beside the route reads as one blank plane, by day or at night
@@ -140,7 +141,8 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
           const along = (k + 0.5) * bw;
           // each bay stands on the wall's own foot there
           const gk = footAt(i, along / len);
-          const band = st.Gf - gk;
+          // the ground floor's top over this bay, as the wall draws it (stepping on a sloping street)
+          const band = (steps.find((q) => along / len < q.t1) ?? steps[steps.length - 1]!).top - gk;
           const shopTop = Math.min(band - 0.25, 3.3);
           const V = (du: number, y: number, off: number): THREE.Vector3 => new THREE.Vector3(a.x + ux * (along + du) + nx * off, gk + y, a.z + uz * (along + du) + nz * off);
           const q = (u0: number, u1: number, y0: number, y1: number, off: number, c: THREE.Color): void => acc.quad(V(u0, y0, off), V(u1, y0, off), V(u1, y1, off), V(u0, y1, off), [0, 0], [0, 0], [0, 0], [0, 0], c, c, c, c, nn);
@@ -168,13 +170,19 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       }
       // balconies: one slab and a dark railing band per floor along the facade
       if (st.accentKind === "balconies" && st.floors > 0) {
-        for (let fl = 0; fl < Math.min(st.floors, 8); fl++) {
-          const y = st.Gf + fl * ((pb.top - st.Gf) / Math.max(1, st.floors));
-          if (y - g < CLEARANCE + 0.5 && [-0.5, -0.25, 0, 0.25, 0.5].some((t) => over(mx + ux * len * t + nx * 1.6, mz + uz * len * t + nz * 1.6, pb.src.s))) continue;
-          p.push(new THREE.Matrix4().makeRotationY(ry).setPosition(mx, y, mz));
-          p.box(0, 0.06, 0.45, len - 1.2, 0.14, 0.9, 0xfcf8f1, m);
-          p.box(0, 0.6, 0.88, len - 1.2, 0.9, 0.04, PAL.darkGrey, m);
-          p.pop();
+        // (per ground-floor step, so the slabs follow the window rows of each house on a slope)
+        for (const sp of steps) {
+          const sl = len * (sp.t1 - sp.t0);
+          if (sl < 2) continue;
+          const tm = (sp.t0 + sp.t1) / 2 - 0.5;
+          for (let fl = 0; fl < Math.min(sp.floors, 8); fl++) {
+            const y = sp.top + fl * ((pb.top - sp.top) / Math.max(1, sp.floors));
+            if (y - g < CLEARANCE + 0.5 && [-0.5, -0.25, 0, 0.25, 0.5].some((t) => over(mx + ux * len * (tm + t * (sp.t1 - sp.t0)) + nx * 1.6, mz + uz * len * (tm + t * (sp.t1 - sp.t0)) + nz * 1.6, pb.src.s))) continue;
+            p.push(new THREE.Matrix4().makeRotationY(ry).setPosition(mx + ux * len * tm, y, mz + uz * len * tm));
+            p.box(0, 0.06, 0.45, sl - 1.2, 0.14, 0.9, 0xfcf8f1, m);
+            p.box(0, 0.6, 0.88, sl - 1.2, 0.9, 0.04, PAL.darkGrey, m);
+            p.pop();
+          }
         }
       }
       // awnings over the ground floor (shops)

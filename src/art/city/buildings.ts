@@ -153,12 +153,17 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
     const party = ctx.isParty(pb.index, a.x, a.z, d.x, d.z);
     const ga = yFrom ?? feet[i]!;
     const gd = yFrom ?? feet[(i + 1) % ring.length]!;
-    const q = (acc: Acc, y0a: number, y0d: number, y1a: number, y1d: number, c0: THREE.Color, c1: THREE.Color, uv?: [number, number, number, number]): void => {
+    // a quad on the stretch t0..t1 of the wall (fractions of its length)
+    const q = (acc: Acc, y0a: number, y0d: number, y1a: number, y1d: number, c0: THREE.Color, c1: THREE.Color, uv?: [number, number, number, number], t0 = 0, t1 = 1): void => {
       if (y1a <= y0a && y1d <= y0d) return;
-      A.set(a.x, y0a, a.z);
-      B.set(d.x, y0d, d.z);
-      C.set(d.x, y1d, d.z);
-      D.set(a.x, y1a, a.z);
+      const ax = a.x + (d.x - a.x) * t0;
+      const az = a.z + (d.z - a.z) * t0;
+      const dx = a.x + (d.x - a.x) * t1;
+      const dz = a.z + (d.z - a.z) * t1;
+      A.set(ax, y0a, az);
+      B.set(dx, y0d, dz);
+      C.set(dx, y1d, dz);
+      D.set(ax, y1a, az);
       const [u0, v0, u1, v1] = uv ?? [0, 0, 0, 0];
       acc.quad(A, B, C, D, [u0, v0], [u1, v0], [u1, v1], [u0, v1], c0, c0, c1, c1, n);
     };
@@ -174,21 +179,29 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
     }
     // far from the route (only seen across the skyline): one quad for the base and no parapet
     const far = pb.src.dist > 60;
-    // below the street (hides slopes) and the ground floor with its darker base band
-    if (yFrom === null && far) q(accs.flat, ga - 3, gd - 3, gTop, gTop, dark, st.ground);
-    else if (yFrom === null) {
-      // one dark quad from below the street up to 0.6 m above the foot (hides slopes, the base band)
-      q(accs.flat, ga - 3, gd - 3, Math.min(gTop, ga + 0.6), Math.min(gTop, gd + 0.6), dark, dark);
-      q(accs.flat, Math.min(gTop, ga + 0.6), Math.min(gTop, gd + 0.6), gTop, gTop, st.ground, st.ground);
-    } else q(accs.flat, ga, gd, gTop, gTop, st.ground, st.ground);
-    // upper floors: windows (not on party walls or windowless typologies)
-    if (st.floors > 0 && yTo > gTop) {
-      const bays = Math.max(1, Math.round(len / BAY));
-      if (party || !st.windows) q(accs.flat, gTop, gTop, yTo, yTo, st.wall, st.wall);
-      else {
-        const accentBand = st.accentKind === "brick" ? Math.min(yTo, gTop + FLOOR_H * Math.min(2, st.floors)) : gTop;
-        if (accentBand > gTop) q(accs.win, gTop, gTop, accentBand, accentBand, st.accent, st.accent, [0, 0, bays / 4, (accentBand - gTop) / FLOOR_H / 4]);
-        q(accs.win, accentBand, accentBand, yTo, yTo, st.wall, st.wall, [0, ((accentBand - gTop) / FLOOR_H) / 4, bays / 4, st.floors / 4]);
+    // below the street (hides slopes) and the ground floor with its darker base band; along a
+    // sloping street the ground floor steps house by house (groundSteps)
+    const steps = yFrom === null && !far ? groundSteps(pb, st, len, ga, gd, yTo) : [{ t0: 0, t1: 1, top: gTop, floors: st.floors }];
+    // one dark quad from below the street up to 0.6 m above the foot (hides slopes, the base band),
+    // the whole length of the wall (every step's top is above it)
+    const base = (t: number): number => Math.min(steps[t > 0.5 ? steps.length - 1 : 0]!.top, ga + (gd - ga) * t + 0.6);
+    if (yFrom === null && !far) q(accs.flat, ga - 3, gd - 3, base(0), base(1), dark, dark);
+    for (const sp of steps) {
+      const { t0, t1, top } = sp;
+      const fa = ga + (gd - ga) * t0;
+      const fd = ga + (gd - ga) * t1;
+      if (yFrom === null && far) q(accs.flat, fa - 3, fd - 3, top, top, dark, st.ground, undefined, t0, t1);
+      else if (yFrom === null) q(accs.flat, Math.min(top, fa + 0.6), Math.min(top, fd + 0.6), top, top, st.ground, st.ground, undefined, t0, t1);
+      else q(accs.flat, fa, fd, top, top, st.ground, st.ground, undefined, t0, t1);
+      // upper floors: windows (not on party walls or windowless typologies)
+      if (st.floors > 0 && yTo > top) {
+        const bays = Math.max(1, Math.round((len * (t1 - t0)) / BAY));
+        if (party || !st.windows) q(accs.flat, top, top, yTo, yTo, st.wall, st.wall, undefined, t0, t1);
+        else {
+          const accentBand = st.accentKind === "brick" ? Math.min(yTo, top + FLOOR_H * Math.min(2, sp.floors)) : top;
+          if (accentBand > top) q(accs.win, top, top, accentBand, accentBand, st.accent, st.accent, [0, 0, bays / 4, (accentBand - top) / FLOOR_H / 4], t0, t1);
+          q(accs.win, accentBand, accentBand, yTo, yTo, st.wall, st.wall, [0, ((accentBand - top) / FLOOR_H) / 4, bays / 4, sp.floors / 4], t0, t1);
+        }
       }
     }
     if (parapet > 0 && far) {
@@ -298,6 +311,40 @@ function extras(acc: Acc, pb: PreparedBuilding, st: BuildingStyle, ring: P2[]): 
     const gz = o.cz + o.uz * o.hl;
     box(gx, gz, 1.2, pb.top - 0.5, pb.top + 3, st.wall);
   }
+}
+
+/** Narrowest step of a sloping wall's ground floor: one house's frontage (m). */
+const HOUSE = 6.4;
+/** A sloping wall steps once per this much drop of its foot (m). */
+const STEP_DROP = 0.8;
+/** Buildings this close to the route (m) step their ground floors; farther ones keep one step per wall. */
+const STEP_REACH = 25;
+
+/** One house-wide step of a wall's ground floor: t0..t1 along the wall, the band's top, the floors above. */
+export interface GroundStep {
+  t0: number;
+  t1: number;
+  top: number;
+  floors: number;
+}
+
+/**
+ * The ground floor of a wall of length len with feet fa and fd at its ends, in steps: each step's
+ * band is level, GROUND_FLOOR above its own higher foot (never above the building's ground-floor
+ * line). On a sloping street a long wall is a row of houses: it steps once per STEP_DROP of drop, no
+ * step narrower than a HOUSE, so the band's top steps down with the street instead of the band
+ * growing taller along the whole block. Upper-floor windows start at each step's top.
+ */
+export function groundSteps(pb: PreparedBuilding, st: BuildingStyle, len: number, fa: number, fd: number, yTo: number): GroundStep[] {
+  const top = Math.min(st.Gf, yTo);
+  if (st.floors === 0) return [{ t0: 0, t1: 1, top, floors: 0 }];
+  const n = pb.src.dist <= STEP_REACH ? Math.max(1, Math.min(Math.floor(len / HOUSE), Math.ceil(Math.abs(fd - fa) / STEP_DROP))) : 1;
+  return Array.from({ length: n }, (_, k) => {
+    const t0 = k / n;
+    const t1 = (k + 1) / n;
+    const tk = Math.min(top, Math.max(fa + (fd - fa) * t0, fa + (fd - fa) * t1) + GROUND_FLOOR);
+    return { t0, t1, top: tk, floors: tk === top ? st.floors : Math.max(1, Math.round((yTo - tk) / FLOOR_H)) };
+  });
 }
 
 /** Where a face of an arch's upper footprint is open: the stretch of edge `edge` (metres t0..t1
