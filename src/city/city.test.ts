@@ -38,7 +38,7 @@ if (env?.["PRINT_LAYOUTS"]) console.log(`\n${formatLayoutTable(track)}\n`);
 
 describe("data", () => {
   it("validates", () => {
-    expect(city.meta.lapLength).toBeGreaterThan(8000);
+    expect(city.meta.lapLength).toBeGreaterThan(7800);
     expect(() => validateCity({})).toThrow(CityDataError);
     expect(() => validateCity({ ...city, sections: [] })).toThrow(/sections/);
   });
@@ -82,12 +82,13 @@ describe("frames", () => {
     // Right of a south-east heading is south-west: -x, +z.
     expect(f.nx).toBeLessThan(0);
     expect(f.nz).toBeGreaterThan(0);
-    // The other carriageway (offset -8.1, left) is towards the north-east.
+    // The runner runs against the traffic: the other carriageway (offset +8.2, right) is towards
+    // the south-west.
     const p = { x: 0, y: 0, z: 0 };
-    track.toWorld(50, -8.1, 0, p);
-    expect(p.x - f.x).toBeGreaterThan(0);
-    expect(p.z - f.z).toBeLessThan(0);
-    // On the bridge deck (s 512–966), -8.1 m lands on the other deck's line and +8.1 m does not.
+    track.toWorld(50, 8.2, 0, p);
+    expect(p.x - f.x).toBeLessThan(0);
+    expect(p.z - f.z).toBeGreaterThan(0);
+    // On the bridge deck, +8.2 m lands on the other deck's line and 0 on ours.
     const decks = city.landmarks.find((l) => l.id === "puente-real")?.decks ?? [];
     expect(decks.length).toBe(2);
     const distToDecks = (x: number, z: number): number[] =>
@@ -97,20 +98,26 @@ describe("frames", () => {
         return Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z);
       });
     const deck = marks.pylon - 100;
-    track.toWorld(deck, -8.1, 0, p);
-    const left = distToDecks(p.x, p.z);
+    track.toWorld(deck, 8.2, 0, p);
+    const right = distToDecks(p.x, p.z);
     track.toWorld(deck, 0, 0, p);
     const ours = distToDecks(p.x, p.z);
     const ourDeck = ours[0]! < ours[1]! ? 0 : 1;
     expect(ours[ourDeck]!).toBeLessThan(1);
-    expect(left[1 - ourDeck]!).toBeLessThan(1);
+    expect(right[1 - ourDeck]!).toBeLessThan(1);
+    // Ours is the north-west-bound deck: its traffic comes towards the runner.
+    const ourWay = decks[ourDeck]!;
+    expect(ourWay.oneway).toBe("yes");
+    const [ax, az, bx, bz] = ourWay.line as [number, number, number, number];
+    expect((bx - ax) * f.tx + (bz - az) * f.tz).toBeLessThan(0);
   });
 
   it("curvature sign: + when turning right", () => {
-    // Roundabouts are driven anticlockwise on the map = turning left = negative curvature.
+    // Roundabouts are run clockwise on the map (against the ring traffic) = turning right =
+    // positive curvature.
     const ring = city.sections.find((s) => s.roundabout && s.toS - s.fromS > 60)!;
     const f = track.frameAt((ring.fromS + ring.toS) / 2);
-    expect(f.curvature).toBeLessThan(-1 / 60);
+    expect(f.curvature).toBeGreaterThan(1 / 60);
   });
 
   it("toWorld / project round trip", () => {
@@ -189,7 +196,7 @@ describe("zones and sections", () => {
 
 const KNOWN_IDS = new Set(["own-1", "own-2", "own-3", "opp-1", "opp-2", "median", "walk-L", "walk-R", "ped-1", "ped-2", "ped-3", "ring-2", "ring-3"]);
 
-const checkLayout = (l: LaneLayout, where: string): void => {
+const checkLayout = (l: LaneLayout, where: string, withTraffic = false): void => {
   const n = l.offsets.length;
   expect(n, where).toBeGreaterThanOrEqual(2);
   expect(n, where).toBeLessThanOrEqual(4);
@@ -217,15 +224,18 @@ const checkLayout = (l: LaneLayout, where: string): void => {
     const onMedian = l.median.some((m) => l.offsets[i]! > m.from && l.offsets[i]! < m.to);
     expect(onMedian, where).toBe(l.kinds[i] === "median");
   }
-  // Two lanes only on narrow pedestrian streets or on single-lane rings / one-lane carriageways.
-  if (n === 2) expect(l.kinds.every((k) => k === "pedestrian") || ["own-1,walk-R", "walk-L,own-1"].includes(l.ids.join()), where).toBe(true);
+  // Two lanes only on narrow pedestrian streets, on single-lane rings / one-lane carriageways, or on
+  // a two-lane ring entered from a one-lane street.
+  if (n === 2) expect(l.kinds.every((k) => k === "pedestrian") || ["own-1,walk-R", "walk-L,own-1", "own-1,ring-2"].includes(l.ids.join()), where).toBe(true);
   expect(new Set(l.ids).size, where).toBe(n);
   for (const id of l.ids) expect(KNOWN_IDS.has(id), `${where} ${id}`).toBe(true);
-  // Kinds and flows follow from the ids.
+  // Kinds and flows follow from the ids: our carriageway and the ring come towards the runner
+  // (except on a one-way street the lap follows with the traffic), the other direction goes its way.
+  const ours = withTraffic ? 1 : -1;
   l.ids.forEach((id, i) => {
     const kind = id.startsWith("own-") || id.startsWith("opp-") || id.startsWith("ring-") ? "road" : id === "median" ? "median" : id.startsWith("walk-") ? "sidewalk" : "pedestrian";
     expect(l.kinds[i], where).toBe(kind);
-    expect(l.flow[i], where).toBe(id.startsWith("own-") || id.startsWith("ring-") ? 1 : id.startsWith("opp-") ? -1 : 0);
+    expect(l.flow[i], `${where} ${id}`).toBe(id.startsWith("own-") || id.startsWith("ring-") ? ours : id.startsWith("opp-") ? -ours : 0);
   });
   // own-1 is the kerb lane, always on the centreline.
   const own1 = l.ids.indexOf("own-1");
@@ -249,16 +259,16 @@ describe("lane layouts", () => {
     expect(st[st.length - 1]!.toS).toBeCloseTo(lap, 6);
     for (let i = 0; i < st.length; i++) {
       if (i > 0) expect(st[i]!.fromS).toBeCloseTo(st[i - 1]!.toS, 6);
-      checkLayout(st[i]!.layout, `stretch ${st[i]!.fromS}`);
+      checkLayout(st[i]!.layout, `stretch ${st[i]!.fromS}`, st[i]!.section.traffic === 1 && !st[i]!.section.roundabout);
       expect(track.layoutAt((st[i]!.fromS + st[i]!.toS) / 2)).toBe(st[i]!.layout);
     }
     // Every raw section layout is valid too.
-    for (const sec of city.sections) checkLayout(sectionLayout(sec), `section ${sec.fromS}`);
+    for (const sec of city.sections) checkLayout(sectionLayout(sec), `section ${sec.fromS}`, sec.traffic === 1);
   });
 
   it("stabilises: only rings (or stretches boxed in by rings) are short, neighbours differ", () => {
     const st = track.stretches;
-    const isRingStretch = (x: (typeof st)[number]): boolean => x.layout.ids.every((id) => id.startsWith("own-") || id === "walk-R");
+    const isRingStretch = (x: (typeof st)[number]): boolean => x.layout.ids.every((id) => id.startsWith("own-") || id.startsWith("ring-") || id === "walk-L");
     for (let i = 0; i < st.length; i++) {
       const a = st[i]!;
       const len = a.toS - a.fromS;
@@ -274,13 +284,24 @@ describe("lane layouts", () => {
     }
   });
 
-  it("Puente Real: 2 oncoming, 2 with us (4 road lanes, no walkway lane); lane changes ≤ 5.5 m", () => {
-    for (const s of [10, marks.bridgeDeckStart + 50, marks.pylon, marks.bridgeDeckEnd + 20]) {
+  it("Puente Real: the real footpath and the 2 oncoming lanes; the other carriageway is drawn, not runnable", () => {
+    for (const s of [10, marks.bridgeDeckStart + 50, marks.pylon, marks.bridgeDeckEnd + 20, lap - 100]) {
       const l = track.layoutAt(s);
-      expect(l.ids).toEqual(["opp-2", "opp-1", "own-2", "own-1"]);
-      expect(l.flow).toEqual([-1, -1, 1, 1]);
+      expect(l.ids, `s ${s}`).toEqual(["walk-L", "own-1", "own-2"]);
+      expect(l.flow).toEqual([0, -1, -1]);
+      expect(l.kinds).toEqual(["sidewalk", "road", "road"]);
+      // Two carriageways: ours (towards the runner) and, beyond the median on the right, the other
+      // one (the runner's way), which has no lane.
+      expect(l.carriageways.map((c) => c.flow)).toEqual([-1, 1]);
       expect(l.median.length).toBe(1);
-      expect(Math.max(...l.gaps), `s ${s}`).toBeLessThanOrEqual(5.5);
+      const other = l.carriageways[1]!;
+      expect(other.from).toBeGreaterThan(l.right);
+      expect(l.offsets.every((o) => o < other.from)).toBe(true);
+      // walk-L is the pavement on the deck's outer edge (OSM maps it 4 m left of our carriageway's axis).
+      const walk = l.sidewalks.find((w) => w.to <= l.carriageways[0]!.from + 0.01)!;
+      expect(walk.from).toBeLessThan(-3.5);
+      expect(walk.from).toBeGreaterThan(-5.5);
+      expect(Math.max(...l.gaps), `s ${s}`).toBeLessThanOrEqual(3.5);
     }
   });
 
@@ -289,16 +310,18 @@ describe("lane layouts", () => {
     const adolfo22 = sOf("Avenida Adolfo Díaz Ambrona", (x) => x.dual && x.lanes === 2);
     for (const s of [...sin, sOf("Avenida María Auxiliadora"), sOf("Avenida de Elvas"), adolfo22]) {
       const l = track.layoutAt(s);
-      expect(l.ids, `s ${s}`).toEqual(["own-2", "own-1", "walk-R"]);
+      expect(l.ids, `s ${s}`).toEqual(["walk-L", "own-1", "own-2"]);
+      expect(l.flow, `s ${s}`).toEqual([0, -1, -1]);
       expect(l.median.length, `s ${s}`).toBe(1); // still drawn
-      expect(l.carriageways.some((c) => c.flow === -1), `s ${s}`).toBe(true);
+      expect(l.carriageways.some((c) => c.flow === 1 && c.from > l.right), `s ${s}`).toBe(true);
     }
-    // One-lane carriageway of a dual avenue: nothing runnable on the left (the median).
-    expect(track.layoutAt(sOf("Avenida Adolfo Díaz Ambrona", (x) => x.dual && x.lanes === 1)).ids).toEqual(["own-1", "walk-R"]);
+    // One-lane carriageway of a dual avenue: nothing runnable on the right (the median).
+    expect(track.layoutAt(sOf("Avenida Adolfo Díaz Ambrona", (x) => x.dual && x.lanes === 1)).ids).toEqual(["walk-L", "own-1"]);
     const base = city.sections.find((x) => x.name === "Avenida de Elvas" && x.dual)!;
-    expect(sectionLayout({ ...base, medianKind: "barrier" }).ids).toEqual(["own-2", "own-1", "walk-R"]);
+    expect(sectionLayout({ ...base, medianKind: "barrier" }).ids).toEqual(["walk-L", "own-1", "own-2"]);
+    // Even a narrow crossable median: the other carriageway never offers lanes.
     const narrow = sectionLayout({ ...base, medianKind: "kerb", medianWidth: 1.5 });
-    expect(narrow.ids).toEqual(["opp-2", "opp-1", "own-2", "own-1"]);
+    expect(narrow.ids).toEqual(["walk-L", "own-1", "own-2"]);
     expect(narrow.median[0]!.to - narrow.median[0]!.from).toBeCloseTo(1.5, 2);
     for (const st of track.stretches) expect(st.layout.ids.includes("median")).toBe(false);
   });
@@ -318,8 +341,13 @@ describe("lane layouts", () => {
         const moved = Math.abs(b.offsets[j]! - a.offsets[i]!);
         if (b.ids[j] === id) expect(moved, `${id} at ${t.s}`).toBeLessThan(1.0);
         else expect(moved, `${id}→${b.ids[j]!} at ${t.s}`).toBeLessThanOrEqual(ringEdge(t) ? 2.0 : 1.5);
-        // Off the rings a lane never turns oncoming; at ring boundaries flow changes are listed.
-        if (!ringEdge(t)) expect(b.flow[j] === -1 && a.flow[i] !== -1, `${id} turns oncoming at ${t.s}`).toBe(false);
+        // Off the rings a road lane only swaps traffic direction where the lap goes from a two-way
+        // street onto a one-way street it follows with the traffic (or back); flow changes are listed.
+        if (!ringEdge(t) && a.flow[i] !== 0 && b.flow[j] !== 0 && a.flow[i] !== b.flow[j]) {
+          const sa = track.stretches[t.fromIndex]!.section;
+          const sb = track.stretches[t.toIndex]!.section;
+          expect(sa.traffic === 1 || sb.traffic === 1, `${id} swaps traffic direction at ${t.s}`).toBe(true);
+        }
         expect(t.flowChanges.includes(i), `${id} flow change at ${t.s}`).toBe(b.flow[j] !== a.flow[i]);
         checked++;
       });
@@ -341,7 +369,10 @@ describe("lane layouts", () => {
       expect(rb.stretchIndices.length, rb.id).toBeGreaterThan(0);
       const on = track.layoutAt((rb.entryS + rb.exitS) / 2);
       const road = on.ids.filter((id) => id.startsWith("own-") || id.startsWith("ring-"));
-      expect(on.ids.every((id) => id.startsWith("own-") || id.startsWith("ring-") || id === "walk-R"), rb.id).toBe(true);
+      expect(on.ids.every((id) => id.startsWith("own-") || id.startsWith("ring-") || id === "walk-L"), rb.id).toBe(true);
+      // Clockwise, against the ring traffic: every ring lane comes towards the runner.
+      on.ids.forEach((id, k) => expect(on.flow[k], `${rb.id} ${id}`).toBe(on.kinds[k] === "road" ? -1 : 0));
+      expect(rb.sweep, rb.id).toBeLessThan(0);
       expect(road.length, rb.id).toBeGreaterThanOrEqual(1);
       expect(road.length, rb.id).toBeLessThanOrEqual(rb.lanes);
       // Lanes flow through 1:1: every ring lane continues from the approach (none begins in the arc).
@@ -364,7 +395,7 @@ describe("lane layouts", () => {
           if (j === null) return;
           if (a.kinds[k] === "pedestrian" || b.kinds[j] === "pedestrian") return; // narrow streets: geometry-limited
           const ringLane = t.toIndex === i ? j : k;
-          const islandBound = dMin + R.offsets[ringLane]! - R.widths[ringLane]! / 2 <= rb.rInner + 0.3 + 0.15;
+          const islandBound = dMin - R.offsets[ringLane]! - R.widths[ringLane]! / 2 <= rb.rInner + 0.3 + 0.15;
           const shift = Math.abs(b.offsets[j]! - a.offsets[k]!);
           if (!islandBound) expect(shift, `${rb.id} ${a.ids[k]!}→${b.ids[j]!}`).toBeLessThanOrEqual(0.31);
         });
@@ -382,7 +413,7 @@ describe("lane layouts", () => {
         const l = track.layoutAt(s);
         l.ids.forEach((id, i) => {
           if (l.kinds[i] !== "road") return;
-          track.toWorld(s, l.offsets[i]! - l.widths[i]! / 2, 0, p);
+          track.toWorld(s, l.offsets[i]! + l.widths[i]! / 2, 0, p);
           expect(Math.hypot(p.x - rb.cx, p.z - rb.cz), `${rb.id} ${id} at ${s}`).toBeGreaterThanOrEqual(rb.rInner + 0.3 - 0.05);
         });
       }
@@ -489,12 +520,17 @@ describe("lane layouts", () => {
   });
 
   it("two-way and one-way rules", () => {
-    const base = city.sections.find((x) => x.name === "Avenida de Europa")!;
-    expect(sectionLayout(base).ids).toEqual(["opp-1", "own-1", "walk-R"]);
-    expect(sectionLayout({ ...base, oneway: true, lanes: 1, width: 3 }).ids).toEqual(["walk-L", "own-1", "walk-R"]);
-    expect(sectionLayout({ ...base, oneway: true, lanes: 2, width: 6 }).ids).toEqual(["own-2", "own-1", "walk-R"]);
-    expect(sectionLayout({ ...base, lanes: 4, width: 13 }).ids).toEqual(["opp-2", "opp-1", "own-2", "own-1"]);
-    expect(sectionLayout({ ...base, lanes: 3, width: 9.75 }).ids).toEqual(["opp-1", "own-2", "own-1"]);
+    const base = city.sections.find((x) => x.name === "Avenida de Europa" && !x.oneway)!;
+    // Two-way: the runner in the left-hand lane, its traffic coming towards it; the other lane on the right.
+    const two = sectionLayout(base);
+    expect(two.ids).toEqual(["walk-L", "own-1", "opp-1"]);
+    expect(two.flow).toEqual([0, -1, 1]);
+    expect(sectionLayout({ ...base, oneway: true, traffic: -1, lanes: 1, width: 3 }).ids).toEqual(["walk-L", "own-1", "walk-R"]);
+    expect(sectionLayout({ ...base, oneway: true, traffic: -1, lanes: 2, width: 6 }).ids).toEqual(["walk-L", "own-1", "own-2"]);
+    // A one-way street the lap follows with the traffic.
+    expect(sectionLayout({ ...base, oneway: true, traffic: 1, lanes: 1, width: 3 }).flow).toEqual([0, 1, 0]);
+    expect(sectionLayout({ ...base, lanes: 4, width: 13 }).ids).toEqual(["own-1", "own-2", "opp-1", "opp-2"]);
+    expect(sectionLayout({ ...base, lanes: 3, width: 9.75 }).ids).toEqual(["own-1", "own-2", "opp-1"]);
     const narrowPed = sectionLayout({ ...base, pedestrian: true, lanes: 0, clearance: 3.8, facadeWidth: 4.4, width: 3 });
     expect(narrowPed.ids).toEqual(["ped-1", "ped-2"]);
     expect(narrowPed.widths[0]!).toBeGreaterThanOrEqual(1.5);

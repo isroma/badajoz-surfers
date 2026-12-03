@@ -230,11 +230,12 @@ function startLaneChange(s: PlayerState, dir: number, layout: LaneLayout, ev: St
   ev.laneChanged = true;
 }
 
+/** Start a roll, or keep the current one going (timer refreshed): only a new roll is an event. */
 function startRoll(s: PlayerState, ev: StepEvents): void {
+  if (s.roll <= 0) ev.rolled = true;
   s.roll = ROLL_TIME;
   s.rollQueued = false;
   s.jumpBuffer = 0;
-  ev.rolled = true;
 }
 
 export function isRolling(s: PlayerState): boolean {

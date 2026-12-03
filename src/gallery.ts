@@ -26,6 +26,7 @@ import {
   type ActorAnim,
   type Atmosphere,
   type ObstacleKind,
+  type ObstacleVariant,
   type PickupKind,
   type ZoneId,
   OUTFITS,
@@ -142,10 +143,12 @@ function showObstacles(): void {
     let x = 0;
     let maxDraw = 0;
     let maxTri = 0;
-    const variants: { seed: number; moving: boolean }[] = seeds.map((s) => ({ seed: s, moving: false }));
+    const variants: { seed: number; moving: boolean; look?: ObstacleVariant }[] = seeds.map((s) => ({ seed: s, moving: false }));
     if (def.vehicle) variants.push({ seed: 1, moving: true }, { seed: 5, moving: true });
+    if (kind === "coche") variants.push({ seed: 1, moving: false, look: "broken" });
+    if (kind === "bus") variants.push({ seed: 1, moving: false, look: "doors-open" });
     for (const v of variants) {
-      const o = art.createObstacle(kind, v.seed, v.moving);
+      const o = art.createObstacle(kind, v.seed, v.moving, undefined, v.look);
       o.position.set(x, 0, z);
       scene.add(o);
       const st = countStats(o);

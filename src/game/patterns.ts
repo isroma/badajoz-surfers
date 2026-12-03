@@ -435,9 +435,14 @@ export class PatternBuilder {
     }
     if (!def.vehicle) return this.place(kind, lane, front);
     const flow = this.flow(lane);
+    // In an oncoming lane (most of the runner's lanes: it runs against the traffic) a stopped car
+    // waits at a light when a real stop line is just in front of it (on the runner's side: its
+    // traffic stops before the line); elsewhere it has broken down as often as in a lane going the
+    // runner's way.
+    const atLine = flow === -1 && this.ctx.stopLine(lane, 0, front - 25, front) !== null;
     const role: VehicleRole =
       flow === 1 ? (kind === "bus" && lane === this.n - 1 ? "bus-stop" : this.rng.chance(0.5) ? "broken" : "lights")
-      : flow === -1 ? "lights" : "parked";
+      : flow === -1 ? (!atLine && this.rng.chance(0.5) ? "broken" : "lights") : "parked";
     return this.place(kind, lane, front, role);
   }
 
@@ -1315,13 +1320,16 @@ const finale: PatternFn = (b) => {
   return true;
 };
 
-/** A city bus standing at a real bus stop in the right-hand lane (it pulled in before you arrive). */
+/**
+ * A city bus standing at a real bus stop in the kerb lane (it pulled in before you arrive): the
+ * leftmost road lane when our carriageway's traffic comes towards the runner, else the rightmost.
+ */
 const busStop: PatternFn = (b) => {
   const { rng, ctx } = b;
   const stop = ctx.busStopsNear(b.start + 18, b.start + 70)[0];
   if (stop === undefined) return false;
-  const lanes = b.lanes.filter((l) => b.isRoad(l) && b.flow(l) === 1 && b.laneWidth(l) + 0.3 >= OBSTACLE_DEFS.bus.width);
-  const lane = lanes[lanes.length - 1];
+  const lanes = b.lanes.filter((l) => b.isRoad(l) && b.flow(l) !== 0 && b.laneWidth(l) + 0.3 >= OBSTACLE_DEFS.bus.width);
+  const lane = lanes[0] !== undefined && b.flow(lanes[0]) === -1 ? lanes[0] : lanes.filter((l) => b.flow(l) === 1).pop();
   if (lane === undefined || ctx.underArch(stop - 20, stop + 20)) return false;
   const front = stop - OBSTACLE_DEFS.bus.length / 2;
   const placed = b.isLive(lane) ? b.queued("bus", lane, front, b.s(2.5 + rng.range(0, 1)), "bus-stop") !== null : (b.place("bus", lane, front, "bus-stop"), true);

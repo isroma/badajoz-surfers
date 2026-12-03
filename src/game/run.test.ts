@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FLIGHT_HEIGHT, LANE_WIDTH, OBSTACLE_DEFS, POWERUPS, ZONES, type GameEvent, type ObstacleKind } from "../contracts";
 import { Bot } from "./bot";
-import { Run, type RunFx } from "./run";
+import { Run, reachesPickup, type RunFx } from "./run";
 import { TICK } from "./tuning";
 
 /** Node global (the project has no @types/node). */
@@ -112,6 +112,67 @@ describe("run", () => {
     put(run, "coche", 0, run.player.p + 10);
     ticks(run, 2);
     expect(events.some((e) => e.type === "crash")).toBe(true);
+  });
+
+  it("bellotas: collected only where the body reaches them, with a burst where they were", () => {
+    const { run, events, fx } = startRunning(6);
+    const p = run.player.p;
+    const x0 = run.player.x;
+    const bell = (id: number, dx: number, d: number, y: number): void => {
+      run.gen.pickups.push({ id, kind: "bellota", lane: 1, x: x0 + dx, d, y });
+    };
+    // A trail in the next lane, one in the runner's own lane, one above the head.
+    for (let i = 0; i < 5; i++) bell(300000 + i, LANE_WIDTH, p + 10 + i * 2.4, 0.9);
+    bell(300010, 0, p + 25, 0.9);
+    bell(300011, 0, p + 35, 2.3);
+    run.gen.pickups.sort((a, b) => a.d - b.d);
+    ticks(run, 3);
+    expect([...run.taken].sort()).toEqual([300010]);
+    expect(run.bellotas).toBe(1);
+    expect(events.filter((e) => e.type === "pickup")).toEqual([{ type: "pickup", kind: "bellota" }]);
+    const burst = fx.find((f) => f.type === "burst");
+    expect(burst).toMatchObject({ type: "burst", kind: "bellota", x: x0, y: 0.9, d: p + 25 });
+  });
+
+  it("bellotas: the collection volume is the body plus the bellota's size", () => {
+    const { run } = startRunning(6);
+    const s = run.player;
+    const top = s.y + 1.75;
+    expect(reachesPickup(s, "bellota", s.x + 0.55, s.y + 1, s.p)).toBe(true);
+    // Half a lane over (beside the runner): not collected, a power-up's halo still is.
+    expect(reachesPickup(s, "bellota", s.x + 0.8, s.y + 1, s.p)).toBe(false);
+    expect(reachesPickup(s, "iman", s.x + 0.8, s.y + 1, s.p)).toBe(true);
+    expect(reachesPickup(s, "bellota", s.x, top + 0.25, s.p)).toBe(true);
+    expect(reachesPickup(s, "bellota", s.x, top + 0.4, s.p)).toBe(false);
+    expect(reachesPickup(s, "bellota", s.x, s.y + 1, s.p + 1)).toBe(false);
+  });
+
+  it("bellotas: without the imán nothing moves; one flying when it runs out is still collected", () => {
+    const { run, events } = startRunning(7);
+    const p = run.player.p;
+    run.gen.pickups.push({ id: 310000, kind: "bellota", lane: 1, x: run.player.x + LANE_WIDTH, d: p + 4, y: 0.9 });
+    ticks(run, 0.05);
+    expect(run.magnet.size).toBe(0);
+    run.powerups.push({ kind: "iman", remaining: 2 * TICK, duration: 10 });
+    ticks(run, 3 * TICK);
+    expect(run.active("iman")).toBeUndefined();
+    expect(run.magnet.has(310000)).toBe(true);
+    ticks(run, 0.5);
+    expect(run.taken.has(310000)).toBe(true);
+    expect(events.some((e) => e.type === "pickup" && e.kind === "bellota")).toBe(true);
+  });
+
+  it("a roll on the patinete is a crouch; spamming roll is one roll", () => {
+    const { run, events } = startRunning(8);
+    for (let i = 0; i < 6; i++) {
+      run.push("roll");
+      ticks(run, 0.05);
+    }
+    run.powerups.push({ kind: "patinete", remaining: 10, duration: 10 });
+    ticks(run, 1);
+    run.push("roll");
+    ticks(run, 0.05);
+    expect(events.filter((e) => e.type === "roll")).toEqual([{ type: "roll" }, { type: "roll", crouch: true }]);
   });
 
   it("collecting the seven letters completes the word", () => {

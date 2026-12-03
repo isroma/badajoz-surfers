@@ -596,30 +596,36 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
       }
     }
   }
-  const ourCw = lay.carriageways.find((c) => c.from <= 0.01 && c.to >= -0.01) ?? lay.carriageways[lay.carriageways.length - 1];
-  // give way at the roundabout entries + arrows on the approach
+  const ourCw = lay.carriageways.find((c) => c.from <= 0.01 && c.to >= -0.01) ?? lay.carriageways[0];
+  // Give way where the traffic enters a roundabout, and straight arrows on its approach, in the
+  // traffic's direction. The runner runs against the traffic: its own lanes carry the traffic
+  // INTO the ring after the ring (s > exit, arrows pointing back at the runner); lanes the lap
+  // follows with the traffic enter it before (s < entry).
   if (ourCw) {
     const L = ctx.track.lapLength;
+    const wrap = (x: number): number => ((x % L) + L) % L;
     for (const other of ctx.track.stretches) {
       if (!other.section.roundabout) continue;
-      const entry = other.fromS;
-      const prev = ctx.track.layoutAt(entry - 1);
-      if (prev === other.layout) continue;
-      const pc = prev.carriageways.find((c) => c.from <= 0.01 && c.to >= -0.01);
-      if (!pc) continue;
-      const lineS = entry - 1.5;
-      if (lineS >= a && lineS < b) {
-        for (let l = pc.from + 0.3; l < pc.to - 0.3; l += 1.0) P.paint(lineS - 0.2, lineS + 0.2, l, Math.min(l + 0.5, pc.to - 0.3));
+      for (const end of [-1, 1] as const) {
+        // end −1: the approach before the ring (traffic +1 enters); +1: the street after it (traffic −1 enters)
+        const edge = end < 0 ? other.fromS : other.toS;
+        const near = ctx.track.layoutAt(edge + end);
+        if (near === other.layout) continue;
+        const flow = end < 0 ? 1 : -1;
+        const lanes = near.kinds.flatMap((k, i) => (k === "road" && near.flow[i] === flow ? [i] : []));
+        if (lanes.length === 0) continue;
+        const lo = Math.min(...lanes.map((i) => near.offsets[i]! - near.widths[i]! / 2));
+        const hi = Math.max(...lanes.map((i) => near.offsets[i]! + near.widths[i]! / 2));
+        const lineS = wrap(edge + end * 1.5);
+        if (lineS >= a && lineS < b) {
+          for (let l = lo + 0.3; l < hi - 0.3; l += 1.0) P.paint(lineS - 0.2, lineS + 0.2, l, Math.min(l + 0.5, hi - 0.3));
+        }
+        for (const i of lanes) {
+          // (no "ceda" triangle in the runner's lanes: only the give-way line crosses them)
+          const as = wrap(edge + end * 28);
+          if (end < 0 ? as >= a && as + 5 < b : as - 5 >= a && as < b) arrow(P, as, near.offsets[i]!, -end as 1 | -1);
+        }
       }
-      // "ceda el paso" triangles (point towards the runner) and straight arrows
-      prev.kinds.forEach((k, i) => {
-        if (k !== "road" || prev.flow[i] !== 1) return;
-        const lc = prev.offsets[i]!;
-        const ts = entry - 7;
-        void ts; // no "ceda" triangle in the runner's lanes: only the give-way line crosses them
-        const as = ((entry - 28) % L + L) % L;
-        if (as >= a && as + 5 < b) arrow(P, as, lc);
-      });
     }
   }
   // zebra crossings at the real crossings
@@ -637,11 +643,11 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
     P.paint(f.s - 4.4, f.s - 4.0, cw.from + 0.3, cw.to - 0.3);
     if (f.s - 3 > a && f.s + 3 < b) zebra(P, f.s, cw.from, cw.to);
   }
-  // bus stops: yellow zigzag along the right kerb
+  // bus stops: a kerb line along our carriageway's kerb, on the runner's left (it runs against the traffic)
   for (const f of ctx.city.furniture) {
-    if (f.type !== "bus_stop" || f.s < a || f.s >= b || f.lateral < 0 || f.lateral > 12 || !ourCw) continue;
+    if (f.type !== "bus_stop" || f.s < a || f.s >= b || f.lateral > 0 || f.lateral < -12 || !ourCw) continue;
     // a kerb line only: no zig-zag inside the runner's lane
-    if (P.ringGap(f.s) > 12) P.paint(f.s - 9, f.s + 9, ourCw.to - 0.2, ourCw.to - 0.05, YELLOW);
+    if (P.ringGap(f.s) > 12) P.paint(f.s - 9, f.s + 9, ourCw.from + 0.05, ourCw.from + 0.2, YELLOW);
   }
   // manholes and kerb drains
   const grey = new THREE.Color(0.32, 0.31, 0.3);
@@ -654,8 +660,9 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
       const l = c.from + (c.to - c.from) * (0.25 + 0.5 * hash01(Math.round(s), 7));
       P.paint(s - 0.35, s + 0.35, l - 0.35, l + 0.35, iron);
     }
-    // gully grate by the right kerb
-    P.paint(s + 3, s + 3.9, c.to - 0.62, c.to - 0.22, grey);
+    // gully grate by the kerb on the traffic's right (the runner's left on a carriageway coming towards it)
+    if (c.flow === -1) P.paint(s + 3, s + 3.9, c.from + 0.22, c.from + 0.62, grey);
+    else P.paint(s + 3, s + 3.9, c.to - 0.62, c.to - 0.22, grey);
   }
   void st;
 }
@@ -664,24 +671,28 @@ function zebra(P: RoadPainter, s: number, from: number, to: number): void {
   for (let l = from + 0.5; l + 0.5 <= to - 0.3; l += 1.0) P.paint(s - 2, s + 2, l, l + 0.5);
 }
 
-function arrow(P: RoadPainter, s: number, l: number): void {
-  P.paint(s, s + 3.2, l - 0.08, l + 0.08);
-  P.paintTri([[s + 3.2, l - 0.4], [s + 3.2, l + 0.4], [s + 5, l]]);
+/** A straight arrow in the lane centred on l: from s, pointing +s (dir 1, the runner's way) or −s (dir −1, at the runner). */
+function arrow(P: RoadPainter, s: number, l: number, dir: 1 | -1 = 1): void {
+  const tip = s + dir * 5;
+  const base = s + dir * 3.2;
+  P.paint(Math.min(s, base), Math.max(s, base), l - 0.08, l + 0.08);
+  P.paintTri(dir > 0 ? [[base, l - 0.4], [base, l + 0.4], [tip, l]] : [[base, l + 0.4], [base, l - 0.4], [tip, l]]);
 }
 
 const RUN = new THREE.Color(PAL.runnable);
 const RUN_EDGE = new THREE.Color(PAL.runnable).multiplyScalar(0.82);
 const OFF = new THREE.Color(PAL.roadOff);
-const DANGER = new THREE.Color(PAL.danger);
 const HEDGE = PAL.trees[2];
 
 /**
  * Make the runnable surface unmistakable (docs/design.md): runnable sidewalk / median /
  * pedestrian lanes in the path colour with a subtle edge line; carriageway not covered by any
  * lane in the "off" road tint; a red edge on oncoming lanes; railings where non-runnable pavement
- * continues beyond the runnable edge; hedges on medians the runner cannot use.
+ * continues beyond the runnable edge; hedges on medians the runner cannot use. (The runner's own
+ * lanes all carry oncoming traffic: no red edge marks them any more; a solid double line separates
+ * them from the other direction's lanes of a two-way street.)
  */
-function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: boolean, ss: number[], planted: boolean, _bridge: boolean): void {
+function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: boolean, ss: number[], planted: boolean, bridge: boolean): void {
   const lanes = lay.offsets.map((o, i) => ({ from: o - lay.widths[i]! / 2, to: o + lay.widths[i]! / 2, kind: lay.kinds[i] as string, flow: lay.flow[i]! }));
   // runnable path lanes
   P.offRoad = true;
@@ -706,12 +717,6 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
       if (c.to - hi > 0.4) P.paint(a, b, hi, c.to, OFF);
     }
   }
-  // oncoming lanes: red edge at their outer side
-  const onc = lanes.filter((l) => l.kind === "road" && l.flow === -1);
-  if (onc.length) {
-    const outer = Math.min(...onc.map((l) => l.from));
-    P.paint(a, b, outer + 0.05, outer + 0.2, DANGER);
-  }
   // separation: railing beyond the runnable edge where more (non-runnable) pavement continues
   const p = P.bag.props;
   const m = flatMaterial();
@@ -732,7 +737,8 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
     }
   }
   // carriageways nobody runs on (the far side of an avenue): a hedge along their edge facing the route
-  for (const c of lay.carriageways) {
+  // (not on a bridge deck: Puente Real's median is its cable plane, nothing grows there)
+  for (const c of bridge ? [] : lay.carriageways) {
     if (lanes.some((l) => l.kind === "road" && l.to > c.from && l.from < c.to)) continue;
     // on the median side of that carriageway's kerb (a hedge never stands on the road itself)
     const at = c.to <= lay.left + 0.6 ? c.to + 0.45 : c.from >= lay.right - 0.6 ? c.from - 0.45 : null;
@@ -744,7 +750,7 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
       if (at > wl.left - 0.5 && at < wl.right + 0.5 && !lay.median.some((md) => at > md.from && at < md.to)) continue;
       const A = P.ts.p(ss[k]!, at, KERB);
       const B = P.ts.p(ss[k + 1]!, at, KERB);
-      if (P.exclude?.(A.x, A.z, -1)) continue;
+      if (P.exclude?.(A.x, A.z, -1) || P.ringGap(ss[k]!, at) < 8) continue; // the hedge stops before a ring's mouth
       p.beam([A.x, A.y + 0.4, A.z], [B.x, B.y + 0.4, B.z], 0.7, HEDGE, m);
     }
   }

@@ -16,7 +16,7 @@ const course = useRealCourse();
 describe("the real course", () => {
   it("drives the lap length, zones and lanes", () => {
     expect(LAP_LENGTH).toBeCloseTo(course.lapLength, 6);
-    expect(LAP_LENGTH).toBeGreaterThan(8000);
+    expect(LAP_LENGTH).toBeGreaterThan(7800);
     // (zones, lanes and features from the course's own marks and zones: no hard-coded s)
     const m = course.track.marks;
     const zoneOf = (id: string): { fromS: number; toS: number } => course.zones.find((z) => z.id === id)!;
@@ -27,8 +27,9 @@ describe("the real course", () => {
     // Real zone lengths in the zone definitions handed to the shell.
     const z = zoneAt((zoneOf("valdepasillas").fromS + zoneOf("valdepasillas").toS) / 2);
     expect(z.zone.length).toBeCloseTo(z.end - z.start, 6);
-    // The bridge: two lanes each way (no walkway lane); the old town: a narrow two-lane street.
-    expect(layoutAt(m.pylon + 40).offsets.length).toBe(4);
+    // The bridge: the footpath and the two oncoming lanes; the old town: a narrow two-lane street.
+    expect(layoutAt(m.pylon + 40).offsets.length).toBe(3);
+    expect(layoutAt(m.pylon + 40).flow).toEqual([0, -1, -1]);
     const old = zoneOf("casco-antiguo");
     let narrow = 0;
     for (let s = old.fromS; s < old.toS; s += 5) if (layoutAt(s).offsets.length === 2) narrow++;

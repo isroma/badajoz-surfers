@@ -9,7 +9,7 @@ import { PASSAGE_AFTER, PASSAGE_BEFORE } from "./course";
 import { laneMergeAhead, laneOffsetAt, laneOpenAt, laneShownAt, layoutAt, merges } from "./lanes";
 import { BoxSet } from "./collision";
 import { tableAt } from "./course";
-import { Run } from "./run";
+import { LANE_END_NOTICE, Run } from "./run";
 import { obstacleCentre } from "./spawns";
 import { BOUNDARY_CLEAR, CALM_CURVATURE, MERGE_CLOSED, TARGET_CLEAR_AFTER, TARGET_CLEAR_BEFORE, TWO_LANE_FREE, TrackGenerator } from "./track";
 import { copyPlayer, createEvents, createPlayer, laneChangeTime, stepPlayer } from "./player";
@@ -74,7 +74,7 @@ describe("lane tapers, passages and guides on the real lap", () => {
     run.begin();
     const bad: string[] = [];
     for (let i = 0; i < 2 / TICK; i++) run.tick(TICK);
-    // Keep to the right-hand pavement (walk-R never ends on the rings).
+    // Keep to the right-hand lane (it ends now and then: two-way streets' other lane, ped-3).
     while (run.player.p < L) {
       const lay = layoutAt(run.player.p);
       if (run.player.laneT >= 1 && run.player.lane < lay.offsets.length - 1) run.push("right");
@@ -85,7 +85,7 @@ describe("lane tapers, passages and guides on the real lap", () => {
     for (const x of events) {
       if (x.e.type !== "lane-ends") continue;
       const m = laneMergeAhead(track, x.lane, x.p, 400);
-      if (!m || m.s0 - x.p > 121) bad.push(`false lane-ends at ${x.p.toFixed(1)} (lane ${x.lane}, ending ${x.ending})`);
+      if (!m || m.s0 - x.p > LANE_END_NOTICE + 1) bad.push(`false lane-ends at ${x.p.toFixed(1)} (lane ${x.lane}, ending ${x.ending})`);
     }
     expect(bad).toEqual([]);
   }, 120_000);
@@ -204,8 +204,8 @@ describe("two-lane streets and oncoming warnings", () => {
       for (let i = 0; i < 9 / TICK; i++) run.tick(TICK);
       return horns;
     };
-    // Puente Real, in an oncoming lane: the car honks, the pedestrian does not.
-    expect(scene(track.marks.pylon - 40, "opp-1", ["peaton", "coche"])).toEqual(["coche"]);
+    // Puente Real, in the runner's own (oncoming) lane: the car honks, the pedestrian does not.
+    expect(scene(track.marks.pylon - 40, "own-1", ["peaton", "coche"])).toEqual(["coche"]);
     // A shared pedestrian street (no traffic flow): neither a pedestrian nor a scooter honks.
     const shared = track.stretches.find((st) => st.layout.ids.join() === "ped-1,ped-2" && st.toS - st.fromS > 150)!;
     expect(scene(shared.fromS + 20, "ped-1", ["peaton", "moto"])).toEqual([]);

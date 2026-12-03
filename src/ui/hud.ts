@@ -9,6 +9,8 @@ import { h, pop, svg } from "./dom";
 
 /** A small, calm pulse (no bounce). */
 const POP_SCALE: Keyframe[] = [{ transform: "scale(1)" }, { transform: "scale(1.08)" }, { transform: "scale(1)" }];
+/** The bellota counter ticking up. */
+const BELL_POP: Keyframe[] = [{ transform: "scale(1)" }, { transform: "scale(1.25)" }, { transform: "scale(1)" }];
 import { GLYPH_ROUNDABOUT, GLYPH_TURN, ICON_BELLOTA, ICON_WAITER, powerupIcon } from "./icons";
 import { Minimap, zoneIndexOf } from "./minimap";
 
@@ -152,6 +154,8 @@ export class Hud {
     }
     const bellotas = int(hud.bellotas);
     if (bellotas !== L.bellotas) {
+      // The counter ticks up visibly with each bellota collected.
+      if (L.bellotas >= 0 && bellotas > L.bellotas) pop(this.bellotasEl.parentElement ?? this.bellotasEl, BELL_POP, 180, "ease-out");
       L.bellotas = bellotas;
       this.bellotasEl.textContent = formatInt(bellotas);
     }

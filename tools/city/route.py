@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import networkx as nx
 import numpy as np
 
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 from shapely.ops import polygonize, unary_union
 from shapely.strtree import STRtree
 
@@ -26,8 +26,9 @@ CLASS_COST = {
     "motorway": 4.0, "motorway_link": 4.0,
     "service": 3.0, "footway": 1.8, "path": 2.2, "cycleway": 2.0, "track": 3.0, "steps": 12.0,
 }
-# Roads where a oneway tag means "this is one carriageway of a dual road" (or a ring), so the
-# runner keeps to the carriageway traffic in its direction uses.
+# Roads where a oneway tag means "this is one carriageway of a dual road" (or a ring). The runner
+# runs AGAINST the traffic (issue #40): it keeps to the carriageway whose traffic comes towards it
+# (the left-hand one in its direction of travel) and goes round every ring clockwise.
 DIRECTIONAL = {"motorway", "trunk", "primary", "secondary", "tertiary", "motorway_link", "trunk_link",
                "primary_link", "secondary_link", "tertiary_link"}
 
@@ -69,8 +70,75 @@ def roundabout_islands(osm: OSM, geo: Geo):
     return [p for p in polygonize(unary_union(lines)) if p.area < 60000]
 
 
+# Mirroring the lap onto the against-traffic carriageways keeps it on the same streets: edges whose
+# midpoint is further than CORRIDOR m from the with-traffic lap cost CORRIDOR_COST times more (the
+# whole of every ring that lap uses counts as inside).
+CORRIDOR = 40.0
+CORRIDOR_COST = 8.0
+
+
+@dataclass
+class Corridor:
+    line: LineString
+    ring_ways: set[int]
+
+
+def paired_carriageways(osm: OSM, geo: Geo) -> set[int]:
+    """Directional one-way ways that are one carriageway of a dual road: an anti-parallel (within
+    25°) one-way way of the same name (or, unnamed, the same class) runs 4–30 m away at a quarter,
+    half or three quarters of their length. A single one-way street is not one: there is no other
+    carriageway to run against the traffic on, so the lap may follow it with the traffic."""
+    cands = []
+    for w in osm.ways.values():
+        t = w.tags
+        if t.get("highway") in DIRECTIONAL and oneway_dir(t) != 0 and t.get("junction") not in ("roundabout", "circular"):
+            c = geo.way_xz(w)
+            if c is not None and len(c) >= 2:
+                cands.append((w, LineString(c), oneway_dir(t)))
+    tree = STRtree([ln for _, ln, _ in cands])
+    cos25 = math.cos(math.radians(25))
+
+    def tangent(ln: LineString, d: float, sign: int) -> np.ndarray:
+        a, b = ln.interpolate(max(d - 2, 0)), ln.interpolate(min(d + 2, ln.length))
+        v = np.array([b.x - a.x, b.y - a.y]) * sign
+        n = float(np.hypot(*v))
+        return v / n if n > 0 else v
+
+    out: set[int] = set()
+    for w, ln, sg in cands:
+        name = w.tags.get("name")
+        for frac in (0.25, 0.5, 0.75):
+            d = ln.length * frac
+            p = ln.interpolate(d)
+            t = tangent(ln, d, sg)
+            hit = False
+            for j in tree.query(p.buffer(30)):
+                o, oln, osg = cands[j]
+                if o.id == w.id:
+                    continue
+                oname = o.tags.get("name")
+                if (name or oname) and oname != name:
+                    continue
+                if not name and o.tags.get("highway") != w.tags.get("highway"):
+                    continue
+                dist = oln.distance(p)
+                if not 4 <= dist <= 30:
+                    continue
+                if tangent(oln, oln.project(p), osg) @ t < -cos25:
+                    hit = True
+                    break
+            if hit:
+                out.add(w.id)
+                break
+    return out
+
+
 def build_graph(osm: OSM, geo: Geo, avoid_ways: set[int] | None = None,
-                cost_overrides: dict[int, float] | None = None) -> nx.DiGraph:
+                cost_overrides: dict[int, float] | None = None, against: bool = True,
+                corridor: Corridor | None = None) -> nx.DiGraph:
+    """The routable graph. `against`: directional carriageways and rings may only be run against
+    their traffic (the game's rule, issue #40); False gives the with-traffic graph the lap was first
+    routed on, which fixes the streets the mirrored lap follows (see lap.raw_lap)."""
     avoid_ways = set(avoid_ways or set())
     # never cut across a roundabout's central island on a footway: go round the ring
     islands = STRtree(roundabout_islands(osm, geo))
@@ -89,6 +157,7 @@ def build_graph(osm: OSM, geo: Geo, avoid_ways: set[int] | None = None,
                 if isl.buffer(-1).contains(mid) or isl.buffer(4).contains(line):
                     avoid_ways.add(w.id)
     cost_overrides = cost_overrides or {}
+    paired = paired_carriageways(osm, geo) if against else set()
     g = nx.DiGraph()
     for w in osm.ways.values():
         hw = w.tags.get("highway")
@@ -106,7 +175,8 @@ def build_graph(osm: OSM, geo: Geo, avoid_ways: set[int] | None = None,
             mult *= 1.35
         d = oneway_dir(w.tags)
         ring = w.tags.get("junction") in ("roundabout", "circular")
-        strict = ring or (hw in DIRECTIONAL)
+        # against the traffic, only rings and real dual carriageways are strict (see paired_carriageways)
+        strict = ring or (hw in DIRECTIONAL and (not against or w.id in paired))
         for i in range(len(w.nodes) - 1):
             a, b = w.nodes[i], w.nodes[i + 1]
             L = float(np.hypot(*(coords[i + 1] - coords[i])))
@@ -114,12 +184,19 @@ def build_graph(osm: OSM, geo: Geo, avoid_ways: set[int] | None = None,
                 continue
             fwd_ok = d >= 0
             bwd_ok = d <= 0
+            seg_mult = mult
+            if corridor is not None and w.id not in corridor.ring_ways:
+                mx, mz = (coords[i] + coords[i + 1]) / 2
+                if corridor.line.distance(Point(mx, mz)) > CORRIDOR:
+                    seg_mult *= CORRIDOR_COST
             for (u, v, ok) in ((a, b, fwd_ok), (b, a, bwd_ok)):
-                cost = L * mult
+                cost = L * seg_mult
+                if against and d != 0:
+                    ok = not ok
                 if not ok:
                     if strict:
-                        continue  # never against a ring or a directional carriageway
-                    cost *= 1.25  # runner on foot: wrong way down a one-way street is fine
+                        continue  # never against the allowed direction of a ring or directional carriageway
+                    cost *= 1.25  # runner on foot: the other way down a one-way street is fine
                 prev = g.get_edge_data(u, v)
                 if prev is None or prev["cost"] > cost:
                     g.add_edge(u, v, cost=cost, length=L, way=w.id)
