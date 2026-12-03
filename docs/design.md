@@ -59,7 +59,7 @@ Vehicles and obstacles use saturated but few colours so they pop: white, red `#E
 
 One warm sun with a shadow map, a cooler hemisphere sky fill and, at night, the engine's soft camera-side fill.
 
-- **Faceted Lambert.** Each face is lit by the cosine of the sun on its own flat normal (with a short smooth foot at the terminator), so facets read as steps of tone. The sun is strong (about 2.7) and warm; the sky fill (2.3) is cool blue on faces turned up and picks up a warm bounce on walls and undersides, and the shade keeps the colour's saturation instead of greying. A soft shoulder in the final pass keeps sunlit whitewash from clipping to flat white.
+- **Faceted Lambert.** Each face is lit by the cosine of the sun on its own flat normal (with a short smooth foot at the terminator), so facets read as steps of tone. The sun is strong (about 2.7) and warm; the sky fill (2.3) is mostly neutral, lifted on walls and undersides (they see the bright sky and the sunlit street), with a little cool sky light added: plaster in the shade stays light and leans cool, never olive or brown, and whitewash in the shade still reads as whitewash. A soft shoulder in the final pass keeps sunlit whitewash from clipping to flat white.
 - **Shadows.** The sun casts crisp, soft-edged shadows (three's PCF, five filtered taps) from one tight shadow map that follows the camera: a 110 m square a little ahead of it, snapped to whole texels so edges never crawl, fading out at its edge. Buildings and trees near the route cast through simple proxies only the shadow camera sees (`src/art/city/shadows.ts`); furniture, landmarks, vehicles, pickups and figures cast directly; ground never casts. The moon casts softer shadows. The blob under what moves stays as a faint contact shade.
 - **Time of day** travels with the lap but the sun stays high (late morning on Puente Real to mid afternoon on the right bank, warmer and a little lower there), so narrow old-town streets keep light on their upper walls.
 - **Trees** are faceted low-poly crowns (flat faces, no smoothing).
@@ -68,7 +68,7 @@ One warm sun with a shadow map, a cooler hemisphere sky fill and, at night, the 
 
 ### Night
 
-Night laps are designed, not darkened: a deep blue sky with stars, a moon and the city's glow on the horizon; the low-poly clouds a step lighter than the sky; moonlight as the sun with soft moon shadows, blue shade; windows lit in three warm tones below their blinds; lamp heads glowing with warm pools on the ground; landmarks floodlit. Gameplay objects keep their day colours and stay bright (rim and fill light).
+Night laps are designed, not darkened: a deep blue sky with stars, a moon and the city's glow on the horizon; the low-poly clouds a step lighter than the sky; moonlight as the sun with soft moon shadows, blue shade in which walls read cool blue-grey (colours fade towards grey under the moon; gameplay objects and figures keep theirs); windows lit in three warm tones below their blinds; lamp heads glowing with warm pools on the ground; landmarks floodlit. Gameplay objects keep their day colours and stay bright (rim and fill light).
 
 ## Edges
 

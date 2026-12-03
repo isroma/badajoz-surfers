@@ -6,7 +6,7 @@ All images are 1400 × 788, captured headless with `tools/capture.mjs` (chase ca
 
 ## Decisions
 
-**Shading: faceted Lambert, no cel bands.** The cel bands gave every lit face the same tone, which hid the facets the brief asks for. Every face is now lit by plain Lambert on its own flat normal (`flatShading` on every city material, tree crowns included), so a crown or a hip roof shows its faces. The shade is the sky (cool on faces turned up) plus a warm bounce on walls and undersides, and keeps the colour's saturation instead of greying.
+**Shading: faceted Lambert, no cel bands.** The cel bands gave every lit face the same tone, which hid the facets the brief asks for. Every face is now lit by plain Lambert on its own flat normal (`flatShading` on every city material, tree crowns included), so a crown or a hip roof shows its faces. The shade is a mostly neutral sky fill, lifted on walls and undersides, with a little cool sky light added on top: plaster in the shade stays light and leans cool instead of turning olive or brown (a blue fill multiplied into ochre plaster made it khaki in the first round). By night the fill keeps its blue and colours fade towards grey, so walls read cool blue-grey against warm windows and lamp pools; figures, vehicles and pickups keep their colours.
 
 **Edges: soft contact lines, no ink.** Compared at Plaza Alta and Sinforiano with the three looks of the final pass (`gallery.html?view=city&...&edges=none|soft|ink`):
 
@@ -30,10 +30,12 @@ Ink lines read as a drawing on top of a faceted, sunlit model; with no edge at a
 | | worst calls | worst triangles | avg calls | avg triangles | frame worst / avg |
 | --- | --- | --- | --- | --- | --- |
 | quality 0, before | 109 | 171k | 75 | 113k | 2.5 / 1.9 ms |
-| quality 0, after | 133 (+22 %) | 206k (+20 %) | 99 (+32 %) | 130k (+15 %) | 3.6 / 2.7 ms |
+| quality 0, after | 133 (+22 %) | 206k (+20 %) | 99 (+32 %) | 130k (+15 %) | 2.9 / 1.5 ms (3.6 / 2.7 in another run) |
 | of which the shadow pass | 33 | 38k | 19 | 13k | |
 | quality 3, before | 93 | 164k | 66 | 108k | 2.1 / 1.4 ms |
-| quality 3, after | 97 (+4 %) | 169k (+3 %) | 69 (+5 %) | 111k (+3 %) | 2.5 / 2.0 ms |
+| quality 3, after | 97 (+4 %) | 169k (+3 %) | 69 (+5 %) | 111k (+3 %) | 2.4 / 0.9 ms (2.5 / 2.0 in another run) |
+
+Frame times on this machine vary a lot from run to run; the call and triangle counts are stable.
 
 The growth at quality 0 is the shadow pass (the stated reason: crisp ground shadows were asked for). Without it the scene pass is within budget (worst about 100 calls and 168k triangles). Quality 3 grows by the sky's cloud mesh, the potted orange trees and the chunk meshes split by shadow role. The ground patterns and the new light model add no draw call or triangle; they are fragment work (a 3 × 3 cell search on paved ground).
 
@@ -64,6 +66,10 @@ The growth at quality 0 is the shadow pass (the stated reason: crisp ground shad
 | Calle San Juan at night | ![](before-game-casco-night.jpg) | ![](after-game-casco-night.jpg) |
 
 Quality 1 and 2 (after): ![](after-game-sinforiano-q1.jpg) ![](after-game-sinforiano-q2.jpg)
+
+The start of the run after merging #64 (sign on the pavement, riverside street): ![](after-game-start-s5.jpg) ![](after-start-s5-day.jpg) ![](after-start-s25-day.jpg)
+
+Another narrow old-town street, Calle San Juan at 4,100 m: ![](after-narrow-s4100-day.jpg) ![](after-narrow-s4100-night.jpg)
 
 ## Not done, not verified
 
