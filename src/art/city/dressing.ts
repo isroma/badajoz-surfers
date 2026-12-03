@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import type { ZoneId } from "../../city/data";
+import { PAL } from "../palette";
 import { Acc } from "./acc";
 import { Bag, TS } from "./bag";
 import { drawLabel, farMaterial, foliageMaterial, glassMaterial, glowMaterial, lightPoolMaterial, metalMaterial, propMaterial, setNightMaterials, signMaterial, signSlot } from "./cmats";
@@ -14,7 +15,8 @@ import type { GroundLayer } from "./ground";
 import type { EdgeSample } from "./road";
 import { KERB } from "./road";
 import { hash01 } from "./shared";
-import { emitTree, type Species, type TreeSpec } from "./trees";
+import { emitTree, treeShadow, type Species, type TreeSpec } from "./trees";
+import { SHADOW_REACH, ShadowProxies } from "./shadows";
 import { buildRelief } from "./relief";
 import { distToSeg, pointInRing } from "./geo";
 import { onAnyCarriageway, ringsOf } from "./roundabouts";
@@ -273,12 +275,17 @@ export function buildPermanentDressing(ctx: CityCtx, ground: GroundLayer): THREE
       }
     }
   }
+  // trees near the route cast the sun's shadow through simple proxies in small tiles
+  const proxies = new ShadowProxies();
   for (const t of [...allTrees(ctx, ground), ...extra]) {
     const key = `${Math.floor(t.x / 400)},${Math.floor(t.z / 400)}`;
     let acc = tiles.get(key);
     if (!acc) tiles.set(key, (acc = new Acc({ aSway: 2, aChunk: 1 })));
+    const lat = Math.abs(ctx.track.project(t.x, t.z).lateral);
+    const tc = crownClearOfWalls(ctx, t);
     // trees within ~20 m of the route are seen up close: they get the rounder crown
-    emitTree(acc, crownClearOfWalls(ctx, t), Math.abs(ctx.track.project(t.x, t.z).lateral) < 20);
+    emitTree(acc, tc, lat < 20);
+    if (lat < SHADOW_REACH) treeShadow(proxies, tc);
   }
   for (const acc of tiles.values()) {
     const m = acc.mesh(foliageMaterial(false), "trees");
@@ -287,6 +294,7 @@ export function buildPermanentDressing(ctx: CityCtx, ground: GroundLayer): THREE
       g.add(m);
     }
   }
+  g.add(proxies.build("tree-shadows"));
   void farMaterial;
   return g;
 }
@@ -394,8 +402,30 @@ function bench(b: Bag, x: number, y: number, z: number, ry: number): void {
 function bin(b: Bag, x: number, y: number, z: number): void {
   if (blockedAt(x, z, y)) return;
   const m = propMaterial(true);
-  b.props.cyl(x, y, z, 0.22, 0.85, 0x3d5a3a, 8, m);
-  b.props.cyl(x, y + 0.85, z, 0.24, 0.06, 0x2b2b2b, 8, m);
+  // a chunky faceted bin: six-sided body, a wider lid
+  b.props.cyl(x, y, z, 0.23, 0.9, 0x3d6a3e, 6, m);
+  b.props.cyl(x, y + 0.9, z, 0.26, 0.09, 0x2b2b2b, 6, m);
+}
+
+const POT_CROWN = new THREE.IcosahedronGeometry(1, 0);
+const FRUIT = new THREE.OctahedronGeometry(1, 0);
+
+/** A potted orange tree: a faceted terracotta pot, a short trunk and a crown with its oranges. */
+function pottedOrange(b: Bag, x: number, y: number, z: number, seed: number): void {
+  if (blockedAt(x, z, y)) return;
+  const p = b.props;
+  const m = propMaterial(true);
+  p.cyl(x, y, z, 0.34, 0.55, PAL.pot, 8, m, 0.44);
+  p.cyl(x, y + 0.55, z, 0.46, 0.08, new THREE.Color(PAL.pot).multiplyScalar(0.88), 8, m);
+  p.cyl(x, y + 0.6, z, 0.06, 0.7, PAL.trunk, 5, m);
+  const r = 0.62 + seed * 0.15;
+  const cy = y + 1.55;
+  p.add(POT_CROWN, new THREE.Matrix4().compose(new THREE.Vector3(x, cy, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), seed * 6.28), new THREE.Vector3(r, r * 0.9, r)), PAL.orangeLeaf, m);
+  for (let k = 0; k < 6; k++) {
+    const a = seed * 20 + k * 1.9;
+    const el = -0.2 + 0.25 * (k % 3);
+    p.add(FRUIT, new THREE.Matrix4().makeScale(0.09, 0.09, 0.09).setPosition(x + Math.cos(a) * Math.cos(el) * r * 0.95, cy + Math.sin(el) * r * 0.9, z + Math.sin(a) * Math.cos(el) * r * 0.95), PAL.orangeFruit, m);
+  }
 }
 
 /** Recycling containers in a row at the kerb (yellow, blue, green igloo, grey). */
@@ -442,8 +472,9 @@ function busShelter(b: Bag, x: number, y: number, z: number, ry: number, name: s
 
 function bollard(b: Bag, x: number, y: number, z: number): void {
   if (blockedAt(x, z, y)) return;
-  b.props.cyl(x, y, z, 0.09, 0.9, 0x2a2c2e, 6, propMaterial(true));
-  b.props.cyl(x, y + 0.75, z, 0.095, 0.05, 0xd9b24a, 6, propMaterial(true));
+  b.props.cyl(x, y, z, 0.12, 0.9, 0x2a2c2e, 6, propMaterial(true));
+  b.props.cyl(x, y + 0.9, z, 0.14, 0.08, 0x2a2c2e, 6, propMaterial(true));
+  b.props.cyl(x, y + 0.72, z, 0.125, 0.06, 0xd9b24a, 6, propMaterial(true));
 }
 
 /** Street name plaque: white on blue enamel (blue on white ceramic in the old town). */
@@ -652,6 +683,19 @@ function chunkDetail(ctx: CityCtx, bag: Bag, ts: TS, _chunk: number, s0: number,
     if (lat > e.outerR - 0.4) continue;
     const p = ts.p(s, lat, e.pedestrian ? 0 : KERB);
     bin(bag, p.x, p.y, p.z);
+  }
+
+  // potted orange trees along pedestrian streets, beside the runnable lanes where there is room
+  for (let s = Math.ceil(s0 / 22) * 22 + 5; s < s1; s += 22) {
+    const e = nearestEdge(edges, s);
+    if (!e || e.bridge || !e.pedestrian) continue;
+    const lay = e.layout;
+    const side = Math.round(s / 22) % 2 === 0 ? 1 : -1;
+    const lat = side > 0 ? lay.right + 1.0 : lay.left - 1.0;
+    if (side > 0 ? lat > e.outerR - 0.6 : lat < e.outerL + 0.6) continue;
+    if (lay.carriageways.some((c) => lat > c.from - 1 && lat < c.to + 1)) continue;
+    const p = ts.p(s, lat, 0);
+    pottedOrange(bag, p.x, p.y, p.z, hash01(Math.round(s), 71));
   }
 
   // street name plaques where side streets leave

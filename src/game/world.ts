@@ -494,8 +494,8 @@ export class World {
     scene.fog = this.fog;
     scene.background = this.fog.color;
 
-    // Flat style: no shadow maps (docs/design.md); soft blob shadows under what moves.
-    this.sun.castShadow = false;
+    // The sun casts the shadow map (docs/design.md); the art's pipeline sizes it per quality level.
+    this.sun.castShadow = true;
     scene.add(this.sun, this.sun.target, this.hemi);
 
     this.sky = art.createSkyDome();
@@ -800,6 +800,7 @@ export class World {
     // Shadow frustum centred a little ahead of the runner, snapped to whole shadow-map texels in
     // the light's own view plane (snapping in world X/Z does not stop the shimmer for an oblique
     // sun: the map would still slide by sub-texel amounts and every shadow edge would crawl).
+    // The art's pipeline recentres the square on the camera before rendering; this sets the sun's direction.
     const dir = this.atmo.sunDir;
     const right = this.lightRight.set(0, 1, 0).cross(dir);
     if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
