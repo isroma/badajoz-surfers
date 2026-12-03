@@ -558,13 +558,14 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
       }
     }
 
-    // --- markings -----------------------------------------------------------------------------
+    // --- markings (after the tints: drawn later and higher in the same paint mesh, they win the
+    // depth test over the tint they lie on) ------------------------------------------------------
+    legibility(P, lay, a, b, ped, ss, !bridge && (sec.medianKind === "planting" || sec.medianKind === "unmapped" || sec.medianKind === null), bridge);
     if (!ped && surf === "asphalt") {
       P.roadOnly = true;
       markings(ctx, P, lay, sec, a, b, st);
       P.roadOnly = false;
     }
-    legibility(P, lay, a, b, ped, ss, !bridge && (sec.medianKind === "planting" || sec.medianKind === "unmapped" || sec.medianKind === null), bridge);
 
     for (const s of ss) {
       edges.push({ s, outerL: outerL(s), outerR: outerR(s), kerbL: lay.carriageways[0]?.from ?? lo, kerbR: lay.carriageways[lay.carriageways.length - 1]?.to ?? hi, bridge, pedestrian: ped, layout: ctx.wideLayout(s) });
@@ -760,6 +761,8 @@ function arrow(P: RoadPainter, s: number, l: number, dir: 1 | -1 = 1): void {
 const RUN = new THREE.Color(PAL.runnable);
 const RUN_EDGE = new THREE.Color(PAL.runnable).multiplyScalar(0.82);
 const OFF = new THREE.Color(PAL.roadOff);
+/** The off-road tint lies under the markings (they are drawn at 6 mm). */
+const TINT_Y = 0.003;
 const HEDGE = PAL.trees[2];
 
 /**
@@ -790,10 +793,10 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
     const cover = lanes.filter((l) => l.kind === "road" && l.to > c.from && l.from < c.to);
     const lo = Math.min(...cover.map((l) => l.from), c.to);
     const hi = Math.max(...cover.map((l) => l.to), c.from);
-    if (cover.length === 0) P.paint(a, b, c.from, c.to, OFF);
+    if (cover.length === 0) P.paint(a, b, c.from, c.to, OFF, TINT_Y);
     else {
-      if (lo - c.from > 0.4) P.paint(a, b, c.from, lo, OFF);
-      if (c.to - hi > 0.4) P.paint(a, b, hi, c.to, OFF);
+      if (lo - c.from > 0.4) P.paint(a, b, c.from, lo, OFF, TINT_Y);
+      if (c.to - hi > 0.4) P.paint(a, b, hi, c.to, OFF, TINT_Y);
     }
   }
   P.stopAtJunction = false;
