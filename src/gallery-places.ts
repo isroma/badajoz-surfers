@@ -1,11 +1,11 @@
 /**
- * The three comparison places of the art-style proposal (issue #46), found from the track's marks
- * and roundabouts (never metres written here), plus the runner and a vehicle standing on the
- * route there, and the close camera that frames them.
+ * Gallery only: the three comparison places of the art-style proposal (issue #46), found from the
+ * track's marks and roundabouts (never metres written here), plus the runner and a vehicle
+ * standing on the route there, and the close camera that frames them.
  */
 import * as THREE from "three";
-import type { ArtApi, Actor, ObstacleKind } from "../../contracts";
-import type { Track } from "../../city";
+import type { ArtApi, Actor, ObstacleKind } from "./contracts";
+import type { Track } from "./city";
 
 export type PlaceName = "bridge" | "sinforiano" | "plaza-alta";
 export const PLACES: readonly PlaceName[] = ["bridge", "sinforiano", "plaza-alta"];

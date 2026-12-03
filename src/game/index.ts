@@ -13,6 +13,7 @@ import {
   type GameState,
   type HudSnapshot,
   type PowerupKind,
+  type RenderPipeline,
   type ZoneId,
 } from "../contracts";
 import { art } from "../art";
@@ -167,7 +168,8 @@ class Game implements GameApi {
     canvas.addEventListener("webglcontextrestored", () => {
       this.contextLost = false;
     });
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    // No canvas antialiasing: the art's pipeline renders the scene into its own multisampled target.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -181,6 +183,7 @@ class Game implements GameApi {
     try {
       art.configureRenderer?.(this.renderer, this.world.scene);
       this.renderer.shadowMap.enabled = false;
+      this.pipeline = art.createPipeline?.(this.renderer) ?? null;
     } catch (error) {
       console.error("Badajoz Surfers: configureRenderer failed", error);
     }
@@ -234,6 +237,9 @@ class Game implements GameApi {
     })();
   }
 
+  /** The art's frame render path (scene pass + outline pass); null renders the scene directly. */
+  private pipeline: RenderPipeline | null = null;
+
   /** Inputs (start, confirm, lanes) are ignored until `ready` resolved: nothing starts under the loading screen. */
   private isReady = false;
   private readyAt = Infinity;
@@ -262,6 +268,7 @@ class Game implements GameApi {
     this.renderer.setPixelRatio(this.pixelRatioFor(level));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.world.setQuality(level);
+    this.pipeline?.setQuality(level);
   }
 
   /** One real frame for the governor: decisions only while playing, from 2 s after `ready`. */
@@ -813,7 +820,9 @@ class Game implements GameApi {
     world.updateEnvironment(this.cam.camera, this.focus, this.space.forward(p, this.vC));
     const lines = run && run.phase === "running" && !frozen ? (patinete ? 1 : Math.max(0, Math.min(1, (speed - 17) / 12))) : 0;
     this.effects.update(frozen ? 0 : animDt, lines, speed);
-    if (!this.contextLost) this.renderer.render(world.scene, this.cam.camera);
+    if (this.contextLost) return;
+    if (this.pipeline) this.pipeline.render(world.scene, this.cam.camera);
+    else this.renderer.render(world.scene, this.cam.camera);
   }
 
   private readonly street = { left: 0, right: 0, passage: false };
