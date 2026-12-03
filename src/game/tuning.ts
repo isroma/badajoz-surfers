@@ -117,6 +117,12 @@ export const DIFFICULTY_RAMP: readonly (readonly [number, number])[] = [[0, 0], 
 export const FORCED_FROM = 0.2;
 /** ...and two forced actions in sequence (a fair gap apart) from this one (≈ 2 km). */
 export const DOUBLE_FORCED_FROM = 0.5;
+/**
+ * A roof route may wall every ground lane (the ramp onto the roofs is the way through, #42) with
+ * chance ROOF_ONLY_GAIN × difficulty, from FORCED_FROM and once the run has shown a roof route
+ * with an open lane beside it.
+ */
+export const ROOF_ONLY_GAIN = 0.6;
 /** Patterns that force a jump or a roll weigh 1 + FORCED_WEIGHT_GAIN × difficulty times more... */
 export const FORCED_WEIGHT_GAIN = 4;
 /** ...and single-obstacle filler 1 − FILLER_WEIGHT_DROP × difficulty times as much. */

@@ -99,6 +99,8 @@ export interface PatternContext {
   live: ReadonlySet<number>;
   /** The zone's roof route is due now (it may stop its ramp truck in a traffic lane). */
   roofDue?: boolean;
+  /** Chance (0..1) that a roof route walls every ground lane: the ramp is the way through. */
+  roofOnly?: number;
   /** No oncoming vehicles in this pattern (they reach far ahead: a finale or roof route is coming). */
   holdOncoming: boolean;
   /** World distance where the last static obstacle in a lane ends (-Infinity if none). */
@@ -906,7 +908,10 @@ const rampRoof: PatternFn = (b) => {
   const roads = b.lanes.filter((l) => b.isRoad(l) && b.laneWidth(l) + 0.3 >= OBSTACLE_DEFS.bus.width);
   if (roads.length === 0 || ctx.underArch(b.start - 10, b.start + 80)) return false;
   const traffic = roads.filter((l) => b.flow(l) === 1);
-  let lane = traffic.length > 0 && rng.chance(0.8) ? rng.pick(traffic) : rng.pick(roads);
+  // Roof only: every ground lane walled, the roofs of a standing convoy the way through.
+  const parkable = roads.filter((l) => !b.isLive(l));
+  const roofOnly = parkable.length > 0 && (ctx.roofOnly ?? 0) > 0 && rng.chance(ctx.roofOnly ?? 0);
+  let lane = roofOnly ? rng.pick(parkable) : traffic.length > 0 && rng.chance(0.8) ? rng.pick(traffic) : rng.pick(roads);
   const front = b.start;
   const chains: ObstacleKind[][] = [
     ["bus"],
@@ -930,7 +935,7 @@ const rampRoof: PatternFn = (b) => {
   }
   let convoy: ObstacleDraft[] | null = null;
   // The slowest traffic speed: a roof convoy the runner overtakes in reasonable time.
-  if (b.flow(lane) === 1) convoy = b.platoon(lane, front, kinds, b.laneSpeed(lane, true), gaps);
+  if (b.flow(lane) === 1 && !roofOnly) convoy = b.platoon(lane, front, kinds, b.laneSpeed(lane, true), gaps);
   if (!convoy && b.isLive(lane)) {
     // The traffic lane is busy: park the ramp truck in a lane without traffic instead, or (the
     // roof route is a signature moment) stop it in the traffic lane, the traffic held behind it.
@@ -969,17 +974,19 @@ const rampRoof: PatternFn = (b) => {
   const others = b.otherLanes(lane);
   if (others.length === 0) return false;
   const roadOthers = others.filter((l) => b.isRoad(l));
-  const walled = roadOthers.length > 0 ? rng.pick(roadOthers) : -1;
-  let w = front + rng.range(0, 4);
-  let guard = 0;
-  while (walled >= 0 && w < roofEnd - 4 && guard++ < 12) {
-    const big = palette(b, walled).wall.filter(([k]) => k === "bus" || k === "furgoneta" || k === "coche");
-    const kind = big.length > 0 ? rng.weighted(big) : "coche";
-    w = b.wall(kind, walled, w) + rng.range(0.6, 3);
+  const walled = roofOnly ? others : roadOthers.length > 0 ? [rng.pick(roadOthers)] : [];
+  for (const ground of walled) {
+    const road = b.isRoad(ground);
+    const pal = palette(b, ground).wall.filter(([k]) => (road ? k === "bus" || k === "furgoneta" || k === "coche" : k !== "peaton"));
+    if (pal.length === 0 && !road) return false;
+    // (roof only: from the ramp's foot to past the last roof, nose to tail)
+    let w = roofOnly ? front + rng.range(0, 1) : front + rng.range(0, 4);
+    let guard = 0;
+    while (w < roofEnd - (roofOnly ? 0 : 4) && guard++ < (roofOnly ? 16 : 12)) w = b.wall(pal.length > 0 ? rng.weighted(pal) : "coche", ground, w) + (roofOnly ? rng.range(0.3, 0.8) : rng.range(0.6, 3));
   }
   const step = b.s(1.05);
   for (const ground of others) {
-    if (ground === walled || b.isLive(ground)) continue;
+    if (walled.includes(ground) || b.isLive(ground)) continue;
     const lows = palette(b, ground).low;
     if (lows.length === 0) continue;
     // Sidewalks stay a sparser refuge.
