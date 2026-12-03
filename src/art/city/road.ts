@@ -27,6 +27,8 @@ const YELLOW = new THREE.Color(0xffffff); // bus-stop zigzags in white: sun yell
 const C1 = new THREE.Color(1, 1, 1);
 /** Height of a runnable sidewalk: flush with the road (just above it). */
 const FLUSH = 0.035;
+/** Top of a deck's edge beam over the road (m): level with the fascia's top in landmarks.ts. */
+const DECK_EDGE = 0.25;
 /** Tint of pavements that are not runnable: lighter than the pavement colour, so they recede. */
 const WALK_OFF = new THREE.Color(1.03, 1.045, 1.07);
 
@@ -458,6 +460,16 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
       // skirts so no gap shows where the terrain falls away
       P.face(groundMaterial("granite"), ss, outerR, yWalk - 4.5, yWalk, 1, new THREE.Color(0.6, 0.58, 0.55));
       P.face(groundMaterial("granite"), ss, outerL, yWalk - 4.5, yWalk, -1, new THREE.Color(0.6, 0.58, 0.55));
+    } else if (sec.bridge !== "Puente de Palmas") {
+      // on a deck (Palmas has its own parapets): the edge beam from the last strip out to the fascia (landmarks.ts hangs the
+      // fascia and the railing at the layout's extents + 0.35 m), its top level with the fascia's
+      // and a face down to the deck on its inner side; without it the river showed through a
+      // 0.35 m seam between the footpath and the fascia
+      const cap = new THREE.Color(0.86, 0.85, 0.82);
+      P.strip(groundMaterial("granite"), ss, E((l) => innerExtents(l)[1]), outerR, DECK_EDGE, 2, cap, cap);
+      P.strip(groundMaterial("granite"), ss, outerL, E((l) => innerExtents(l)[0]), DECK_EDGE, 2, cap, cap);
+      P.face(solidGroundMaterial("granite"), ss, E((l) => innerExtents(l)[1]), 0, DECK_EDGE, -1, cap);
+      P.face(solidGroundMaterial("granite"), ss, E((l) => innerExtents(l)[0]), 0, DECK_EDGE, 1, cap);
     }
 
     // --- carriageways -------------------------------------------------------------------------
@@ -682,7 +694,9 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
     const h = hash01(Math.round(s), 31);
     const c = lay.carriageways[Math.floor(h * lay.carriageways.length)];
     if (!c) continue;
-    if (h < 0.6) {
+    // (no manholes on a bridge deck: there is no sewer under it; its gullies stay, they drain the deck)
+    const onDeck = sec.bridge !== null && ctx.city.meta.bridges.some((bq) => bq.name === sec.bridge && s >= bq.fromS - 1 && s <= bq.toS + 1);
+    if (h < 0.6 && !onDeck) {
       const l = c.from + (c.to - c.from) * (0.25 + 0.5 * hash01(Math.round(s), 7));
       P.paint(s - 0.35, s + 0.35, l - 0.35, l + 0.35, iron);
     }

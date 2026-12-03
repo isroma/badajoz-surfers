@@ -182,7 +182,9 @@ export function buildGuides(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: numb
   }
   // --- lanes that end: a physical funnel of roadworks fences (vallas de obra) along the eased
   // edge, announced by red-and-white arrow boards at the taper and ~70 m before it -------------
-  for (const m of mergesIn(tr, s0 - FENCE_WARN - 10, s1 + 10)) {
+  // (the early board stands FENCE_WARN m BEFORE its taper: a chunk needs the merges that start up
+  // to that far after it, not before it)
+  for (const m of mergesIn(tr, s0 - 10, s1 + FENCE_WARN + 10)) {
     if (m.begins) continue; // a lane that opens needs no closure: it simply widens out
     const road = m.kind === "road";
     const yBase = (m.kind === "sidewalk" || m.kind === "median") && m.layout.carriageways.length > 0 ? KERB : 0;
