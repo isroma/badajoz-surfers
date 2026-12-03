@@ -23,4 +23,47 @@ Images 01–09 are before (left) and after (right), gallery chase camera (`/gall
 - A 57 m garden wall lower than a storey at 4,708–4,730 m (right): no openings.
 - The theatre's windows come from the residential window sheet: correct in place, generic in look (a style question for the art direction, not the model).
 
-Not covered: a tour of every runnable lane every 30 m. The audit was every 125 m in the centre lane by day, every 125 m at night through the old town, plus a scan of every route-facing wall within 25 m for the rules above.
+Not covered in the first pass: a tour of every runnable lane every 30 m (done in the second pass below). The audit was every 125 m in the centre lane by day, every 125 m at night through the old town, plus a scan of every route-facing wall within 25 m for the rules above.
+
+## Second pass: the full audit
+
+How: `TOUR=30 node tools/capture.mjs <dev-server> <dir>` opens the gallery chase camera once and captures every runnable lane every 30 m (`window.__cityGo(s, lat)` moves the camera without a reload); `LAP=2 TOUR=90` did the night lap. 733 frames by day (s = 0–7,890, every lane; one frame, s = 5,610 lane 2, was lost), 246 at night (every 90 m), all on the code before this pass. Every frame was looked at on contact sheets (3 lanes × 4 positions). A selection of sheets is in `pass-2/audit/`; before/after pairs (game area, gallery chase camera) are in `pass-2/`.
+
+### Fixed in this pass
+
+| Finding (position) | Cause | Change | Image |
+| --- | --- | --- | --- |
+| Short skirt where a wall meets lower ground beside it (theatre block on the Paseo, 3,480–3,530 m right; plazas and side streets generally) | The foot of a wall was the route's pavement for every building within 22 m, the terrain for the rest | One `surfaceAt(x, z)`: the height of what is drawn there (route carriageway or pavement, junction ground, side streets and plazas read back from the network meshes on a 1 m raster, else the terrain). Every wall corner stands on it 0.5 m out in front; floors are level above the highest foot on the side facing the route; doors, shop fronts, signs and terraces use the wall's own foot. Replaces the 22 m split (`baseAt`, `streetGround`) | 01 |
+| Hornabeque del Puente de Palmas (5,640–5,810 m) drawn as loose orange slabs at angles, with merlons | Every OSM city wall was drawn as a tapial curtain with merlons, each 5 m piece as two separate faces | Faces mitred at every bend and closed at the ends, so a wall is one curtain. One rule for the kind: a wall is the 17th-century bastioned front (masonry colour, a round cordon under the parapet, no merlons) when its OSM name says it is one of those works (baluarte, hornabeque, fuerte, revellín, Puerta de Trinidad) or all of it lies within 50 m of one; every other wall keeps the medieval tapial curtain (merlons, square towers, plus the joint of every second rammed-earth lift) | 02, 03, 07, 08 |
+| Puente de Palmas: two lamps side by side on one refuge (5,280 m right, 5,340 m left, 5,550 m right) | The parapet lamps skipped a refuge only on one side of the period | Distance to the nearest refuge either way | 04 |
+| Business signs overlapping each other (3,210 m right, five signs on one door) and the same business twice (Álvarez Buiza, 3,655 m left) | Every POI on the nearest façade, no check against the signs already there | A sign never overlaps one already on the same façade | 05, 06 |
+| Signs and awnings were not checked against trees | — | The terraces' rule (no tree trunk within 1.6 m) now also applies to every awning bay and to every sign (checked 0.8 m in front). It currently removes no sign: no trunk is that close to a façade | — |
+
+Budget (`?view=citystats`, quality 0, same machine): worst 108 calls / 173k triangles → 108 / 170k; average 75 / 112k → 75 / 111k. The permanent layer takes about 0.3 s longer to build (the surface raster).
+
+### Not fixed, with position
+
+Route surface, junctions and paint (issue #44's files, not touched here):
+- Lane lines and the double centre line run through zebra crossings: 750, 960, 1,260 (stripes also doubled at an angle), 1,440, 2,550, 3,360, 4,620, 4,770, 6,360 m.
+- Raised pale pavement slabs with odd outlines at junctions: 3,660 m (both sides), 4,290 m, 4,470 m right, 1,830 m left.
+- Sign post or lamp post on the off-route carriageway at the first roundabout (510 m lane 2, 570 m lane 2): to be checked.
+
+Buildings and façades:
+- Name signs that stand at an angle off the wall, on a short wall stepping out of the street line: Arzobispado de Mérida-Badajoz (3,780 m left), Iglesia de la … (4,110 m right). The sign's edge choice accepts walls up to ~70° from the route.
+- Very long institution names make huge boards over the windows (Asociación de Familiares de Personas con Alzheimer…, 2,370 m left).
+- Old town (3,990–4,170 m, 4,350–4,530 m): long walls whose plain albero ground band grows towards the low end of a sloping street (floors are level, the street is not); reads as a sloping line along the whole block. Real houses step; would need per-house splitting of long footprints.
+- School yard wall (Colegio Salesiano, 2,190–2,280 m left): the railing is a solid dark slab.
+- 3,990 m lane 1: a dark sheared quad at a wall foot (a door on a very short wall), to be checked.
+- Plain arch piers of the passage out of Plaza Alta (4,248–4,254 m): flat whitewash piers and a square opening; not done in this pass (no reference photos found in time).
+- The 57 m garden wall at 4,708–4,730 m (right): plain, now with the bastioned wall's cordon visible above it; not articulated in this pass.
+- Wall kinds along the lap (check against the real walls). Tapial: the Alcazaba enclosure (OSM w96592131, 4,223–4,450 m) and the pieces round Plaza Alta and the Alcazaba gate (w584489095/096/097/098/099/100/106/092, w573719590/593, 4,223–4,466 m), w96839451 (4,588 m), the Joaquín Costa wall (w686918484, 4,700–4,760 m; tags only `barrier=city_wall`, `building=yes`, and 260–300 m from the OSM Alcazaba enclosure, so no tag or distance to the Alcazaba identifies it; it keeps tapial as on main) and the wall by the Puerta de Palmas (w558489980, 5,110–5,150 m). Bastioned: the Hornabeque (w405745678) and its pieces (w405745679, w405746274, w405838975, w405838976, w691740570), 5,658–5,810 m. Only the Hornabeque group changed kind against main. The lower pink band under the Joaquín Costa wall is a separate low building in front of it (the garden wall), not a base of the wall.
+- The hornabeque is still a free-standing wall: the real one revets an earth-filled platform.
+
+Props and camera:
+- Shrub inside a blue container (3,425 m right).
+- A tree crown passes into a façade (6,660 m left).
+- The chase camera on the outer lanes passes through tree crowns and palm fronds near the kerb (1,470, 1,590, 1,950, 2,460 m) and under 2.85 m awnings in the narrow old town (3,720 m): a camera question, not a model defect.
+
+Night (lap 2): nothing beyond the day list; lit windows, lamp pools and the old town read correctly.
+
+Sources for the walls: Ayuntamiento de Badajoz tourism guides and Wikipedia ([Alcazaba of Badajoz](https://en.wikipedia.org/wiki/Alcazaba_of_Badajoz): almohad, mostly tapial, rectangular towers and albarranas; [Badajoz bastioned enclosure](https://en.wikipedia.org/wiki/Badajoz_bastioned_enclosure): the hornabeque of 1658, two half-bastions and a curtain). The cordon and the lift joints are the usual features of those two kinds of wall, not confirmed for these walls by a photo.

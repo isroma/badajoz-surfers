@@ -23,9 +23,7 @@ export interface PreparedBuilding {
   extra: P2[][];
   /** Ring above CLEARANCE when it differs (passages / arches), else null. */
   upperRing: P2[] | null;
-  /** Ground under the walls follows the street (near the route) rather than h0. */
-  streetGround: boolean;
-  /** Highest street level (floors are horizontal above it). */
+  /** Floor level: the highest foot of the walls facing the route (floors are horizontal above it). */
   G: number;
   top: number;
   zone: ZoneId;
@@ -67,15 +65,12 @@ export interface CityCtx {
   routeSpan(s: number): { lo: number; hi: number };
   /** In a park / garden polygon (set once the ground layer exists). */
   greenAt: (x: number, z: number) => boolean;
-  /** Height of the drawn ground (the terrain mesh; set once the ground layer exists, see standOnGround). */
-  groundAt: (x: number, z: number) => number;
   /**
-   * The one rule for the foot of a building's wall at a point, and for everything placed against
-   * the wall (shop fronts, doors, signs, terraces): the route's pavement for buildings beside the
-   * route, the drawn ground for the others. Never the LiDAR ground under the footprint, which the
-   * coarser terrain mesh does not follow.
+   * Height of the drawn surface at a point (src/art/city/surface.ts; the LiDAR terrain until the
+   * layers exist, see standOnGround). The one rule for the foot of a wall and for everything placed
+   * against it (shop fronts, doors, signs, terraces): sample it FRONT m out in front of the wall.
    */
-  baseAt(pb: PreparedBuilding, x: number, z: number): number;
+  surfaceAt: (x: number, z: number) => number;
   /** Signed lateral distance to the facade line on a side (+1 right / -1 left), or null. */
   facadeAt(s: number, side: 1 | -1): number | null;
 }
@@ -278,13 +273,12 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
     }
     if (parts.length === 0 && !upperRing) return;
     ring = parts[0] ?? ring;
-    // street level: floors are horizontal above the highest street level round the footprint
-    const streetGround = b.dist < 22;
-    const G = streetGround ? Math.max(...parts.flat().concat(ring).map((p) => streetLevel(p.x, p.z, b.s))) : b.h0;
-    const top = Math.max(b.h0 + b.height, G + 2.6);
+    // the floor level from the LiDAR until the drawn surface exists (standOnGround)
+    const G = b.h0;
+    const top = b.h0 + Math.max(b.height, 2.6);
     const pitched = typ === "casco" && b.height < 14;
     buildings.push({
-      src: b, index: bi, ring, extra: parts.slice(1), upperRing, streetGround, G, top, zone, typ, near, pitched, name,
+      src: b, index: bi, ring, extra: parts.slice(1), upperRing, G, top, zone, typ, near, pitched, name,
       seed: hash01(bi, 77),
       chunk: b.dist < 60 ? Math.floor(wrapS(b.s) / CHUNK) : -1,
     });
@@ -340,10 +334,7 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
     chunkOf: (s) => Math.floor(wrapS(s) / CHUNK),
     frame, wrapS, facadeAt,
     greenAt: () => false,
-    groundAt: terrainAt,
-    baseAt(pb, x, z) {
-      return pb.streetGround ? streetLevel(x, z, pb.src.s) : this.groundAt(x, z);
-    },
+    surfaceAt: terrainAt,
     routeSpan: (sIn) => {
       const L = track.lapLength;
       const s = ((sIn % L) + L) % L;
@@ -387,16 +378,44 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
   };
 }
 
+/** Distance in front of a wall at which its foot is read from the drawn surface (m). */
+export const FRONT = 0.5;
+
 /**
- * Once the ground layer exists: buildings away from the route stand on the drawn ground (their
- * floors level above its highest point under the walls), so walls, the terrain and what stands in
- * front of them meet without a gap or a buried door.
+ * The foot of a ring's walls at each vertex: the drawn surface FRONT m out along the corner's
+ * outward bisector.
  */
-export function standOnGround(ctx: CityCtx, heightAt: (x: number, z: number) => number): void {
-  ctx.groundAt = heightAt;
+export function wallFeet(ctx: CityCtx, ring: P2[]): number[] {
+  return ring.map((p, i) => {
+    const a = ring[(i + ring.length - 1) % ring.length]!;
+    const b = ring[(i + 1) % ring.length]!;
+    // outward normals of the two walls meeting here (rings are CW in x/z)
+    const l1 = Math.hypot(p.x - a.x, p.z - a.z) || 1;
+    const l2 = Math.hypot(b.x - p.x, b.z - p.z) || 1;
+    let nx = -(p.z - a.z) / l1 - (b.z - p.z) / l2;
+    let nz = (p.x - a.x) / l1 + (b.x - p.x) / l2;
+    const nl = Math.hypot(nx, nz) || 1;
+    nx /= nl;
+    nz /= nl;
+    return ctx.surfaceAt(p.x + nx * FRONT, p.z + nz * FRONT);
+  });
+}
+
+/**
+ * Once the drawn layers exist (src/art/city/surface.ts): every building stands on the drawn
+ * surface. Its floors are level above the highest foot of its walls on the side facing the route
+ * (the vertices within 4 m of the nearest one to the route), and the walls further back step or
+ * slope with the ground, so walls, streets, plazas and what stands in front of them meet without
+ * a skirt or a buried door.
+ */
+export function standOnGround(ctx: CityCtx, surfaceAt: (x: number, z: number) => number): void {
+  ctx.surfaceAt = surfaceAt;
   for (const pb of ctx.buildings) {
-    if (pb.streetGround) continue;
-    pb.G = Math.max(...[pb.ring, ...pb.extra].flat().map((p) => heightAt(p.x, p.z)));
+    const pts = [pb.ring, ...pb.extra];
+    const feet = pts.map((r) => wallFeet(ctx, r)).flat();
+    const lat = pts.flat().map((p) => Math.abs(ctx.track.project(p.x, p.z, pb.src.s).lateral));
+    const near = Math.min(...lat);
+    pb.G = Math.max(...feet.filter((_, i) => lat[i]! <= near + 4));
     pb.top = Math.max(pb.src.h0 + pb.src.height, pb.G + 2.6);
   }
 }

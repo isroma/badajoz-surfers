@@ -15,6 +15,7 @@ import { cityAtmosphere, refreshEnvironment } from "./atmosphere";
 import { Bag, TS } from "./bag";
 import { buildAllBuildings } from "./buildings";
 import { buildContext, CHUNK, standOnGround, type CityCtx } from "./context";
+import { drawnSurface } from "./surface";
 import { buildGround, type GroundLayer } from "./ground";
 import { buildRoadChunk, type EdgeSample } from "./road";
 import { animateSigns, prewarmReliefText } from "./relief";
@@ -112,11 +113,13 @@ export function createCity(city: CityData, track: Track): CityInternals {
     ground = buildGround(ctx);
     const gl = ground;
     ctx.greenAt = (x, z) => gl.green.at(x, z) !== null;
-    standOnGround(ctx, gl.heightAt);
     permanent.add(ground.group);
+    // the streets and plazas first: buildings stand on the drawn surface they make
+    const network = buildNetwork(ctx, ground);
+    permanent.add(network);
+    standOnGround(ctx, drawnSurface(ctx, gl.heightAt, network));
     const buildings = buildAllBuildings(ctx);
     permanent.add(buildings);
-    permanent.add(buildNetwork(ctx, ground));
     permanent.add(buildPermanentDressing(ctx, ground));
     const landmarks = buildLandmarks(ctx, ground);
     permanent.add(landmarks);
