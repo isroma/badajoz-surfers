@@ -369,7 +369,7 @@ function puenteReal(ctx: CityCtx, bag: Bag, ts: TS): void {
       if (sa < ctx.track.marks.bridgeDeckStart - 6 || sa > ctx.track.marks.bridgeDeckEnd + 2) continue;
       const ml = ctx.track.layoutAt(sa).median[0];
       if (!ml) continue;
-      const anchor = ts.p(sa, (ml.from + ml.to) / 2, 0.4);
+      const anchor = ts.p(sa, (ml.from + ml.to) / 2, 0.15);
       const yTop = top0 + ((top1 - top0) * k) / (n - 1);
       const ax = base.x + f.tx * dir * 1.6;
       const az = base.z + f.tz * dir * 1.6;
@@ -385,10 +385,11 @@ function puenteReal(ctx: CityCtx, bag: Bag, ts: TS): void {
         if (lw.offsets.some((o, j) => Math.abs(pr.lateral - o) < (lw.widths[j] ?? 0) / 2 + 0.3)) clear = false;
       }
       if (!clear) continue;
-      // ≈ 15 cm pale cable with a darker underside line: the fan reads from 300 m
-      p.beam([anchor.x, anchor.y, anchor.z], [ax, yTop, az], 0.075, 0xf8f8f4, m, 4);
-      p.beam([anchor.x, anchor.y - 0.07, anchor.z], [ax, yTop - 0.07, az], 0.05, 0xa9aeb3, m, 4);
-      p.box(anchor.x, anchor.y - 0.15, anchor.z, 0.35, 0.4, 0.5, CONCRETE_SHADE, m);
+      // a plain ≈ 10 cm pale cable straight into the median (the toon outline carries the fan from
+      // afar): the runner's lane is beside the median, so each stay sweeps past ≈ 3.7 m from the
+      // chase lens, and anything thicker, a second line or an anchor block reads as a beam or a
+      // stray block there
+      p.beam([anchor.x, anchor.y, anchor.z], [ax, yTop, az], 0.05, 0xf8f8f4, m, 4);
     }
   }
 }
