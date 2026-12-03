@@ -61,7 +61,8 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
       wall.setHex(PAL.whitewash);
       accentKind = "albero";
       accent = c(PAL.albero);
-      ground = c(PAL.albero);
+      // a soft albero ground floor (full albero turns to mud in the night light)
+      ground = c(PAL.albero).lerp(c(PAL.whitewash), 0.4);
       roof = c(PAL.terracotta);
       break;
     case "plazaAlta":

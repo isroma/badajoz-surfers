@@ -11,7 +11,7 @@ import { PAL } from "../palette";
 import { T, xf } from "../geom";
 import type { Bag } from "./bag";
 import { styleOf } from "./buildings";
-import { drawLabel, flatMaterial, glowMaterial, signMaterial, signSlot } from "./cmats";
+import { drawLabel, flatMaterial, glowMaterial, shopGlassUv, signMaterial, signSlot, windowsMaterial } from "./cmats";
 import { CLEARANCE, plausibleName, type CityCtx, type PreparedBuilding } from "./context";
 import { hash01 } from "./shared";
 import { newFrame } from "./track";
@@ -149,8 +149,10 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
         const top = Math.min(st.Gf - g - 0.25, 3.3);
         if (top > 2.4) {
           const frame = new THREE.Color(SHOP_FRAMES[Math.floor(hash01(pb.index, 21) * SHOP_FRAMES.length)] ?? PAL.darkGrey);
-          const glass = new THREE.Color(PAL.window).multiplyScalar(0.8);
-          const shine = new THREE.Color(0x86a6c2);
+          // the glass comes from the window sheet: dark with a reflection by day, lit warm at night
+          const glassAcc = bag.acc(windowsMaterial());
+          const [gu0, gv0, gu1, gv1] = shopGlassUv();
+          const white = new THREE.Color(1, 1, 1);
           const door = new THREE.Color(0x4a3a30);
           for (let k = 0; k < bays; k++) {
             const along = (k + 0.5) * bw;
@@ -160,9 +162,11 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
             q(-hw, hw, 0.25, top, 0.03, frame);
             if (hash01(pb.index * 29 + k, 13) < 0.3) q(-0.5, 0.5, 0.0, top - 0.55, 0.05, door);
             else {
-              q(-hw + 0.12, hw - 0.12, 0.45, top - 0.55, 0.05, glass);
-              // one reflection stripe, as on the upper windows
-              acc.quad(V(-hw * 0.2, 0.45, 0.06), V(hw * 0.15, 0.45, 0.06), V(hw * 0.65, top - 0.55, 0.06), V(hw * 0.3, top - 0.55, 0.06), [0, 0], [0, 0], [0, 0], [0, 0], shine, shine, shine, shine, nn);
+              const y0 = 0.45;
+              const y1 = top - 0.55;
+              const u0 = -hw + 0.12;
+              const u1 = hw - 0.12;
+              glassAcc.quad(V(u0, y0, 0.05), V(u1, y0, 0.05), V(u1, y1, 0.05), V(u0, y1, 0.05), [gu0, gv0], [gu1, gv0], [gu1, gv1], [gu0, gv1], white, white, white, white, nn);
             }
           }
         }

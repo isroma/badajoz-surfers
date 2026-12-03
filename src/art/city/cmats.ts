@@ -114,9 +114,37 @@ const BLIND = [0.55, 0, 0.3, 0.18, 0, 0.7, 0.25, 0, 0.4, 0.12, 0, 0.62, 0, 0.35,
 /** Cell kinds: 0 window, 1 balcony door with a rail, 2 window with green shutters. */
 const KIND = [0, 1, 0, 0, 2, 0, 0, 1, 0, 0, 1, 0, 1, 0, 2, 0];
 
+const SHEET = 512;
+
+/** The glass opening of cell i in sheet pixels (canvas y down). */
+function cellOpening(i: number): { x0: number; y0: number; ww: number; hh: number } {
+  const W = SHEET / 4;
+  const kind = KIND[i] ?? 0;
+  const cx = i % 4;
+  const cy = Math.floor(i / 4);
+  return {
+    x0: cx * W + Math.round(W * (kind === 1 ? 0.31 : 0.3)),
+    y0: cy * W + Math.round(W * (kind === 1 ? 0.14 : 0.2)),
+    ww: Math.round(W * (kind === 1 ? 0.38 : 0.4)),
+    hh: Math.round(W * (kind === 1 ? 0.86 : 0.56)),
+  };
+}
+
+/** A cell with no blind, lit at night in the warm tone: shop windows map their glass to it. */
+const SHOP_CELL = 15;
+
+/**
+ * UV rect [u0, v0, u1, v1] of a lit, blind-free window's glass in the window sheet: shop fronts
+ * draw their glass with windowsMaterial() and these UVs, so shops show dark glass with its
+ * reflection by day and glow warm at night like the windows above them.
+ */
+export function shopGlassUv(): [number, number, number, number] {
+  const { x0, y0, ww, hh } = cellOpening(SHOP_CELL);
+  return [(x0 + 2) / SHEET, 1 - (y0 + hh - 2) / SHEET, (x0 + ww - 2) / SHEET, 1 - (y0 + 2) / SHEET];
+}
+
 function windowCanvas(lit: boolean): HTMLCanvasElement {
-  const S = 512;
-  const W = S / 4;
+  const S = SHEET;
   const c = document.createElement("canvas");
   c.width = S;
   c.height = S;
@@ -129,10 +157,7 @@ function windowCanvas(lit: boolean): HTMLCanvasElement {
     for (let cx = 0; cx < 4; cx++) {
       const i = cy * 4 + cx;
       const kind = KIND[i] ?? 0;
-      const x0 = cx * W + Math.round(W * (kind === 1 ? 0.31 : 0.3));
-      const ww = Math.round(W * (kind === 1 ? 0.38 : 0.4));
-      const y0 = cy * W + Math.round(W * (kind === 1 ? 0.14 : 0.2));
-      const hh = Math.round(W * (kind === 1 ? 0.86 : 0.56));
+      const { x0, y0, ww, hh } = cellOpening(i);
       const blind = Math.round(hh * (BLIND[i] ?? 0));
       if (lit) {
         const tone = LIT[i] ?? 0;
