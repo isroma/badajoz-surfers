@@ -26,12 +26,6 @@ describe("city art: nothing painted runs inside a runnable lane", () => {
     const L = track.lapLength;
     const never = new Set<string>();
     for (const m of merges(track)) if (m.s1 - m.s0 < 0.5) never.add(`${m.fromStretch}:${m.lane}`);
-    const inSpan = (x: number, z: number): boolean => {
-      const pr = track.project(x, z);
-      if (Math.abs(pr.lateral) > 40) return false;
-      const sp = ctx.routeSpan(pr.s);
-      return pr.lateral > sp.lo - 0.3 && pr.lateral < sp.hi + 0.3;
-    };
     /** The runnable lane band (centre, half width − 0.25) containing (s, l), or null. */
     const laneAt = (s: number, l: number): { c: number; h: number } | null => {
       const lay = track.layoutAt(s);
@@ -103,7 +97,7 @@ describe("city art: nothing painted runs inside a runnable lane", () => {
       const b = rb.passFromS + len + 60;
       const hint = rb.passFromS + len / 2;
       const bag = new Bag();
-      buildRoundabout(ctx, bag, ring, inSpan);
+      buildRoundabout(ctx, bag, ring);
       check(bag.build(new THREE.Group()), "ring", a, b, hint);
     }
     // and the whole lap's own markings (catches stray lines on pedestrian paving too)
