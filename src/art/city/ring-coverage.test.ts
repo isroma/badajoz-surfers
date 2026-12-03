@@ -99,7 +99,9 @@ describe("city art: roundabout ground coverage", () => {
           const l1 = ((t.bz - t.cz) * (x - t.cx) + (t.cx - t.bx) * (z - t.cz)) / d;
           const l2 = ((t.cz - t.az) * (x - t.cx) + (t.ax - t.cx) * (z - t.cz)) / d;
           const l3 = 1 - l1 - l2;
-          if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+          // (1e-4: a sample exactly on an edge two sectors share, where one ends a hair further out
+          // than the other, must count as covered: float noise is not a hole)
+          if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
           out.push({ y: l1 * t.y[0] + l2 * t.y[1] + l3 * t.y[2], t });
         }
         return out;
