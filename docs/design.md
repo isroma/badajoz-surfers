@@ -100,6 +100,8 @@ One full-screen pass after the scene (`src/art/toon/pipeline.ts`) draws the ink.
 
 The runner, the waiter, the pedestrians and the stork share the toon light with the rim (`CHAR`, pedestrians' material): smooth figures in two tones, real proportions (`src/art/proportions.ts`), outlined like everything else. They belong to the same drawing as the streets; no softer or more realistic shading than the city.
 
+The waiter moves like a person (issue #47): after a stumble he catches up from out of frame, slowing as he comes into view (about 1.7 s after the stumble, at most ~3 m/s faster than the runner), stays at the runner's heels (2.6 m back and 0.9 m to the side towards the middle of the street, so the runner is never hidden; the offset closes for a grab) for as long as a second stumble would catch you (`STUMBLE_WINDOW`), then falls back slowly out of frame over about two seconds. His stride follows his own ground speed, and the HUD chase meter follows what the camera shows: hot while he is in frame, gone once he is out of sight. Timings live in `src/game/tuning.ts`.
+
 ## The road and the route (legibility)
 
 - The **runnable surface is always visually distinct**: road lanes are the dark road colour with white lines; runnable sidewalk, median and pedestrian lanes are the albero runnable colour. Everything not runnable is a different colour **and** separated by a kerb, a hedge, a railing or a barrier (outlined). If it looks like a lane, the runner can use it; if the runner cannot use it, it does not look like a lane.
@@ -120,7 +122,7 @@ Flat, minimal, confident. The receipt ("La cuenta") on the game-over screen is t
 - **Shape:** radius 12 for cards, 999 for chips and buttons, 44 px minimum control height, 8-point spacing.
 - **Logo:** "Badajoz Surfers" as a flat wordmark: ink or white letters with a single sun-yellow element (the acorn), subtitle "Escapa tras hacer un simpa" in a small label.
 - **Icons:** one stroke weight, single colour, no emoji.
-- **HUD:** score top right, zone and street top left, letters top centre, minimap bottom left. Nothing else is permanent. Toasts are one line, one at a time, and never cover the runner.
+- **HUD:** score top right, zone and street top left, letters top centre, minimap bottom left. Nothing else is permanent. Toasts are one line, one at a time, and never cover the runner. Hazards (oncoming traffic) are announced by the horn and a red line on the top edge only, never by a text notice (issue #47).
 - **Motion:** 150 ms for hovers, 200–250 ms slide or fade for panels, no bouncing.
 - **Copy:** Spanish from Spain, tú, short. Numbers in Spanish format.
 

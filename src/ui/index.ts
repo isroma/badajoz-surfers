@@ -89,6 +89,8 @@ export function createShell(root: HTMLElement): ShellWithCity {
     result: null as { summary: RunSummary; result: RunResult } | null,
     lastNearMiss: 0,
     gameoverTimer: 0,
+    /** The run started with the tutorial (GameOptions.tutorial(), read at the start: it turns off mid-run). */
+    tutorial: false,
     /** Achievement ids (and "daily") already toasted in this run. */
     toasted: new Set<string>(),
   };
@@ -116,6 +118,7 @@ export function createShell(root: HTMLElement): ShellWithCity {
     run.result = null;
     run.lastCheck = 0;
     run.toasted.clear();
+    run.tutorial = store.gameOptions.tutorial();
     lastHud = null;
     combo.reset();
     reward = null;
@@ -538,20 +541,21 @@ export function createShell(root: HTMLElement): ShellWithCity {
         break;
       }
       case "horn": {
-        // One honk per oncoming vehicle is plenty; a queue of them would be noise.
+        // One honk per oncoming vehicle is plenty; a queue of them would be noise. Sound and the
+        // red line on the top edge only: no notice over the play area (issue #47).
         const now = performance.now();
         if (now - lastHorn > 1400) {
           lastHorn = now;
           audio.play("horn");
           hud.horn();
-          fx.urgent({ title: "¡Cuidado! Viene de frente", variant: "danger", key: "horn", duration: 1300 });
         }
         break;
       }
       case "stumble":
         audio.play("stumble");
         hud.stumble();
-        fx.toast({ title: "¡Cuidado, que te pilla!", text: "Otro tropiezo y pagas la cuenta", icon: ICON_WAITER, color: "#ffd9c4", variant: "danger", key: "stumble", duration: 2000 });
+        // Only in a tutorial run: later the waiter at your heels and the hot meter say it (#47).
+        if (run.tutorial) fx.toast({ title: "¡Cuidado, que te pilla!", text: "Otro tropiezo y pagas la cuenta", icon: ICON_WAITER, color: "#ffd9c4", variant: "danger", key: "stumble", duration: 2000 });
         break;
       case "crash":
         audio.play("crash");
