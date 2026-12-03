@@ -39,7 +39,7 @@ export function textQuad(bag: Bag, key: string, draw: (ctx: CanvasRenderingConte
   bag.props.quad(new THREE.Matrix4().makeScale(w, w * (96 / 512), 1).setPosition(x, y, z), 0xffffff, signMaterial(lit), uv);
 }
 
-export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s1: number, part: 0 | 1 | null = null, blocked: (x: number, z: number) => boolean = () => false): void {
+export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s1: number, part: 0 | 1 | null = null, blocked: (x: number, z: number) => boolean = () => false, tree: (x: number, z: number) => boolean = () => false): void {
   const over = (x: number, z: number, nearS: number): boolean => overRunnable(ctx, x, z, nearS);
   const p = bag.props;
   const m = flatMaterial();
@@ -180,12 +180,12 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
         for (let k = 0; k < bays; k++) {
           if (hash01(pb.index * 31 + k, 17) > 0.45) continue;
           const t = (k + 0.5) * bw - len / 2;
-          // every bay's awning (1.3 m deep) must clear the runnable surface and every street, not just
-          // the middle one
+          // every bay's awning (1.3 m deep) must clear the runnable surface, every street and every
+          // tree (the terraces' trunk rule), not just the middle one
           if ([-0.5, 0, 0.5].some((e) => {
             const x = mx + ux * (t + e * bw) + nx * 1.3;
             const z = mz + uz * (t + e * bw) + nz * 1.3;
-            return over(x, z, pb.src.s) || onAnyCarriageway(ctx, x, z, 0.3);
+            return over(x, z, pb.src.s) || onAnyCarriageway(ctx, x, z, 0.3) || tree(x, z);
           })) continue;
           p.push(new THREE.Matrix4().makeRotationY(ry).setPosition(mx + ux * t, footAt(i, 0.5 + t / len), mz + uz * t));
           p.add(T.box, xf(0, 2.85, 0.6, bw - 0.4, 0.06, 1.3, 0.35, 0, 0), col, m);
@@ -263,11 +263,16 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
   }
 
   if (part === 0) return; // the businesses go with the second half
-  // the real businesses on the nearest facade facing the route
+  // the real businesses on the nearest facade facing the route; a sign never overlaps another one
+  // already on the same façade (two businesses mapped at one door, or the same one mapped twice)
+  const placed: { x: number; z: number; ry: number; w: number }[] = [];
   for (const poi of ctx.city.pois) {
     if (poi.s < s0 || poi.s >= s1 || poi.dist > REACH || !plausibleName(poi.name)) continue;
     const at = poiFacade(ctx, poi);
-    if (at) poiSign(ctx, bag, poi, at, blocked);
+    if (!at) continue;
+    const w = signWidth(poi);
+    if (placed.some((q) => Math.abs(Math.sin(q.ry - at.ry)) < 0.2 && Math.cos(q.ry - at.ry) > 0 && Math.hypot(q.x - at.x, q.z - at.z) < (q.w + w) / 2 + 0.3)) continue;
+    if (poiSign(ctx, bag, poi, at, blocked, tree)) placed.push({ x: at.x, z: at.z, ry: at.ry, w });
   }
 }
 
@@ -331,11 +336,19 @@ export function overRunnable(ctx: CityCtx, x: number, z: number, nearS: number):
   return pr.lateral > lay.left - 0.2 && pr.lateral < lay.right + 0.2;
 }
 
-function poiSign(ctx: CityCtx, bag: Bag, poi: CityPoi, at: FacadeSpot, blocked: (x: number, z: number) => boolean): void {
+/** Width of a business's sign on its façade (m). */
+const signWidth = (poi: CityPoi): number => Math.min(4.2, 1.4 + poi.name.length * 0.22);
+
+/** A business's sign (and its terrace, for bars) on its façade; false when there is no room for it. */
+function poiSign(ctx: CityCtx, bag: Bag, poi: CityPoi, at: FacadeSpot, blocked: (x: number, z: number) => boolean, tree: (x: number, z: number) => boolean): boolean {
   const p = bag.props;
   const m = flatMaterial();
   const look = poiLook(poi.category);
-  const w = Math.min(4.2, 1.4 + poi.name.length * 0.22);
+  const w = signWidth(poi);
+  // a sign with a tree right in front of it (the terraces' trunk rule) would sit in its crown
+  const nx = Math.sin(at.ry);
+  const nz = Math.cos(at.ry);
+  if ([-0.5, 0, 0.5].some((e) => tree(at.x + nx * 0.8 + nz * e * w, at.z + nz * 0.8 - nx * e * w))) return false;
   p.push(new THREE.Matrix4().makeRotationY(at.ry).setPosition(at.x, at.g, at.z));
   textQuad(bag, `poi-${poi.category}-${poi.name}`, poiDraw(poi), 0, 3.25, 0.05, w, look.kind === "bar" || look.kind === "pharmacy");
   if (look.kind === "pharmacy" && !overRunnable(ctx, at.x + Math.sin(at.ry) * 1.2, at.z + Math.cos(at.ry) * 1.2, poi.s)) {
@@ -355,6 +368,7 @@ function poiSign(ctx: CityCtx, bag: Bag, poi: CityPoi, at: FacadeSpot, blocked: 
       p.cone(t.x, t.y + 2.2, t.z, 1.3, 0.45, t.k === 0 ? PAL.red : 0xfcf8f1, 6, m);
     }
   }
+  return true;
 }
 
 /**
