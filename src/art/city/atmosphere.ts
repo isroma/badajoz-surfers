@@ -48,10 +48,10 @@ export function cityAtmosphere(zone: ZoneId, lap: number): Atmosphere {
 }
 
 /**
- * Renderer settings for the toon style, called once by the engine before anything compiles: the
- * toon light model, no shadow maps, no tone mapping (the palette is shown as designed), linear
- * output (every frame goes through the toon pipeline, whose last pass encodes sRGB; one output
- * colour space means compiles and frames use the same programs), no environment map.
+ * Renderer settings, called once by the engine before anything compiles: the faceted light model,
+ * the sun's shadow map on (PCF; the pipeline sizes it per quality level and the sun casts from the
+ * first frame, so no level change compiles a shader), no tone mapping, linear output (every frame
+ * goes through the pipeline, whose last pass encodes sRGB), no environment map.
  */
 export function configureRenderer(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
   installToonShading();

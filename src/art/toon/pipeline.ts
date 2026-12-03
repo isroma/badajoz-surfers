@@ -86,7 +86,7 @@ void main() {
   // grade: a touch more saturation for the sunlit Mediterranean palette, and a soft shoulder so
   // sunlit whitewash keeps its facets instead of clipping to flat white
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = max(mix(vec3(luma), col, 1.04), vec3(0.0));
+  col = max(mix(vec3(luma), col, 1.02), vec3(0.0));
   vec3 over = max(col - 0.72, vec3(0.0));
   col = min(col, vec3(0.72)) + 0.28 * (1.0 - exp(-over / 0.28));
   gl_FragColor = vec4(srgb(col), 1.0);
@@ -119,9 +119,6 @@ export class ToonPipeline implements RenderPipeline {
   private readonly up = new THREE.Vector3();
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
-    // the sun's shadow map (the engine may have turned shadows off after configureRenderer)
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
     const depth = new THREE.DepthTexture(1, 1);
     depth.type = THREE.UnsignedIntType;
     this.target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, depthTexture: depth, depthBuffer: true });
@@ -211,18 +208,17 @@ export class ToonPipeline implements RenderPipeline {
     if (!q.on) sh.needsUpdate = false;
   }
 
-  /** The scene's sun: its first visible directional light (the engine and the gallery add it first). */
+  /** The scene's sun: its first visible directional light that casts shadows (the engine and the gallery add it first). */
   private findSun(scene: THREE.Scene): THREE.DirectionalLight | null {
     if (this.sun && this.sun.parent) return this.sun;
     this.sun = null;
     for (const o of scene.children) {
-      if (o instanceof THREE.DirectionalLight && o.visible) {
+      if (o instanceof THREE.DirectionalLight && o.visible && o.castShadow) {
         this.sun = o;
         break;
       }
     }
     if (this.sun) {
-      this.sun.castShadow = true;
       // the shadow proxies of the city's permanent layers (src/art/city/shadows.ts)
       this.sun.shadow.camera.layers.enable(SHADOW_LAYER);
       this.applyShadow(this.sun);

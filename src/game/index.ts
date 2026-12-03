@@ -179,8 +179,6 @@ class Game implements GameApi {
     this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    // Flat style: no shadow maps at all (blob shadows instead).
-    this.renderer.shadowMap.enabled = false;
 
     // The real lap: the course drives zones, lanes and the generator; the space maps to the world.
     if (world) setCourse(buildCourse(world.city, world.track));
@@ -188,7 +186,6 @@ class Game implements GameApi {
     this.world = new World(art, this.space, world?.city ?? null);
     try {
       art.configureRenderer?.(this.renderer, this.world.scene);
-      this.renderer.shadowMap.enabled = false;
       this.pipeline = art.createPipeline?.(this.renderer) ?? null;
     } catch (error) {
       console.error("Badajoz Surfers: configureRenderer failed", error);

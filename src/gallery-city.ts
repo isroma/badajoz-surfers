@@ -55,6 +55,7 @@ export async function showCityView(env: Env, view: string): Promise<void> {
 
   // the same lights as the game's world (src/game/world.ts): sun, hemisphere, camera-side fill
   const sun = new THREE.DirectionalLight(0xffffff, 3);
+  sun.castShadow = true;
   const hemi = new THREE.HemisphereLight(0xffffff, 0x777777, 1);
   const fill = new THREE.DirectionalLight(0xdfe8ff, 0);
   scene.add(sun, sun.target, hemi, fill, fill.target);
@@ -277,7 +278,7 @@ function stats(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere)
   let worstCalls = 0, worstTris = 0, worstMs = 0, sumCalls = 0, sumTris = 0, sumMs = 0, n = 0;
   let worstFrame = 0, sumFrame = 0;
   let worstShCalls = 0, worstShTris = 0, sumShCalls = 0, sumShTris = 0;
-  const sunLight = scene.children.find((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight && o.visible) ?? null;
+  const sunLight = scene.children.find((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight && o.visible && o.castShadow) ?? null;
   const step = Number(env.params.get("step") ?? String(CHUNK));
   const permStart = performance.now();
   cs.preload(0, lap);
