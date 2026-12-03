@@ -11,6 +11,7 @@ import { createPickup } from "./pickups";
 import { createZoneScenery } from "./scenery";
 import { createSkyDome } from "./sky";
 import { configureRenderer, createCity } from "./city";
+import { ToonPipeline } from "./toon/pipeline";
 
 function release(object: THREE.Object3D): void {
   object.traverse((o) => {
@@ -34,6 +35,7 @@ export const art: ArtApi = {
   createSkyDome,
   createCity,
   configureRenderer,
+  createPipeline: (renderer) => new ToonPipeline(renderer),
   createBlobShadow,
   release,
 };

@@ -4,81 +4,140 @@ One style for the whole game, 3D world and interface alike. Use it before adding
 
 ## The idea
 
-**A sunny low-poly model of the real Badajoz.** The streets, lanes, roundabouts, building footprints, heights and landmarks are real data; the look is clean, flat and friendly, in the palette of Sol y Cerveza (warm cream land, white streets, soft green trees, light blue water, sun yellow as the accent). It should read like a hand-made scale model of the city on a bright day, not like a toy town and not like a failed attempt at realism.
+**Toon: the real Badajoz drawn as a cel-shaded illustration.** The streets, lanes, roundabouts, building footprints, heights and landmarks are real data. The look is two-tone cel shading with thin ink outlines, in the real colours of the city at full strength: whitewash, amarillo albero, the orange brick of Valdepasillas, the almagra red and white of Plaza Alta, terracotta roofs, the Alcazaba's sandstone. It is a drawing of a real place, not a toy town: real proportions, real colours, nothing invented to look cute. Chosen by the owner on 3 December from the comparison in issue #46 (`docs/proposals/art-style/`).
 
 Three rules decide most questions:
 
 1. **Legible first.** At a glance the player must see where they can run, where the route goes next and what will hit them. Scenery never competes with gameplay objects.
-2. **Flat and few.** Flat colours, simple shapes, no noisy textures, no decoration without a reason.
-3. **Fast.** A steady 60 fps on a laptop is part of the design. Anything that risks it is cut.
+2. **Drawn, not decorated.** Flat colours in two tones, an ink line round what stands in front, detail only where it makes a surface read as finished (windows, shop fronts, arches). No noisy textures, no gradients on surfaces.
+3. **Fast.** A steady 60 fps on a laptop is part of the design (see "Budget"). Anything that risks it is cut.
 
 ## Palette
 
-Day (the default). Hex values are the single source; put them in one module and import from there.
+Hex values live in one module, `src/art/palette.ts`; import from there. The interface tokens in `src/ui/tokens.css` repeat the map colours.
 
 | Role | Hex | Use |
 | --- | --- | --- |
-| Land | `#F6EEE2` | Ground beside streets, plots, far terrain |
-| Pavement | `#EFE4D2` | Sidewalks, plazas, pedestrian streets |
-| Street | `#FFFFFF` on `#DAD3C8` casing | Not used for the carriageway (see Road) but for far streets and the minimap |
-| Road | `#5B6270` | The runnable carriageway: a calm blue-grey, darker than everything around it |
+| Land | `#EFE3C8` | Ground beside streets, plots, far terrain: dusty cream |
+| Pavement | `#EBE2D1` | Sidewalks, plazas, pedestrian streets the runner cannot use |
+| Road | `#484F60` | The runnable carriageway: dark blue-grey, the darkest large surface |
+| Road off-route | `#7D8494` | Carriageway the runner cannot use (beyond a median, side streets) |
 | Road marking | `#FFFFFF` | Lane lines, arrows, crossings |
-| Runnable non-road lane | `#E7D7BC` | Sidewalk, median and pedestrian lanes the runner can use: clearly a path |
-| Kerb | `#CFC5B6` | Kerbs, low walls |
-| Building | `#F0E4D3`, `#F2E6D6`, `#EAD9C2`, `#F7EFE3` | Default walls, varied per building |
-| Building accents | `#D9A066` brick, `#E8C07A` albero, `#C9D6DF` glass, `#B8876B` terracotta roof, `#FCF8F1` flat roof | Typology colour, one accent per building |
-| Windows | `#8FA6B8` day, `#FFD98A` lit at night | Simple rectangles in a regular grid |
-| Trees | `#A8C98C`, `#BFDDA0`, `#8DB87A` | Crowns; trunks `#9A7B5F`. No purple, no blossom colours |
-| Park / grass | `#CDE5AE` | Lawns, medians, roundabout islands |
-| Water | `#9ACBEF` | The Guadiana, flat with a slow light shimmer |
-| Stone | `#D8C9A8` | Alcazaba walls, Puerta de Palmas, cathedral, Puente de Palmas |
-| Sun yellow | `#FFC53D` | Bellotas, the primary button, the guide arrows, highlights. Nothing else in the world is this colour |
+| Runnable non-road lane | `#E2C497` | Sidewalk, median and pedestrian lanes the runner can use: albero sand |
+| Kerb | `#D0C4AF` | Kerbs, low walls |
+| Walls | `#F6EFE1`, `#F2E5CC`, `#EAD8B8`, `#FBF8F1` | Whitewash and warm creams, varied per building |
+| Whitewash | `#FBF8F1` | Old town, Plaza Alta, hospitals |
+| Brick | `#C4693F` | Valdepasillas and San Fernando blocks: the whole wall, varied a little per block |
+| Albero | `#E2A43C` | Old-town plinths, bands and parapets |
+| Almagra | `#A9362F` | The red of Plaza Alta's painted houses; awnings |
+| Terracotta | `#B8583A` | Pitched roofs |
+| Flat roof | `#EDE7DC` | Flat roofs |
+| Glass | `#9FC0D6` light, `#3C5670` window glass | Modern facades; the window sheet's glass |
+| Persiana, shutter | `#D8C8A8`, `#3F7A4F` | Roller blinds on every block; green shutters in the old town |
+| Lit window | `#FFD27F`, `#FFE7B5`, `#FFB45E` | Night windows, three warm tones |
+| Trees | `#6F9E48`, `#86B254`, `#5A8A3E` | Crowns (plane, orange, olive greens); trunks `#7B5A3F` |
+| Grass | `#9DC46A` | Lawns, medians, roundabout islands |
+| Water | `#5F9FCB` | The Guadiana |
+| Stone | `#D9BF8A` | Alcazaba, Puerta de Palmas, cathedral, Puente de Palmas |
+| Sun yellow | `#FFC53D` | Bellotas, the primary button, the guide arrows. Nothing else in the world is this colour |
 | Amber | `#F59E0B` | Secondary accent, power-up halos |
 | Danger | `#E5484D` | Oncoming-traffic warnings, crash, barriers' stripes |
-| Ink | `#1F2328` | Text and outlines in the interface |
-| Night bg | `#141826` | Interface panels at night, deep background |
+| Ink | `#1F2328` (interface), `#14101C` (outline tint) | Text, outlines |
+| Night bg | `#141826` | Interface panels at night |
 
-Night laps use the same shapes with the Sol y Cerveza night values (land `#161A26`, buildings `#2B3144`, road `#2A3043`, trees `#22302A`, water `#16263D`) and warm lit windows and lamps. Gameplay objects keep their day colours and stay bright.
+Vehicles and obstacles use saturated but few colours so they pop: white, red `#E5484D`, blue `#3E7BD6`, yellow `#F2B632`, dark grey `#3A3F4B`. Taxis are white with the Badajoz green band.
 
-Vehicles and obstacles use saturated but few colours so they pop against the pale city: white, red `#E5484D`, blue `#3E7BD6`, yellow `#F2B632`, dark grey `#3A3F4B`. The city bus is red and white. Taxis are white with a red diagonal band.
+## Materials
+
+- **Lambert only.** Every lit material is a `MeshLambertMaterial` with vertex colours; there is no Phong, Standard or Physical material and no specular anywhere. The toon light model (below) is installed into the Lambert shader once, so a new material is toon by default.
+- **Vertex colours, few materials.** City meshes merge per chunk and per material (flat, paint, decals, foliage, windows, signs, glow, water). Vehicles and obstacles share `SOLID`, `PAINT`, `GLASS`, `GLOW`, `CLOTH` (`src/art/materials.ts`); figures share `CHAR`.
+- **The only textures** are the window sheet, the text atlas (signs, plaques, plates) and soft blobs (shadows, light pools). The window sheet multiplies the wall colour, so white is the wall itself; it is mipmapped and anisotropic so facades stay calm at a grazing angle.
+- **Rim.** Figures, vehicles and pickups set `withRim` (`src/art/toon/shading.ts`): a thin band of light where the surface turns away from the camera, so they separate from walls and road.
+
+## Lighting
+
+One sun, a hemisphere sky fill and, at night, the engine's soft camera-side fill. **No shadow maps**; soft blob shadows under what moves.
+
+- **Two tones per light.** A face is lit or in shade (the cosine of the light angle above or below 0.04), with a third, brighter band where the light hits square on (above 0.86). Steps are antialiased with screen-space derivatives, so smooth figures get clean cel lines and flat city faces take one tone each.
+- **The shade is the sky.** The hemisphere light's colour is the shade colour: a slightly cool lilac by day, deep blue at night. The sun is strong (about 1.7) and the fill lower (2.25) than a soft-lit look would use, so lit and shaded walls are a clear step apart.
+- **Time of day** travels with the lap: late morning on Puente Real, golden late afternoon over the right bank (warmer sun, lower, longer lit faces).
+- **Trees** are drawn as clumps: round crowns carry the smooth normals of the ellipsoid they stand for, broken by a smooth world-space noise, so the cel line runs round clumps of leaves, not along the low-poly facets.
+- **Water** is flat blue with slow, crisp glints.
+- **Sky:** a gradient per zone with toon clouds, cut with a crisp edge in two tones (a lit top, a cool underside).
+
+### Night
+
+Night laps are designed, not darkened: a deep blue sky with stars, a moon and the city's glow on the horizon; clouds a step lighter than the sky; moonlight as the lit tone, blue shade; windows lit in three warm tones below their blinds; lamp heads glowing with warm pools on the ground; landmarks floodlit. Ink lines stay. Gameplay objects keep their day colours and stay bright (rim and fill light).
+
+## Outlines
+
+One full-screen pass after the scene (`src/art/toon/pipeline.ts`) draws the ink.
+
+- **Silhouettes only, on the near side.** A pixel is lined when it is nearer than its neighbours by a clear relative jump in depth, so the line belongs to the object in front, is one pixel wide (two device pixels on dense screens) and never doubles.
+- **Measured on inverse depth**, which is exactly linear across any plane on screen: a road or a wall at a grazing angle never draws a line, however far.
+- **Never on paint.** Road paint, crossings, arrows and decals are coplanar with a polygon offset; a jump has to be well beyond the surface's own depth slope to count, so paint is never outlined. Kerbs, islands and barriers are geometry and are.
+- **Fade with distance** from 90 m to 240 m, before thin far geometry (cables, railings, lamp posts) could shimmer.
+- **Ink** darkens the colour under it towards a deep violet-black, so lines read on whitewash and on night blue alike.
+- Window frames, sills and shop fronts carry their own drawn ink in the texture and colours; they are not detected.
 
 ## 3D world
 
-- **Shapes:** low-poly, flat-shaded or softly shaded simple forms. Real footprints extruded to real heights. No bevel noise, no tiny props.
-- **Materials:** flat colours through vertex colours on a handful of shared unlit-ish Lambert materials. No texture atlases with dirt, stains, bricks or grain. The only textures are text (signs, plaques, plates) and the simple window grid.
-- **Buildings:** a wall colour, a regular grid of flat windows, one accent (awnings or balconies or a brick band), a simple roof. Typology follows the data: `amenity=school` looks like a school (long, low, big regular windows, a name sign and a yard wall), churches have a tower or bell gable, shops have a ground-floor band with their real name. Named buildings show their name.
-- **Landmarks** are the exception to "few": Puente Real (deck, single white pylon, cable fan), the cathedral, Plaza Alta's red and white arcades, the Alcazaba walls and Torre de Espantaperros, Puerta de Palmas, Puente de Palmas and the Siglo XXI tower get careful, recognisable low-poly models in the same flat style.
-- **Trees:** two or three low-poly crown shapes (round, tall, palm), green only, instanced.
-- **Lighting:** one sun and a sky fill, **no shadow maps**. Characters, vehicles and obstacles get a soft dark blob under them. Buildings get a baked darker band at the base. Fog is light and matches the sky's horizon colour.
-- **Sky:** a simple two-colour gradient per time of day with a few flat, soft clouds. No blocky clouds.
-- **Time of day** still travels with the lap (morning on Puente Real to dusk on the right bank) but as a gentle tint, never darker than needed to read the road.
+- **Shapes:** real footprints extruded to real heights; simple forms, no bevel noise, no tiny props.
+- **Buildings:** a wall colour by typology, the window sheet on upper floors (dark reveal, glass with one reflection, white sill, persianas at different heights, some balcony doors with a forged rail, a few green shutters), a ground-floor band, one accent per typology, a simple roof (flat with a parapet, or terracotta hips in the old town). Brick blocks are brick all over. Typology follows the data (schools, churches, theatre, hospital, shops), and named buildings show their name.
+- **Shop fronts:** blocks along the wider streets get framed shop windows on the ground floor (dark glass with a reflection, a door here and there, a frame in the shop's colour) and awnings in real shop colours; narrow old-town streets get doors and barred windows.
+- **Arcades:** Plaza Alta's arches show their soffit and jambs in shade, the dark walk behind and the shop fronts at the back.
+- **Landmarks** get careful, recognisable models in the same style: Puente Real (deck, white pylon, cable fan), the cathedral, Plaza Alta, the Alcazaba walls and Torre de Espantaperros, Puerta de Palmas, Puente de Palmas, the Siglo XXI tower.
+- **Trees:** a few crown shapes (round, tall, palm), green only, toon clumps; trees within 20 m of the route get a rounder 80-face crown.
+
+## Vehicles, obstacles and pickups
+
+- Same toon light and ink as the city, plus the rim. Saturated vehicle colours from the palette; city buses red and white, taxis white with the green band.
+- Barriers keep their red and white stripes; obstacles stand out by colour, outline and rim, never by being bigger than real (the roadworks arrow boards are the one exception, see "The road and the route").
+- The broken-down car shows its bonnet up, a red-and-white warning triangle behind it and its amber hazard lights.
+- The bellota is toon gold with its own warm glow and the rim: it reads in shade and at night.
+
+## Characters
+
+The runner, the waiter, the pedestrians and the stork share the toon light with the rim (`CHAR`, pedestrians' material): smooth figures in two tones, real proportions (`src/art/proportions.ts`), outlined like everything else. They belong to the same drawing as the streets; no softer or more realistic shading than the city.
 
 ## The road and the route (legibility)
 
-- The **runnable surface is always visually distinct**: road lanes are the dark road colour with white lines; runnable sidewalk, median and pedestrian lanes are the "runnable non-road" colour with a subtle edge line. Everything not runnable is a different colour **and** separated by a kerb, a hedge, a railing or a barrier. If it looks like a lane, the runner can use it; if the runner cannot use it, it does not look like a lane.
+- The **runnable surface is always visually distinct**: road lanes are the dark road colour with white lines; runnable sidewalk, median and pedestrian lanes are the albero runnable colour. Everything not runnable is a different colour **and** separated by a kerb, a hedge, a railing or a barrier (outlined). If it looks like a lane, the runner can use it; if the runner cannot use it, it does not look like a lane.
 - **The runner runs against the traffic** (issue #40), as trains come at you in the genre: on every dual carriageway it is on the carriageway whose traffic comes towards it (the left-hand one), on two-way streets in the left-hand lane, and it goes round every roundabout clockwise, against the ring traffic. The other carriageway of a dual road is drawn but never runnable. Only a few single one-way streets in San Francisco and the old town are run with their traffic. Road arrows and give-way lines face the traffic, so in the runner's lanes they point at the runner.
 - **Three lanes wherever the street allows**: the carriageway's lanes plus the real pavement on the kerb side (on Puente Real: the footpath on the deck's outer edge and the two oncoming lanes). Two lanes only where the street really is narrower (the old town, one-lane rings and carriageways).
-- **Lanes are stable.** A lane keeps its position across junctions and around roundabouts; the runner is never moved sideways by the game. When a lane really ends, it is closed with a funnel of red-and-white roadworks fences (vallas de obra) along the taper, a red-and-white arrow board at the taper and another about 70 m before it, painted merge arrows, and the HUD warns 200 m before the taper.
-- **Guide arrows:** before every bend sharper than a gentle curve, and at every roundabout entry and exit, sun-yellow chevrons stand on the outside of the turn pointing the way, and yellow arrows are painted on the road. Wrong exits are closed with barriers.
+- **Lanes are stable.** A lane keeps its position across junctions and around roundabouts; the runner is never moved sideways by the game. When a lane really ends, it is closed with a funnel of red-and-white roadworks fences (vallas de obra) along the taper, a red-and-white arrow board at the taper and another about 70 m before it, painted merge arrows, and the HUD warns 200 m before the taper. Fences and boards are geometry, so they are outlined. The arrow boards are drawn larger than real (3.4 × 1.45 m), unlit-bright with an ink frame and two glowing amber lamps, cantilevered over the closing lane above the clearance from a post at its outer edge, so a closure reads from 80 m in the chase camera, also in narrow streets and at night.
+- **Guide arrows:** before every bend sharper than a gentle curve, and at every roundabout entry and exit, sun-yellow chevrons stand on the outside of the turn pointing the way (outlined), and yellow arrows are painted on the road (never outlined). Wrong exits are closed with barriers.
 - **The other direction's lanes** of a two-way street (traffic going the runner's way) are set off by a solid double line.
+- **Obstacles pop from the background**: saturated colour, ink silhouette and rim light against the calmer city.
 
 ## Interface
 
 Flat, minimal, confident. The receipt ("La cuenta") on the game-over screen is the reference for charm: keep it as it is.
 
-- **Surfaces:** flat panels, no gradients, no glows, no bevels, no drop shadows beyond one soft `0 4px 16px rgba(31,35,40,.10)`. Day panels are white `#FFFFFF` with ink text; over the 3D scene the HUD uses compact ink `#1F2328` chips at 92% opacity with cream text.
-- **Colour:** ink, white, cream `#FFF8E7`, and sun yellow for exactly one primary action per screen. Danger red only for danger.
+- **Surfaces:** flat panels, no gradients, no glows, no bevels, no drop shadows beyond one soft `0 4px 16px rgba(31,35,40,.10)`. Day panels are white `#FFFFFF` with ink text; over the 3D scene the HUD uses compact ink `#1F2328` chips at 92% opacity with cream text. The ink chips are the interface's echo of the world's ink lines.
+- **Colour:** ink, white, cream `#FFF8E7`, and sun yellow for exactly one primary action per screen. Danger red only for danger. The minimap uses the world's map colours (land, water, park, stone tokens).
 - **Type:** the system stack (`-apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", Roboto, system-ui, sans-serif`). Weights 800 for titles and numbers, 600 for labels, 400 for body. Sentence case. No outlined or tilted lettering except the logo.
 - **Shape:** radius 12 for cards, 999 for chips and buttons, 44 px minimum control height, 8-point spacing.
-- **Logo:** "Badajoz Surfers" as a flat wordmark: ink or white letters with a single sun-yellow element (the acorn), subtitle "Escapa tras hacer un simpa" in a small label. No outlines, no 3D drop.
+- **Logo:** "Badajoz Surfers" as a flat wordmark: ink or white letters with a single sun-yellow element (the acorn), subtitle "Escapa tras hacer un simpa" in a small label.
 - **Icons:** one stroke weight, single colour, no emoji.
 - **HUD:** score top right, zone and street top left, letters top centre, minimap bottom left. Nothing else is permanent. Toasts are one line, one at a time, and never cover the runner.
 - **Motion:** 150 ms for hovers, 200–250 ms slide or fade for panels, no bouncing.
 - **Copy:** Spanish from Spain, tú, short. Numbers in Spanish format.
 
+## Budget
+
+A steady 60 fps on a laptop. Measure with `/gallery.html?view=citystats&quality=<0-3>` (whole lap from the chase camera, both passes counted, GPU-synced frame time) and in the game with `__game.debug.stats()`.
+
+- **Passes:** the scene once, into a 4x multisampled target with a depth texture, plus **one** full-screen pass (outlines and sRGB encoding): one extra draw call and two triangles. The canvas itself is not antialiased.
+- **No shadow map**, no normal buffer, no second scene render, no environment map.
+- **Draw calls and triangles** stay where the flat style had them (see the measured table in `docs/proposals/art-style/toon-applied/README.md`). Detail (windows, shop fronts, arches) goes into the existing merged meshes and textures, never into new materials per object.
+- **No shader compiles during a run**: one output colour space for every frame and every compile (linear; the last pass encodes sRGB), so `programsSinceReady` stays 0 whatever the quality level does.
+- **Quality levels** (the engine's governor, or `?quality=` to pin): 0 full; 1 and 2 lower pixel ratio and city detail; 3 also drops the outlines (the pass only copies). No level change compiles a shader.
+
 ## Checklist for a change
 
-- Does it use only palette colours?
-- Can the player still tell runnable from not runnable, and where the route goes next?
+- Does it use only palette colours, through Lambert materials (toon by default)?
+- Can the player still tell runnable from not runnable, and where the route goes next? Is paint free of outlines?
 - Is sun yellow still reserved for bellotas, the primary action and guide arrows?
-- Does it hold 60 fps at the heaviest spot (the end of Sinforiano Madroñero)?
+- Does it look finished at night as well as by day?
+- Does it hold 60 fps at the heaviest spot, with `programsSinceReady` at 0?

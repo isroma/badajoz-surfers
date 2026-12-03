@@ -42,13 +42,16 @@ document.body.style.margin = "0";
 document.body.style.overflow = "hidden";
 document.body.style.background = "#000";
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+// As in the game: the art's toon pipeline does the antialiasing, the outlines and the output encoding.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
+art.configureRenderer(renderer, scene);
+const pipeline = art.createPipeline(renderer);
+const quality = Number(params.get("quality") ?? "0");
+if (quality >= 0 && quality <= 3) pipeline.setQuality(quality as 0 | 1 | 2 | 3);
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2500);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
@@ -71,8 +74,6 @@ label.style.cssText = "position:fixed;left:8px;top:8px;color:#fff;font:12px mono
 document.body.appendChild(label);
 
 const updaters: ((dt: number, t: number) => void)[] = [];
-/** A view may take over the frame's render (the art-style prototypes' composite pass). */
-const renderHook: { fn: (() => void) | null } = { fn: null };
 
 function applyAtmosphere(a: Atmosphere): void {
   scene.fog = new THREE.Fog(a.fogColor, a.fogNear, a.fogFar);
@@ -808,7 +809,7 @@ switch (view) {
   case "cityleak":
   case "citycheck":
   case "cityatlas":
-    void showCityView({ renderer, scene, camera, label, params, updaters, controls, renderHook }, view);
+    void showCityView({ renderer, scene, camera, label, params, updaters, controls, pipeline }, view);
     break;
   default:
     showObstacles();
@@ -842,8 +843,7 @@ renderer.setAnimationLoop(() => {
   time += dt;
   for (const u of updaters) u(dt, time);
   if (!params.get("fly")) controls.update();
-  if (renderHook.fn) renderHook.fn();
-  else renderer.render(scene, camera);
+  pipeline.render(scene, camera);
   const info = renderer.info.render;
   label.dataset["calls"] = String(info.calls);
 });

@@ -10,11 +10,13 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Builder, T, xf } from "./geom";
 import { makeRng } from "./rng";
+import { withRim } from "./toon/shading";
 
 const uWalk = { value: 0 };
 
 function bodyMaterial(walking: boolean): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  // toon with the rim, like the runner and the waiter (../toon/shading.ts)
+  const m = withRim(new THREE.MeshLambertMaterial({ vertexColors: true }));
   m.userData["cast"] = true;
   if (walking) {
     m.onBeforeCompile = (s) => {

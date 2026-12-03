@@ -1,5 +1,7 @@
 # Art style proposal (issue #46)
 
+> **Decided (3 December): Toon.** The owner chose Toon. It is now the game's only look (`docs/design.md`); the before and after of the whole lap are in [`toon-applied/`](toon-applied/README.md). The other three looks and the gallery's `?style=` switch were removed, so the "How to look" URLs and "Where the prototype lives" below describe the prototype as it was; this page stays as the record of the comparison.
+
 Four directions for the look of the game, each prototyped on the same three places and compared with today's look. Nothing here changes the game; the prototypes live in the gallery only.
 
 - **Plano**: the Sol y Cerveza map stood up in 3D, drawn like a flat isometric illustration.

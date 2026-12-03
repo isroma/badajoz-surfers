@@ -1,31 +1,43 @@
 /**
- * The palette of docs/design.md (Sol y Cerveza): the single source of colours for the 3D world.
- * Import from here; do not write hex colours elsewhere in the city art.
+ * The Toon palette of docs/design.md: the single source of colours for the 3D world. Real Badajoz
+ * colours at full strength (whitewash, amarillo albero, Valdepasillas brick, the almagra red and
+ * white of Plaza Alta, terracotta roofs, the Alcazaba's sandstone), on a dusty cream land with a
+ * dark blue-grey road. Import from here; do not write hex colours elsewhere in the city art.
  */
 export const PAL = {
-  land: 0xf6eee2,
-  pavement: 0xefe4d2,
+  land: 0xefe3c8,
+  pavement: 0xebe2d1,
   street: 0xffffff,
   streetCasing: 0xdad3c8,
-  road: 0x5b6270,
+  road: 0x484f60,
   /** Carriageway the runner cannot use (beyond a median, side streets): a lighter, greyer road. */
-  roadOff: 0x8b919c,
+  roadOff: 0x7d8494,
   marking: 0xffffff,
-  runnable: 0xe7d7bc,
-  kerb: 0xcfc5b6,
-  buildings: [0xf0e4d3, 0xf2e6d6, 0xead9c2, 0xf7efe3] as const,
-  brick: 0xd9a066,
-  albero: 0xe8c07a,
-  glass: 0xc9d6df,
-  terracotta: 0xb8876b,
-  flatRoof: 0xfcf8f1,
-  window: 0x8fa6b8,
-  windowLit: 0xffd98a,
-  trees: [0xa8c98c, 0xbfdda0, 0x8db87a] as const,
-  trunk: 0x9a7b5f,
-  grass: 0xcde5ae,
-  water: 0x9acbef,
-  stone: 0xd8c9a8,
+  /** Runnable non-road lanes: albero sand, clearly a path next to the paler pavement. */
+  runnable: 0xe2c497,
+  kerb: 0xd0c4af,
+  /** Walls: whitewash and warm creams (varied per building). */
+  buildings: [0xf6efe1, 0xf2e5cc, 0xead8b8, 0xfbf8f1] as const,
+  whitewash: 0xfbf8f1,
+  /** Valdepasillas and San Fernando blocks: orange-red brick. */
+  brick: 0xc4693f,
+  /** Amarillo albero: the old town's painted bands, door frames and plinths. */
+  albero: 0xe2a43c,
+  /** Almagra: the red of Plaza Alta's painted houses. */
+  almagra: 0xa9362f,
+  glass: 0x9fc0d6,
+  terracotta: 0xb8583a,
+  flatRoof: 0xede7dc,
+  window: 0x3c5670,
+  windowLit: 0xffd27f,
+  /** Persianas (roller blinds) and shutters. */
+  blind: 0xd8c8a8,
+  shutter: 0x3f7a4f,
+  trees: [0x6f9e48, 0x86b254, 0x5a8a3e] as const,
+  trunk: 0x7b5a3f,
+  grass: 0x9dc46a,
+  water: 0x5f9fcb,
+  stone: 0xd9bf8a,
   sun: 0xffc53d,
   amber: 0xf59e0b,
   danger: 0xe5484d,
@@ -39,7 +51,7 @@ export const PAL = {
   darkGrey: 0x3a3f4b,
 } as const;
 
-/** Night values (same shapes, Sol y Cerveza night). */
+/** Night values (same shapes; the night look comes from the light, these are for flat fills). */
 export const NIGHT = {
   land: 0x161a26,
   building: 0x2b3144,
