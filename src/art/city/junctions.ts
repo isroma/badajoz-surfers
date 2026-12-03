@@ -34,7 +34,7 @@ export const ARM_LEN = 14;
 /** Radius of the kerb returns (closing radius of the carriageway). */
 export const KERB_RETURN = 6;
 /** Pavement width round every carriageway of the junction. */
-export const WALK = 2.5;
+export const WALK = 2.4; // (= the street network's pavement: they meet at the circle)
 /** A median's rounded nose stops this far (m) short of the ring's outer kerb. */
 export const NOSE_GAP = 2.0;
 /** Splitter islands of the arms the route does not take start this far beyond the outer kerb. */
@@ -408,6 +408,9 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
   for (const mg of engineMerges(tr)) if (mg.s1 - mg.s0 < 0.5) never.add(`${mg.fromStretch}:${mg.lane}`);
   const f = newFrame();
   const S: Sample[] = [];
+  // on the ring itself the pavement is the ring's own (round the closed carriageway), not the
+  // route's span carried round the curve (that left stray slabs beyond the runner's sidewalk)
+  const ringStretches = new Set(tr.roundabouts.filter((q) => q.id === rb.id).flatMap((q) => q.stretchIndices));
   for (let s = sA; s <= sB + 1e-6; s += DS) {
     const w = ((s % L) + L) % L;
     tr.frameAt(w, f);
@@ -433,7 +436,7 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
       s, si, h: f.h, k: f.curvature, lo, hi,
       cw: lay.carriageways.map((c) => [c.from, c.to]),
       runRoad, run,
-      span: ped ? null : [-pavementOuter(ctx, w, -1), pavementOuter(ctx, w, 1)],
+      span: ped || ringStretches.has(si) ? null : [-pavementOuter(ctx, w, -1), pavementOuter(ctx, w, 1)],
       ped: ped ? [Math.max(sp.lo, lo - 14), Math.min(sp.hi, hi + 14)] : null,
     });
   }
@@ -562,27 +565,6 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     }
   }
 
-  /** Field value of interval strips at a sample, capped at its run's ends (m, metric along s at lateral l). */
-  const strip = (get: (sm: Sample) => readonly (readonly [number, number])[] | null, s: number, l: number, overlap = DS): number => {
-    const i = Math.round((s - sA) / DS);
-    if (i < 0 || i >= nS) return BAND;
-    const r0 = runOf[i]!;
-    let best = BAND;
-    for (let ri = Math.max(0, r0 - 2); ri <= Math.min(runs.length - 1, r0 + 2); ri++) {
-      const run = runs[ri]!;
-      const j = Math.max(run.i0, Math.min(run.i1, i));
-      const sm = S[j]!;
-      const ivs = get(sm);
-      if (!ivs || ivs.length === 0) continue;
-      let lat = BAND;
-      for (const [a, b] of ivs) lat = Math.min(lat, Math.max(a - l, l - b));
-      // caps at the run's ends (a sample beyond: consecutive runs overlap, the stretch boundary lies between)
-      const scale = Math.max(0.3, 1 - sm.k * l);
-      const cap = Math.max(run.s0 - overlap - s, s - run.s1 - overlap) * scale;
-      best = Math.min(best, Math.max(lat, cap));
-    }
-    return best;
-  };
   const medianAt = (green: boolean, s: number, l: number): number => {
     let best = BAND;
     for (const m of medians) {
@@ -606,12 +588,38 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
       const l = tAt(TL, x, z);
       if (Math.abs(l) > 40) continue;
       const k = iz * gn + ix;
-      // (the runner's lanes change kind exactly at the stretch boundary, as the engine's do)
-      fRunRoad.v[k] = strip((sm) => sm.runRoad, s, l, 0);
-      fRun.v[k] = strip((sm) => sm.run, s, l, 0);
-      fCw.v[k] = strip((sm) => sm.cw, s, l);
-      fSpan.v[k] = strip((sm) => (sm.span ? [sm.span] : null), s, l);
-      fPed.v[k] = strip((sm) => (sm.ped ? [sm.ped] : null), s, l);
+      // the strips (intervals across the route at each sample) as fields: min over the neighbouring
+      // stretch runs of max(lateral distance, distance past the run's ends: a sample's overlap for
+      // the surfaces, exactly at the boundary for the runner's lanes), metric along s at lateral l
+      const i = Math.round((s - sA) / DS);
+      if (i >= 0 && i < nS) {
+        const r0 = runOf[i]!;
+        let vRoad = BAND, vRun = BAND, vCw = BAND, vSpan = BAND, vPed = BAND;
+        for (let ri = Math.max(0, r0 - 2); ri <= Math.min(runs.length - 1, r0 + 2); ri++) {
+          const run = runs[ri]!;
+          const sm = S[Math.max(run.i0, Math.min(run.i1, i))]!;
+          const scale = Math.max(0.3, 1 - sm.k * l);
+          // (the runner's lanes change kind exactly at the stretch boundary, as the engine's do)
+          const cap0 = Math.max(run.s0 - s, s - run.s1) * scale;
+          if (cap0 > BAND) continue;
+          const capO = Math.max(run.s0 - DS - s, s - run.s1 - DS) * scale;
+          const lat = (ivs: readonly (readonly [number, number])[]): number => {
+            let v = BAND;
+            for (const [a, b] of ivs) v = Math.min(v, Math.max(a - l, l - b));
+            return v;
+          };
+          vRoad = Math.min(vRoad, Math.max(lat(sm.runRoad), cap0));
+          vRun = Math.min(vRun, Math.max(lat(sm.run), cap0));
+          vCw = Math.min(vCw, Math.max(lat(sm.cw), capO));
+          if (sm.span) vSpan = Math.min(vSpan, Math.max(sm.span[0] - l, l - sm.span[1], capO));
+          if (sm.ped) vPed = Math.min(vPed, Math.max(sm.ped[0] - l, l - sm.ped[1], capO));
+        }
+        fRunRoad.v[k] = vRoad;
+        fRun.v[k] = vRun;
+        fCw.v[k] = vCw;
+        fSpan.v[k] = vSpan;
+        fPed.v[k] = vPed;
+      }
       fGreen.v[k] = medianAt(true, s, l);
       fHard.v[k] = medianAt(false, s, l);
     }
@@ -640,7 +648,7 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     }
   }
   const fArm = mk();
-  sweep(fArm, armSegs, BAND);
+  sweep(fArm, armSegs, KERB_RETURN + 2); // (the closing reads it up to KERB_RETURN)
   const splitterNoses: Partition["splitterNoses"] = [];
   {
     const polys: number[][] = [];
@@ -672,12 +680,13 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     }
     if (polys.length) {
       const between = mk();
-      polyField(between, polys, BAND);
+      polyField(between, polys, 3);
       // between the two ways, clear of their carriageways by 0.3 m, from SPLIT_GAP beyond the kerb, rounded noses
       for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) {
         const k = iz * gn + ix;
         const x = gx0 + ix * H, z = gz0 + iz * H;
         const d = Math.hypot(x - cx, z - cz);
+        // (out to the circle: beyond it the network's two streets keep the gap between them)
         fSplit.v[k] = smax(smax(between.v[k]!, 0.3 - fArm.v[k]!, 0.8), rb.rOuter + SPLIT_GAP - d, 1.2);
       }
     }
@@ -690,8 +699,19 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     const d = Math.hypot(gx0 + ix * H - cx, gz0 + iz * H - cz);
     fA.v[k] = Math.min(d - rb.rOuter, fArm.v[k]!, fCw.v[k]!);
   }
-  const fC = mk();
-  sweep(fC, contour(fA, KERB_RETURN), KERB_RETURN + 1.5);
+  /** Distance to where E crosses `level`, found on a grid twice as coarse (the contours of these
+   *  smooth fields need no more) and sampled back onto the fine grid. */
+  const distToLevel = (E: Field, level: number, band: number): Field => {
+    const cn = Math.ceil((gn - 1) / 2) + 1;
+    const c = new Field(gx0, gz0, H * 2, cn, cn, BAND);
+    for (let iz = 0; iz < cn; iz++) for (let ix = 0; ix < cn; ix++) c.v[iz * cn + ix] = E.at(gx0 + ix * H * 2, gz0 + iz * H * 2);
+    const D = new Field(gx0, gz0, H * 2, cn, cn, BAND);
+    sweep(D, contour(c, level), band);
+    const out = mk();
+    for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) out.v[iz * gn + ix] = D.at(gx0 + ix * H, gz0 + iz * H);
+    return out;
+  };
+  const fC = distToLevel(fA, KERB_RETURN, KERB_RETURN + 1.5);
   for (let k = 0; k < fC.v.length; k++) fC.v[k] = fA.v[k]! < KERB_RETURN ? KERB_RETURN - fC.v[k]! : fA.v[k]!;
   // pavement: round every carriageway, and the route's own span
   const fPave = mk();
@@ -700,23 +720,29 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
   // ---- raised surfaces: what is left of each after the surfaces above it, opened (no slivers) ----
   /** Morphological opening of the region {E ≤ 0} with radius r: parts thinner than 2r disappear. */
   const opened = (E: Field, r: number): Field => {
-    const D = mk();
-    sweep(D, contour(E, -r), r + 1.5);
+    const D = distToLevel(E, -r, r + 1.5);
     for (let k = 0; k < D.v.length; k++) D.v[k] = E.v[k]! < -r ? E.v[k]! : D.v[k]! - r;
     return D;
   };
-  const eGreen = mk(), eHard = mk(), ePave = mk();
+  const eGreen = mk(), eHard = mk(), eSplit = mk(), ePave = mk();
   for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) {
     const k = iz * gn + ix;
     const d = Math.hypot(gx0 + ix * H - cx, gz0 + iz * H - cz);
     const above = Math.max(-fRunRoad.v[k]!, rb.rInner - d, -fRun.v[k]!);
     eGreen.v[k] = Math.max(fGreen.v[k]!, above);
-    eHard.v[k] = Math.max(Math.min(fHard.v[k]!, fSplit.v[k]!), above, -fGreen.v[k]!);
+    eHard.v[k] = Math.max(fHard.v[k]!, above, -fGreen.v[k]!);
+    // a splitter keeps 1 m of road between itself and the runner's lanes (no strip of road thinner
+    // than the mesh can draw between a kerb and a runnable lane)
+    eSplit.v[k] = Math.max(fSplit.v[k]!, above, -fGreen.v[k]!, -fHard.v[k]!, 1 - fRun.v[k]!, 1 - fRunRoad.v[k]!);
     ePave.v[k] = Math.max(fPave.v[k]!, above, -fGreen.v[k]!, -fHard.v[k]!, -fSplit.v[k]!, rb.rOuter - d, -fPed.v[k]!, -fC.v[k]!);
   }
   const oGreen = opened(eGreen, 0.4);
-  const oHard = opened(eHard, 0.6);
-  const oPave = opened(ePave, 0.5);
+  const oHard0 = opened(eHard, 0.4);
+  // splitter tips are rounded off at 0.9 m: no needle points
+  const oSplit = opened(eSplit, 0.9);
+  const oHard = mk();
+  for (let k = 0; k < oHard.v.length; k++) oHard.v[k] = Math.min(oHard0.v[k]!, oSplit.v[k]!);
+  const oPave = opened(ePave, 0.6);
 
   // ---- labels ----
   const fields = [fRunRoad, fRun, oGreen, oHard, fPed, fC, fPave, oPave];
@@ -733,7 +759,12 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     if (fC.at(x, z) <= 0) return SURF.ROAD;
     if (oPave.at(x, z) <= 0) return SURF.PAVE;
     // a sliver of a raised surface removed by an opening: the carriageway it borders, else nothing
-    if ((fPave.at(x, z) <= 0 || fGreen.at(x, z) <= 0 || fHard.at(x, z) <= 0 || fSplit.at(x, z) <= 0) && fC.at(x, z) < WALK) return SURF.ROAD;
+    const island = fGreen.at(x, z) <= 0 || fHard.at(x, z) <= 0 || fSplit.at(x, z) <= 0;
+    // (a pavement sliver beside a runnable lane joins the lane's flush paving)
+    if (!island && fPave.at(x, z) <= 0 && fRun.at(x, z) < 1) return SURF.RUN;
+    if ((island || fPave.at(x, z) <= 0) && fC.at(x, z) < WALK) return SURF.ROAD;
+    // (the inside of an island cut back from a runnable lane, away from any carriageway: paved)
+    if (island) return SURF.HARD;
     return SURF.NONE;
   };
   /** No boundary of any field within r of (x, z) (the fields are distance bounds). */
@@ -741,13 +772,17 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     const d = Math.hypot(x - cx, z - cz);
     if (Math.abs(d - R) < r || Math.abs(d - rb.rInner) < r || Math.abs(d - rb.rOuter) < r) return false;
     for (const fl of fields) if (Math.abs(fl.at(x, z)) < r * 1.6) return false;
-    if (Math.abs(fC.at(x, z) - WALK) < r * 1.6 || Math.abs(fGreen.at(x, z)) < r * 1.6 || Math.abs(fHard.at(x, z)) < r * 1.6 || Math.abs(fSplit.at(x, z)) < r * 1.6) return false;
+    if (Math.abs(fRun.at(x, z) - 1) < r * 1.6 || Math.abs(fC.at(x, z) - WALK) < r * 1.6 || Math.abs(fGreen.at(x, z)) < r * 1.6 || Math.abs(fHard.at(x, z)) < r * 1.6 || Math.abs(fSplit.at(x, z)) < r * 1.6) return false;
     return true;
   };
 
   // ---- last guard against slivers: raised pieces under 1.5 m² become the surface round them ----
   const raster = new Uint8Array(gn * gn);
-  for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) raster[iz * gn + ix] = labelField(gx0 + ix * H, gz0 + iz * H);
+  for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) {
+    const x = gx0 + ix * H, z = gz0 + iz * H;
+    // (only the domain: the raster is read inside it)
+    if ((x - cx) * (x - cx) + (z - cz) * (z - cz) < (R + 1) * (R + 1)) raster[iz * gn + ix] = labelField(x, z);
+  }
   const override = new Uint8Array(gn * gn).fill(255);
   {
     const seen = new Uint8Array(gn * gn);

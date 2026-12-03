@@ -180,8 +180,19 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     const ax = sg[i]!, az = sg[i + 1]!, bx = sg[i + 2]!, bz = sg[i + 3]!;
     const lA = sg[i + 4]!, lB = sg[i + 5]!; // lA on the side (−(bz−az), bx−ax) of a→b
     const mx = (ax + bx) / 2, mz = (az + bz) / 2;
-    // the domain circle is where the route's and the network's own surfaces continue
-    if ((lA === SURF.NONE || lB === SURF.NONE) && Math.hypot(mx - rb.cx, mz - rb.cz) > R - 0.6) continue;
+    // at the domain circle the route's and the network's own surfaces continue: a skirt below the
+    // edge (hidden where the ground goes on at the same level, a kerb where it goes on lower)
+    if ((lA === SURF.NONE || lB === SURF.NONE) && Math.hypot(mx - rb.cx, mz - rb.cz) > R - 0.6) {
+      const lab = lA === SURF.NONE ? lB : lA;
+      if (lab === SURF.NONE) continue;
+      const top = SURF_DY[lab]!;
+      const A0 = V(ax, az, -0.6), B0 = V(bx, bz, -0.6), A1 = V(ax, az, top - 0.002), B1 = V(bx, bz, top - 0.002);
+      const fn = new THREE.Vector3().subVectors(B0, A0).cross(UP);
+      const out = new THREE.Vector3(mx - rb.cx, 0, mz - rb.cz);
+      if (fn.dot(out) > 0) flat.quad(A0, B0, B1, A1, [0, 0], [0, 0], [0, 0], [0, 0], kerbC);
+      else flat.quad(B0, A0, A1, B1, [0, 0], [0, 0], [0, 0], [0, 0], kerbC);
+      continue;
+    }
     const yA = lA === SURF.NONE ? -0.6 : SURF_DY[lA]!;
     const yB = lB === SURF.NONE ? -0.6 : SURF_DY[lB]!;
     if (Math.abs(yA - yB) < 0.004) continue;
@@ -437,25 +448,33 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
   // a mapped pond in the island: a low basin (stone rim, water a little below its top), not a flat strip
   const ponds = islandPonds(ctx, rb);
   for (const pond of ponds) {
+    // the mapped outline is ragged (bites, a missing wedge): a clean round basin of the same area
+    // and centre, kept 2 m inside the island's kerb
     const n = pond.length / 2;
-    let ymin = Infinity;
-    for (let i = 0; i < n; i++) ymin = Math.min(ymin, yIsland(pond[i * 2]!, pond[i * 2 + 1]!));
-    const contour: THREE.Vector2[] = [];
-    for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(pond[i * 2]!, pond[i * 2 + 1]!));
-    let tris: number[][] = [];
-    try {
-      tris = THREE.ShapeUtils.triangulateShape(contour, []);
-    } catch {
-      tris = [];
-    }
-    const water = new THREE.Color(PAL.water);
-    for (const t of tris) {
-      const [a, b, c] = t.map((k) => new THREE.Vector3(contour[k]!.x, ymin + 0.22, contour[k]!.y)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
-      tri(flat, a, b, c, water);
-    }
+    let area = 0, px = 0, pz = 0;
     for (let i = 0; i < n; i++) {
-      const a = contour[i]!, b = contour[(i + 1) % n]!;
-      p.beam([a.x, ymin + 0.15, a.y], [b.x, ymin + 0.15, b.y], 0.35, 0xe2dccf, m);
+      const x0 = pond[i * 2]!, z0 = pond[i * 2 + 1]!, x1 = pond[((i + 1) % n) * 2]!, z1 = pond[((i + 1) % n) * 2 + 1]!;
+      const c = x0 * z1 - x1 * z0;
+      area += c;
+      px += (x0 + x1) * c;
+      pz += (z0 + z1) * c;
+    }
+    if (Math.abs(area) < 1) continue;
+    px /= 3 * area;
+    pz /= 3 * area;
+    const off = Math.hypot(px - rb.cx, pz - rb.cz);
+    const r = Math.min(Math.sqrt(Math.abs(area) / 2 / Math.PI), rb.rInner - 2 - off);
+    if (r < 1.5) continue;
+    // (the island follows the ring's height round it: the water lies above its highest point)
+    let yb = yIsland(px, pz);
+    for (let k = 0; k < 32; k++) for (const f of [0.5, 1]) yb = Math.max(yb, yIsland(px + Math.cos((k / 32) * Math.PI * 2) * r * f, pz + Math.sin((k / 32) * Math.PI * 2) * r * f));
+    const water = new THREE.Color(PAL.water);
+    const K = Math.max(24, Math.ceil((2 * Math.PI * r) / 1.5));
+    const C = new THREE.Vector3(px, yb + 0.2, pz);
+    for (let k = 0; k < K; k++) {
+      const a0 = (k / K) * Math.PI * 2, a1 = ((k + 1) / K) * Math.PI * 2;
+      tri(flat, C, new THREE.Vector3(px + Math.cos(a0) * r, yb + 0.2, pz + Math.sin(a0) * r), new THREE.Vector3(px + Math.cos(a1) * r, yb + 0.2, pz + Math.sin(a1) * r), water);
+      p.beam([px + Math.cos(a0) * (r + 0.15), yb + 0.15, pz + Math.sin(a0) * (r + 0.15)], [px + Math.cos(a1) * (r + 0.15), yb + 0.15, pz + Math.sin(a1) * (r + 0.15)], 0.35, 0xe2dccf, m);
     }
   }
   const fountainTag = [...tagged("amenity", /fountain/), ...tagged("natural", /water/)].length > 0;
@@ -557,6 +576,34 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
       const nx = -bq.uz, nz = bq.ux;
       const h = hw + 0.4;
       barrier(bq.x - nx * h, bq.z - nz * h, bq.x + nx * h, bq.z + nz * h);
+    }
+  }
+
+  // --- 3b. where the runner's flush path crosses a carriageway (a pedestrian approach cutting
+  // across the ring or an arm's mouth): a zebra over the paved crossing, so it reads as an
+  // intentional pedestrian crossing that cars cross, not as paving that cuts the road off ---------
+  {
+    const L = ctx.track.lapLength;
+    const lenP = (((rb.passToS - rb.passFromS) % L) + L) % L;
+    const fz = newFrame();
+    const fz1 = newFrame();
+    for (let d = 0; d + 0.5 <= lenP; d += 1) {
+      const s = (rb.passFromS + d) % L;
+      ctx.track.frameAt(s, fz);
+      ctx.track.frameAt((s + 0.5) % L, fz1);
+      const lay = ctx.track.layoutAt(s);
+      const band = lay.offsets.flatMap((o, k) => (lay.kinds[k] === "road" ? [] : [[o - (lay.widths[k] ?? 0) / 2, o + (lay.widths[k] ?? 0) / 2] as const]));
+      if (band.length === 0) continue;
+      const lo = Math.min(...band.map((b) => b[0])), hi = Math.max(...band.map((b) => b[1]));
+      const at = (l: number): number => part.label(fz.x + fz.nx * l, fz.z + fz.nz * l);
+      // carriageway on both sides of the path, the path itself paved and flush
+      if (at(lo - 1) !== SURF.ROAD || at(hi + 1) !== SURF.ROAD || at((lo + hi) / 2) !== SURF.RUN) continue;
+      if (Math.floor(d) % 2 !== 0) continue;
+      const W = (fr: ReturnType<typeof newFrame>, l: number): THREE.Vector3 => {
+        const x = fr.x + fr.nx * l, z = fr.z + fr.nz * l;
+        return new THREE.Vector3(x, yAt(x, z) + SURF_DY[SURF.RUN]! + 0.06, z); // (over the runnable tint)
+      };
+      up(paint, W(fz, lo + 0.3), W(fz, hi - 0.3), W(fz1, hi - 0.3), W(fz1, lo + 0.3), white);
     }
   }
 
