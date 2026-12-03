@@ -397,29 +397,6 @@ const SPECS: Record<string, SignSpec> = {
   envases: plain("ENVASES", "#ffffff", "#b07d00", 384, 96, { border: "#b07d00" }),
   papel: plain("PAPEL Y CARTÓN", "#ffffff", "#1565c0", 384, 96, { border: "#1565c0" }),
   vidrio: plain("VIDRIO", "#ffffff", "#2e7d32", 384, 96, { border: "#2e7d32" }),
-  chevrons: {
-    w: 160,
-    h: 512,
-    draw(ctx, w, h) {
-      ctx.fillStyle = "#ffcf1a";
-      ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = "#1a1a1a";
-      for (let i = 0; i < 5; i++) {
-        const y = h * (0.1 + i * 0.19);
-        ctx.beginPath();
-        ctx.moveTo(w * 0.1, y + h * 0.1);
-        ctx.lineTo(w * 0.5, y);
-        ctx.lineTo(w * 0.9, y + h * 0.1);
-        ctx.lineTo(w * 0.9, y + h * 0.15);
-        ctx.lineTo(w * 0.5, y + h * 0.05);
-        ctx.lineTo(w * 0.1, y + h * 0.15);
-        ctx.fill();
-      }
-      ctx.fillStyle = "#e83a14";
-      ctx.fillRect(0, 0, w * 0.06, h);
-      ctx.fillRect(w * 0.94, 0, w * 0.06, h);
-    },
-  },
   // road signs and institutions
   "g-puente": gantry("Puente Real", "↑"),
   "g-elvas": gantry("Portugal\nElvas", "↗", "#1d4fa0"),
