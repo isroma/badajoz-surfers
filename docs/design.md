@@ -100,7 +100,7 @@ One full-screen pass after the scene (`src/art/toon/pipeline.ts`) draws the ink.
 
 The runner, the waiter, the pedestrians and the stork share the toon light with the rim (`CHAR`, pedestrians' material): smooth figures in two tones, real proportions (`src/art/proportions.ts`), outlined like everything else. They belong to the same drawing as the streets; no softer or more realistic shading than the city.
 
-The waiter moves like a person (issue #47): after a stumble he catches up from out of frame, slowing as he comes into view (about 1.5 s after the stumble, at most ~5 m/s faster than the runner), stays at the runner's heels for as long as a second stumble would catch you (`STUMBLE_WINDOW`), then falls back slowly out of frame over about two seconds. His stride follows his own ground speed, and the HUD chase meter follows what the camera shows: hot while he is in frame, gone once he is out of sight. Timings live in `src/game/tuning.ts`.
+The waiter moves like a person (issue #47): after a stumble he catches up from out of frame, slowing as he comes into view (about 1.7 s after the stumble, at most ~3 m/s faster than the runner), stays at the runner's heels (2.6 m back and 0.9 m to the side towards the middle of the street, so the runner is never hidden; the offset closes for a grab) for as long as a second stumble would catch you (`STUMBLE_WINDOW`), then falls back slowly out of frame over about two seconds. His stride follows his own ground speed, and the HUD chase meter follows what the camera shows: hot while he is in frame, gone once he is out of sight. Timings live in `src/game/tuning.ts`.
 
 ## The road and the route (legibility)
 

@@ -26,7 +26,7 @@ import { buildCourse, getCourse, inPassage, setCourse, wallsBetween } from "./co
 import { TrackSpace } from "./space";
 import type { CityData } from "../city/data";
 import type { Track } from "../city/track";
-import { PathRecorder, type PathSample } from "./chaser";
+import { PathRecorder, heelsSide, sideOffset, type PathSample } from "./chaser";
 import { Effects } from "./effects";
 import { Input, type Command } from "./input";
 import type { PlayerAction } from "./player";
@@ -100,6 +100,9 @@ class Game implements GameApi {
 
   private time = 0;
   private waiterX = 0;
+  /** Which side of the runner the waiter keeps at the heels (+1 right, -1 left), and its eased value. */
+  private waiterSideWant = 1;
+  private waiterSide = 1;
   private lean = 0;
   private fovKick = 0;
   private groundY = 0;
@@ -419,6 +422,8 @@ class Game implements GameApi {
     this.groundY = 0;
     this.wasEnd = false;
     this.waiterX = 0;
+    this.waiterSideWant = 1;
+    this.waiterSide = 1;
     this.path.clear();
     this.world.clearDynamic();
     this.effects.clear();
@@ -760,6 +765,19 @@ class Game implements GameApi {
         wx = kerb + (px - kerb) * e;
         wz = p - (behind + (gap - behind) * e);
         this.waiterX = wx;
+      } else {
+        // At the heels he runs a little to one side (towards the middle of the street), so the
+        // runner stays in full view; the side eases over, and the offset closes for a grab.
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const o of layoutAt(p).offsets) {
+          lo = Math.min(lo, o);
+          hi = Math.max(hi, o);
+        }
+        const side = heelsSide(s.targetX, lo, hi, this.waiterSideWant);
+        this.waiterSideWant = side;
+        this.waiterSide += (side - this.waiterSide) * Math.min(1, dt * 2.5);
+        wx += this.waiterSide * sideOffset(gap);
       }
       this.space.place(waiter.root, wz, wx, wy, 0, 0);
       world.placeBlob("waiter", wz, wx, 0, wy);

@@ -3,12 +3,12 @@
  * stumble he catches up (eased, quick while still out of frame), stays at the heels for the rest
  * of STUMBLE_WINDOW, then falls back gradually out of frame.
  */
-import { CHASER_CATCH_UP_TAU, CHASER_CATCH_UP_TIME, CHASER_FALL_BACK_TIME, CHASER_METER_RANGE, STUMBLE_WINDOW } from "./tuning";
+import { CHASER_CATCH_UP_TAU, CHASER_CATCH_UP_TIME, CHASER_FALL_BACK_TIME, CHASER_METER_RANGE, CHASER_SIDE_OFFSET, STUMBLE_WINDOW } from "./tuning";
 
 /** Gap (m) when the waiter is "far behind". */
 export const CHASER_FAR = 24;
-/** Gap at the heels after a stumble. */
-export const CHASER_HEELS = 1.7;
+/** Gap at the heels after a stumble (with sideOffset, the runner stays in full view: chaser.test.ts). */
+export const CHASER_HEELS = 2.6;
 /** Gap during the start countdown (in view, behind the runner). */
 export const CHASER_INTRO = 4.5;
 /** Gap when he grabs the runner. */
@@ -27,6 +27,26 @@ const EDGE = Math.exp(-CHASER_CATCH_UP_TIME / CHASER_CATCH_UP_TAU);
 export function catchUpLeft(t: number): number {
   if (t >= CHASER_CATCH_UP_TIME) return 0;
   return (Math.exp(-Math.max(0, t) / CHASER_CATCH_UP_TAU) - EDGE) / (1 - EDGE);
+}
+
+/**
+ * Sideways offset (m) of the waiter from the runner's path at a gap: CHASER_SIDE_OFFSET at the
+ * heels and beyond, closing to 0 at the grab so a catch connects.
+ */
+export function sideOffset(gap: number): number {
+  return CHASER_SIDE_OFFSET * Math.min(1, Math.max(0, (gap - CHASER_GRAB) / (CHASER_HEELS - CHASER_GRAB)));
+}
+
+/**
+ * Which side of the runner the waiter keeps (+1 right, -1 left): towards the middle of the lanes
+ * (`lo`..`hi`, lane centres), away from the nearer edge, so he never leaves the runnable area.
+ * In the middle lane he keeps `prev` (no swapping on every lane change).
+ */
+export function heelsSide(laneX: number, lo: number, hi: number, prev: number): number {
+  const mid = (lo + hi) / 2;
+  if (laneX < mid - 0.5) return 1;
+  if (laneX > mid + 0.5) return -1;
+  return prev;
 }
 
 /** Share of the way back to far behind `t` s into the fall-back (cubic ease-in). */

@@ -1,5 +1,7 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { CHASER_FAR, CHASER_HEELS, Chaser } from "./chaser";
+import { boomFor } from "./camera";
+import { CHASER_FAR, CHASER_GRAB, CHASER_HEELS, Chaser, heelsSide, sideOffset } from "./chaser";
 import { CHASER_CATCH_UP_TIME, CHASER_FALL_BACK_TIME, STUMBLE_WINDOW, TICK } from "./tuning";
 
 /** Roughly where the chase camera (6.5 m back, 3.2 m up) stops showing him: his head leaves the frame. */
@@ -94,5 +96,57 @@ describe("the waiter after a stumble", () => {
     c.update(TICK);
     expect(Math.abs(c.gap - before)).toBeLessThan(0.1);
     expect(c.close).toBe(true);
+  });
+});
+
+describe("the waiter at the heels never hides the runner", () => {
+  /** Screen rectangle (NDC) of a box at lateral x, `z` m behind the runner, from y0 to y1. */
+  const rect = (cam: THREE.PerspectiveCamera, x: number, z: number, hw: number, y0: number, y1: number) => {
+    const r = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+    for (const dx of [-hw, hw]) {
+      for (const y of [y0, y1]) {
+        for (const dz of [-0.25, 0.25]) {
+          const v = new THREE.Vector3(x + dx, y, z + dz).project(cam);
+          r.x0 = Math.min(r.x0, v.x);
+          r.x1 = Math.max(r.x1, v.x);
+          r.y0 = Math.min(r.y0, v.y);
+          r.y1 = Math.max(r.y1, v.y);
+        }
+      }
+    }
+    return r;
+  };
+
+  // Wide-street and narrow-street chase camera (camera.ts boomFor), at the base FOV and widened
+  // by speed (+10) and the patinete (+6).
+  for (const narrow of [0, 1]) {
+    for (const fov of [62, 72, 78]) {
+      it(`does not overlap the runner's torso and head (narrow ${narrow}, fov ${fov})`, () => {
+        const boom = boomFor(narrow);
+        const cam = new THREE.PerspectiveCamera(fov, 16 / 9, 0.1, 100);
+        cam.position.set(0, boom.up, boom.back);
+        cam.lookAt(0, 1 + boom.lookUp, -12);
+        cam.updateMatrixWorld();
+        // The runner's torso and head; the waiter's whole body with an arm raised.
+        const runner = rect(cam, 0, 0, 0.3, 0.8, 1.85);
+        for (const side of [-1, 1]) {
+          const waiter = rect(cam, side * sideOffset(CHASER_HEELS), CHASER_HEELS, 0.4, 0, 2.1);
+          const overlapX = Math.min(runner.x1, waiter.x1) - Math.max(runner.x0, waiter.x0);
+          const overlapY = Math.min(runner.y1, waiter.y1) - Math.max(runner.y0, waiter.y0);
+          expect(overlapX <= 0 || overlapY <= 0).toBe(true);
+        }
+      });
+    }
+  }
+
+  it("the side offset closes for a grab and keeps to the middle of the street", () => {
+    expect(sideOffset(CHASER_GRAB)).toBe(0);
+    expect(sideOffset(CHASER_FAR)).toBe(sideOffset(CHASER_HEELS));
+    // Lanes at -2.6, 0, 2.6: left lane -> right side, right lane -> left side, the middle keeps.
+    expect(heelsSide(-2.6, -2.6, 2.6, -1)).toBe(1);
+    expect(heelsSide(2.6, -2.6, 2.6, 1)).toBe(-1);
+    expect(heelsSide(0, -2.6, 2.6, -1)).toBe(-1);
+    // Within a lane's half width (1.3 m) of its centre: never off the runnable area.
+    expect(sideOffset(CHASER_HEELS)).toBeLessThan(1.3);
   });
 });
