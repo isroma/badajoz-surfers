@@ -67,6 +67,15 @@ export interface CityCtx {
   routeSpan(s: number): { lo: number; hi: number };
   /** In a park / garden polygon (set once the ground layer exists). */
   greenAt: (x: number, z: number) => boolean;
+  /** Height of the drawn ground (the terrain mesh; set once the ground layer exists, see standOnGround). */
+  groundAt: (x: number, z: number) => number;
+  /**
+   * The one rule for the foot of a building's wall at a point, and for everything placed against
+   * the wall (shop fronts, doors, signs, terraces): the route's pavement for buildings beside the
+   * route, the drawn ground for the others. Never the LiDAR ground under the footprint, which the
+   * coarser terrain mesh does not follow.
+   */
+  baseAt(pb: PreparedBuilding, x: number, z: number): number;
   /** Signed lateral distance to the facade line on a side (+1 right / -1 left), or null. */
   facadeAt(s: number, side: 1 | -1): number | null;
 }
@@ -127,7 +136,9 @@ function classify(b: CityBuilding, zone: ZoneId, s: number, area: number, plazaA
   const am = t["amenity"] ?? (poiCat?.startsWith("amenity:") ? poiCat.slice(8) : "");
   const name = (t["name"] ?? "").toLowerCase();
   if (plazaAlta) return "plazaAlta";
-  if (t["historic"] || /^torre |^muralla|^baluarte/.test(name)) return "stone";
+  // monuments (gates, walls, towers) are bare stone; a listed building (historic=building, such as
+  // the old Hospital Provincial) is a building with windows and takes its typology from the rest
+  if ((t["historic"] && t["historic"] !== "building") || /^torre |^muralla|^baluarte/.test(name)) return "stone";
   if (["school", "college", "university", "kindergarten"].includes(tag) || ["school", "college", "university", "kindergarten"].includes(am) || /colegio|instituto|escuela|universidad|facultad/.test(name)) return "school";
   if (["church", "cathedral", "chapel", "monastery"].includes(tag) || am === "place_of_worship" || /iglesia|parroquia|ermita|capilla|convento/.test(name)) return "church";
   if (tag === "hospital" || am === "hospital" || am === "clinic" || /hospital|clínica|centro de salud/.test(name)) return "hospital";
@@ -193,7 +204,8 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
   const plazaAltaFp = lm.get("plaza-alta")?.footprint?.[0];
 
   const buildings: PreparedBuilding[] = [];
-  // party wall detection: index all edges
+  // party wall detection: index the edges of every building that is drawn (a footprint replaced by a
+  // landmark model leaves its neighbours' walls open)
   const edgeGrid = new Grid<{ b: number; ax: number; az: number; bx: number; bz: number }>(20);
   const rings = city.buildings.map((b) => {
     let p = ringPoints(b.ring);
@@ -201,6 +213,7 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
     return p;
   });
   rings.forEach((p, bi) => {
+    if (excluded.has(city.buildings[bi]!.id)) return;
     for (let i = 0; i < p.length; i++) {
       const a = p[i]!;
       const c = p[(i + 1) % p.length]!;
@@ -213,18 +226,22 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
     track.frameAt(pr.s, fr);
     return fr.h + 0.14;
   };
-  /** Edge a→d of building bi lies on another building's edge (a party wall / medianera). */
+  /**
+   * Edge a→d of building bi lies along other buildings' edges for its whole length (a party wall /
+   * medianera). A wall that only touches a small annex somewhere along it is a façade: it keeps its
+   * windows and ground floor (the part behind the annex is hidden by the annex itself).
+   */
   const isParty = (bi: number, ax: number, az: number, dx: number, dz: number): boolean => {
     const len = Math.hypot(dx - ax, dz - az);
     if (len < 1.0) return true;
-    for (const t of [0.25, 0.5, 0.75]) {
+    return [0.25, 0.5, 0.75].every((t) => {
       const mx = ax + (dx - ax) * t;
       const mz = az + (dz - az) * t;
       for (const e of edgeGrid.query(mx - 1, mz - 1, mx + 1, mz + 1)) {
         if (e.b !== bi && distToSeg(mx, mz, e.ax, e.az, e.bx, e.bz) < 0.6) return true;
       }
-    }
-    return false;
+      return false;
+    });
   };
 
   city.buildings.forEach((b, bi) => {
@@ -323,6 +340,10 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
     chunkOf: (s) => Math.floor(wrapS(s) / CHUNK),
     frame, wrapS, facadeAt,
     greenAt: () => false,
+    groundAt: terrainAt,
+    baseAt(pb, x, z) {
+      return pb.streetGround ? streetLevel(x, z, pb.src.s) : this.groundAt(x, z);
+    },
     routeSpan: (sIn) => {
       const L = track.lapLength;
       const s = ((sIn % L) + L) % L;
@@ -364,6 +385,20 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
       return out;
     },
   };
+}
+
+/**
+ * Once the ground layer exists: buildings away from the route stand on the drawn ground (their
+ * floors level above its highest point under the walls), so walls, the terrain and what stands in
+ * front of them meet without a gap or a buried door.
+ */
+export function standOnGround(ctx: CityCtx, heightAt: (x: number, z: number) => number): void {
+  ctx.groundAt = heightAt;
+  for (const pb of ctx.buildings) {
+    if (pb.streetGround) continue;
+    pb.G = Math.max(...[pb.ring, ...pb.extra].flat().map((p) => heightAt(p.x, p.z)));
+    pb.top = Math.max(pb.src.h0 + pb.src.height, pb.G + 2.6);
+  }
 }
 
 /**

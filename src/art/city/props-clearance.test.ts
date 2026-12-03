@@ -190,4 +190,42 @@ describe("city art: props stay out of the runnable surface", () => {
     check(buildLandmarks(ctx, ground), "landmarks");
     expect(bad.slice(0, 60)).toEqual([]);
   }, 600_000);
+
+  it("bar terraces stand on the drawn pavement in front of their own façade, clear of lanes, streets, buildings and trees", async () => {
+    const { createTrack, validateCity } = await import("../../city");
+    const { buildContext, standOnGround } = await import("./context");
+    const { buildGround } = await import("./ground");
+    const { placementBlocked, nearTree } = await import("./dressing");
+    const { poiFacade, terraceSpots, overRunnable } = await import("./relief");
+    const { onAnyCarriageway } = await import("./roundabouts");
+    const city = validateCity(JSON.parse(readFileSync("public/data/city.json", "utf8")));
+    const track = createTrack(city);
+    const ctx = buildContext(city, track);
+    const ground = buildGround(ctx);
+    standOnGround(ctx, ground.heightAt);
+    const blocked = (x: number, z: number): boolean => placementBlocked(ctx, ground, x, z) !== null || nearTree(ctx, ground, x, z, 1.6);
+    const bad: string[] = [];
+    let tables = 0;
+    let dominos = 0;
+    for (const poi of city.pois) {
+      if (!/^amenity:(bar|cafe|restaurant|pub|fast_food)$/.test(poi.category) || poi.dist > 45) continue;
+      const at = poiFacade(ctx, poi);
+      if (!at) continue;
+      for (const t of terraceSpots(ctx, at, poi.s, blocked)) {
+        tables++;
+        if (/Domino/.test(poi.name)) dominos++;
+        // the drawn surface there: the route's pavement inside its span, else the terrain mesh
+        const pr = track.project(t.x, t.z, poi.s);
+        const span = ctx.routeSpan(pr.s);
+        const surface = pr.lateral > span.lo && pr.lateral < span.hi ? track.frameAt(pr.s).h + 0.13 : ground.heightAt(t.x, t.z);
+        if (Math.abs(t.y - surface) > 0.25) bad.push(`${poi.name} s=${pr.s.toFixed(0)} floats or sinks by ${(t.y - surface).toFixed(2)} m`);
+        if (Math.hypot(t.x - at.x, t.z - at.z) > 3.5) bad.push(`${poi.name} s=${pr.s.toFixed(0)} away from its façade`);
+        if (placementBlocked(ctx, ground, t.x, t.z) || onAnyCarriageway(ctx, t.x, t.z, 1.4) || overRunnable(ctx, t.x, t.z, poi.s) || nearTree(ctx, ground, t.x, t.z, 1.6)) bad.push(`${poi.name} s=${pr.s.toFixed(0)} blocked`);
+      }
+    }
+    expect(bad).toEqual([]);
+    expect(tables).toBeGreaterThan(20);
+    // the owner's screenshot of 28 November (issue #45): Domino's on Avenida Sinforiano Madroñero
+    expect(dominos).toBeGreaterThan(0);
+  }, 300_000);
 });

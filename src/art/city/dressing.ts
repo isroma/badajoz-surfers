@@ -165,6 +165,11 @@ export function allTrees(ctx: CityCtx, ground: GroundLayer): TreeSpec[] {
   return treeCache;
 }
 
+/** A tree trunk stands within r of (x, z). */
+export function nearTree(ctx: CityCtx, ground: GroundLayer, x: number, z: number, r: number): boolean {
+  return allTrees(ctx, ground).some((t) => Math.abs(t.x - x) < r && Math.abs(t.z - z) < r && Math.hypot(t.x - x, t.z - z) < r);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Permanent dressing (far trees)
 // ---------------------------------------------------------------------------------------------
@@ -431,10 +436,11 @@ export function buildChunkDressing(ctx: CityCtx, bag: Bag, ts: TS, chunk: number
     return;
   }
   if (pass === "relief" || pass === "relief2") {
-    // the facade relief in two halves (one per frame)
+    // the facade relief in two halves (one per frame); what stands on the pavement in front of a
+    // façade (terrace tables) follows the same placement rule and keeps clear of the tree trunks
     guard = (x, z) => placementBlocked(ctx, ground, x, z) !== null;
     try {
-      buildRelief(ctx, bag, chunk, s0, s1, pass === "relief" ? 0 : 1);
+      buildRelief(ctx, bag, chunk, s0, s1, pass === "relief" ? 0 : 1, (x, z) => blockedAt(x, z) || nearTree(ctx, ground, x, z, 1.6));
     } finally {
       guard = null;
     }
