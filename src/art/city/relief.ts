@@ -12,7 +12,7 @@ import { T, xf } from "../geom";
 import type { Bag } from "./bag";
 import { styleOf } from "./buildings";
 import { drawLabel, flatMaterial, glowMaterial, shopGlassUv, signMaterial, signSlot, windowsMaterial } from "./cmats";
-import { CLEARANCE, plausibleName, type CityCtx, type PreparedBuilding } from "./context";
+import { CLEARANCE, plausibleName, wallFeet, type CityCtx, type PreparedBuilding } from "./context";
 import { hash01 } from "./shared";
 import { onAnyCarriageway } from "./roundabouts";
 
@@ -52,6 +52,9 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
     if (part !== null && pb.index % 2 !== part) continue;
     const st = styleOf(pb);
     const ring = pb.ring;
+    // the foot of wall i at fraction t along it, exactly as the wall is drawn (buildings.ts)
+    const feet = wallFeet(ctx, ring);
+    const footAt = (i: number, t: number): number => feet[i]! + (feet[(i + 1) % ring.length]! - feet[i]!) * t;
     // the edge that best faces the route (for the name sign)
     let bestEdge = -1;
     let bestScore = 0;
@@ -72,7 +75,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       const nz = ux;
       const mx = (a.x + d.x) / 2;
       const mz = (a.z + d.z) / 2;
-      const g = ctx.baseAt(pb, mx, mz);
+      const g = footAt(i, 0.5);
       const ry = Math.atan2(nx, nz);
       // Plaza Alta: the arcade under the red and white houses, drawn with depth: each arch shows
       // its soffit and jambs (the wall's thickness, in shade), the dark walk behind, and the
@@ -130,7 +133,11 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
         const sill = new THREE.Color(PAL.white);
         for (let k = 0; k < bays; k++) {
           const along = (k + 0.5) * bw;
-          const V = (du: number, y: number, off: number): THREE.Vector3 => new THREE.Vector3(a.x + ux * (along + du) + nx * off, g + y, a.z + uz * (along + du) + nz * off);
+          // each bay stands on the wall's own foot there
+          const gk = footAt(i, along / len);
+          const band = st.Gf - gk;
+          const shopTop = Math.min(band - 0.25, 3.3);
+          const V = (du: number, y: number, off: number): THREE.Vector3 => new THREE.Vector3(a.x + ux * (along + du) + nx * off, gk + y, a.z + uz * (along + du) + nz * off);
           const q = (u0: number, u1: number, y0: number, y1: number, off: number, c: THREE.Color): void => acc.quad(V(u0, y0, off), V(u1, y0, off), V(u1, y1, off), V(u0, y1, off), [0, 0], [0, 0], [0, 0], [0, 0], c, c, c, c, nn);
           const glass = (u0: number, u1: number, y0: number, y1: number, off: number): void => glassAcc.quad(V(u0, y0, off), V(u1, y0, off), V(u1, y1, off), V(u0, y1, off), [gu0, gv0], [gu1, gv0], [gu1, gv1], [gu0, gv1], white, white, white, white, nn);
           if (shop) {
@@ -180,7 +187,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
             const z = mz + uz * (t + e * bw) + nz * 1.3;
             return over(x, z, pb.src.s) || onAnyCarriageway(ctx, x, z, 0.3);
           })) continue;
-          p.push(new THREE.Matrix4().makeRotationY(ry).setPosition(mx + ux * t, g, mz + uz * t));
+          p.push(new THREE.Matrix4().makeRotationY(ry).setPosition(mx + ux * t, footAt(i, 0.5 + t / len), mz + uz * t));
           p.add(T.box, xf(0, 2.85, 0.6, bw - 0.4, 0.06, 1.3, 0.35, 0, 0), col, m);
           p.pop();
         }
@@ -210,7 +217,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       const nz = (d.x - a.x) / len;
       const mx = (a.x + d.x) / 2 + nx * 0.08;
       const mz = (a.z + d.z) / 2 + nz * 0.08;
-      const g = ctx.baseAt(pb, mx, mz);
+      const g = footAt(bestEdge, 0.5);
       // high on the facade, clear of the shop signs at ~3.25 m
       const y0 = Math.max(Math.min(pb.top - 0.8, g + 4.6), Math.min(pb.top - 0.8, g + (st.floors > 0 ? st.Gf - g - 0.2 : 3.2)));
       // a school's name goes high under the roof line, above the street trees
@@ -270,9 +277,16 @@ export interface FacadeSpot {
   z: number;
   /** Rotation about Y that turns +Z into the façade's outward normal. */
   ry: number;
-  /** Base of the wall there (ctx.baseAt). */
+  /** Foot of the wall there, as the wall is drawn (wallFeet). */
   g: number;
   pb: PreparedBuilding;
+}
+
+/** The foot of wall i of a building's ring at fraction t along it (as buildings.ts draws it). */
+function footOf(ctx: CityCtx, pb: PreparedBuilding, i: number, t: number): number {
+  const r = pb.ring;
+  const fa = wallFeet(ctx, [r[(i + r.length - 1) % r.length]!, r[i]!, r[(i + 1) % r.length]!, r[(i + 2) % r.length]!]);
+  return fa[1]! + (fa[2]! - fa[1]!) * t;
 }
 
 export function poiFacade(ctx: CityCtx, poi: CityPoi): FacadeSpot | null {
@@ -296,7 +310,7 @@ export function poiFacade(ctx: CityCtx, poi: CityPoi): FacadeSpot | null {
       const toRoad = toRoute(ctx, px, pz, nx, nz, poi.s);
       if (toRoad < 0 || toRoad > REACH || dist >= bestD) continue;
       bestD = dist;
-      best = { x: px + nx * 0.06, z: pz + nz * 0.06, ry: Math.atan2(nx, nz), g: ctx.baseAt(pb, px, pz), pb };
+      best = { x: px + nx * 0.06, z: pz + nz * 0.06, ry: Math.atan2(nx, nz), g: footOf(ctx, pb, i, t / len), pb };
     }
   }
   return best;
@@ -360,11 +374,7 @@ export function terraceSpots(ctx: CityCtx, at: FacadeSpot, nearS: number, blocke
     const rim = [0, 1, 2, 3, 4, 5].map((j) => [x + Math.cos(j * 1.047) * 1.5, z + Math.sin(j * 1.047) * 1.5] as const);
     if (blocked(x, z) || onAnyCarriageway(ctx, x, z, 1.4)) continue;
     if (overRunnable(ctx, x, z, nearS) || rim.some(([rx, rz]) => overRunnable(ctx, rx, rz, nearS) || blocked(rx, rz))) continue;
-    // the drawn surface there: the route's pavement inside the route's span, else the drawn ground
-    const pr = ctx.track.project(x, z, nearS);
-    const span = ctx.routeSpan(pr.s);
-    const surface = pr.lateral > span.lo && pr.lateral < span.hi ? ctx.streetLevel(x, z, nearS) : ctx.groundAt(x, z);
-    if (Math.abs(surface - at.g) > 0.15) continue;
+    if (Math.abs(ctx.surfaceAt(x, z) - at.g) > 0.15) continue;
     out.push({ x, z, y: at.g, k });
   }
   return out;

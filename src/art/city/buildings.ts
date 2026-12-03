@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { PAL } from "../palette";
 import { Acc } from "./acc";
 import { flatMaterial, windowsMaterial } from "./cmats";
-import { CLEARANCE, type CityCtx, type PreparedBuilding, type Typology } from "./context";
+import { CLEARANCE, wallFeet, type CityCtx, type PreparedBuilding, type Typology } from "./context";
 import { centroid, obb, pointInRing, signedArea, type P2 } from "./geo";
 import { hash01 } from "./shared";
 
@@ -133,8 +133,11 @@ export function newFacadeAccs(): FacadeAccs {
   return { flat: new Acc(), win: new Acc() };
 }
 
-/** Walls of one ring: ground band (+ baked dark base), window band, parapet. */
-function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: BuildingStyle, ring: P2[], groundOf: (p: P2) => number, yFrom: number | null, yTo: number, parapet: number): void {
+/**
+ * Walls of one ring: ground band (+ baked dark base), window band, parapet. The foot of each wall
+ * is the drawn surface in front of it (feet: one per vertex, ctx.surfaceAt), or yFrom when given.
+ */
+function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: BuildingStyle, ring: P2[], feet: readonly number[], yFrom: number | null, yTo: number, parapet: number): void {
   const A = new THREE.Vector3();
   const B = new THREE.Vector3();
   const C = new THREE.Vector3();
@@ -148,8 +151,8 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
     if (len < 0.05) continue;
     n.set(-(d.z - a.z) / len, 0, (d.x - a.x) / len);
     const party = ctx.isParty(pb.index, a.x, a.z, d.x, d.z);
-    const ga = yFrom ?? groundOf(a);
-    const gd = yFrom ?? groundOf(d);
+    const ga = yFrom ?? feet[i]!;
+    const gd = yFrom ?? feet[(i + 1) % ring.length]!;
     const q = (acc: Acc, y0a: number, y0d: number, y1a: number, y1d: number, c0: THREE.Color, c1: THREE.Color, uv?: [number, number, number, number]): void => {
       if (y1a <= y0a && y1d <= y0d) return;
       A.set(a.x, y0a, a.z);
@@ -165,13 +168,9 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
     const far = pb.src.dist > 60;
     // below the street (hides slopes) and the ground floor with its darker base band
     if (yFrom === null && far) q(accs.flat, ga - 3, gd - 3, gTop, gTop, dark, st.ground);
-    else if (yFrom === null && simple) {
-      q(accs.flat, ga - 3, gd - 3, ga + 0.6, gd + 0.6, dark, dark);
-      q(accs.flat, ga + 0.6, gd + 0.6, gTop, gTop, st.ground, st.ground);
-    }
     else if (yFrom === null) {
-      q(accs.flat, ga - 3, gd - 3, ga, gd, dark, dark);
-      q(accs.flat, ga, gd, Math.min(gTop, ga + 0.6), Math.min(gTop, gd + 0.6), dark, dark);
+      // one dark quad from below the street up to 0.6 m above the foot (hides slopes, the base band)
+      q(accs.flat, ga - 3, gd - 3, Math.min(gTop, ga + 0.6), Math.min(gTop, gd + 0.6), dark, dark);
       q(accs.flat, Math.min(gTop, ga + 0.6), Math.min(gTop, gd + 0.6), gTop, gTop, st.ground, st.ground);
     } else q(accs.flat, ga, gd, gTop, gTop, st.ground, st.ground);
     // upper floors: windows (not on party walls or windowless typologies)
@@ -296,14 +295,13 @@ function extras(acc: Acc, pb: PreparedBuilding, st: BuildingStyle, ring: P2[]): 
 /** Extrude one prepared building into the accumulators. */
 export function emitBuilding(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding): void {
   const st = styleOf(pb);
-  const groundOf = (p: P2): number => ctx.baseAt(pb, p.x, p.z);
   const roofY = pb.top;
   const rings = [pb.ring, ...pb.extra];
   if (pb.upperRing) {
     // an arch over the street: piers below the clearance, the building above it
     const arch = Math.min(roofY - 1.5, pb.G + CLEARANCE);
-    for (const r of rings) walls(accs, ctx, pb, { ...st, floors: 0, Gf: arch }, r, groundOf, null, arch, 0);
-    walls(accs, ctx, pb, { ...st, Gf: arch }, pb.upperRing, groundOf, arch, roofY, st.parapet);
+    for (const r of rings) walls(accs, ctx, pb, { ...st, floors: 0, Gf: arch }, r, wallFeet(ctx, r), null, arch, 0);
+    walls(accs, ctx, pb, { ...st, Gf: arch }, pb.upperRing, [], arch, roofY, st.parapet);
     roofFlat(accs.flat, pb.upperRing, arch, st.wall.clone().multiplyScalar(0.7), true);
     if (st.flat) roofFlat(accs.flat, pb.upperRing, roofY, st.roof);
     else roofFlat(accs.flat, pb.upperRing, roofY, st.roof);
@@ -311,7 +309,7 @@ export function emitBuilding(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuildin
   }
   for (const r of rings) {
     const pitched = pb.pitched && hipRoof(accs.flat, r, roofY - 0.6, st.roof);
-    walls(accs, ctx, pb, st, r, groundOf, null, pitched ? roofY - 0.6 : roofY, pitched ? 0 : st.parapet);
+    walls(accs, ctx, pb, st, r, wallFeet(ctx, r), null, pitched ? roofY - 0.6 : roofY, pitched ? 0 : st.parapet);
     if (!pitched) roofFlat(accs.flat, r, roofY, st.roof);
     extras(accs.flat, pb, st, r);
     // lift overrun on apartment blocks
@@ -323,7 +321,7 @@ export function emitBuilding(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuildin
         { x: cc.x - w, z: cc.z - w * 0.7 }, { x: cc.x - w, z: cc.z + w * 0.7 }, { x: cc.x + w, z: cc.z + w * 0.7 }, { x: cc.x + w, z: cc.z - w * 0.7 },
       ];
       if (box.every((p) => pointInRing(p.x, p.z, r))) {
-        walls(accs, ctx, pb, { ...st, floors: 0, Gf: roofY + 3, ground: st.wall, windows: false }, box, () => roofY, roofY, roofY + 2.6, 0);
+        walls(accs, ctx, pb, { ...st, floors: 0, Gf: roofY + 3, ground: st.wall, windows: false }, box, [], roofY, roofY + 2.6, 0);
         roofFlat(accs.flat, box, roofY + 2.6, st.roof);
       }
     }
