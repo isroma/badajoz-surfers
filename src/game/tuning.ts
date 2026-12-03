@@ -112,7 +112,7 @@ export const SPEED_CAP_PER_LAP = 2.5;
 export const SPEED_MAX = 34;
 
 /** Difficulty (0..1) by distance; it keeps rising into lap 2 and stays at 1 after. */
-export const DIFFICULTY_RAMP: readonly (readonly [number, number])[] = [[0, 0], [500, 0.2], [2000, 0.5], [6000, 0.8], [12000, 1]];
+export const DIFFICULTY_RAMP: readonly (readonly [number, number])[] = [[0, 0], [500, 0.22], [2000, 0.55], [6000, 0.85], [12000, 1]];
 /** Rows that force a jump or a roll (street-wide barriers, blocked neighbours) from this difficulty (≈ 500 m)... */
 export const FORCED_FROM = 0.2;
 /** ...and two forced actions in sequence (a fair gap apart) from this one (≈ 2 km). */

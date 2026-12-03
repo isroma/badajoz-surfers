@@ -109,6 +109,6 @@ it("a human-like player gets well past the opening, and the run gets hard enough
   }
   dists.sort((a, b) => a - b);
   expect(dists[2]).toBeGreaterThan(500);
-  // Before the difficulty curve none of these ended within 150 s (≈ 1.9 km then, ≈ 2.6 km now).
+  // (on the old route, before the difficulty curve, none of these ended within 150 s)
   expect(ended, `distances ${dists.map((d) => d.toFixed(0)).join(", ")}`).toBeGreaterThanOrEqual(2);
 }, 240000);

@@ -1056,7 +1056,7 @@ const oncoming: PatternFn = (b) => {
     line = b.nearLane(line, safe);
     const lanes = candidates.filter((l) => l !== line);
     if (lanes.length === 0) return false;
-    const both = lanes.length > 1 && ctx.difficulty > 0.2 && rng.chance(0.25 + 0.5 * ctx.difficulty);
+    const both = lanes.length > 1 && forcing(b) && rng.chance(0.4 + 0.6 * ctx.difficulty);
     const moverLanes = both ? lanes : [rng.pick(lanes)];
     let waveEnd = front;
     for (const l of moverLanes) {
@@ -1067,12 +1067,16 @@ const oncoming: PatternFn = (b) => {
       waveEnd = Math.max(waveEnd, b.mover(kind, l, f));
     }
     b.line = line;
-    b.trail(line, front - b.s(0.5), waveEnd + 1);
-    const lows = palette(b, line).low;
-    if (ctx.difficulty > 0.45 && !b.isLive(line) && lows.length > 0 && rng.chance(0.35)) {
-      // A barrier on the safe lane, well clear of the meeting point.
-      b.place(b.pick(lows), line, waveEnd + b.s(0.15));
-    }
+    const pl = palette(b, line);
+    if (forcing(b) && !b.isLive(line) && pl.low.length > 0 && rng.chance(0.4 + 0.5 * ctx.difficulty)) {
+      // Forced: something to jump (or roll under) in the safe lane just as the traffic passes
+      // beside it.
+      const kind = b.pick(pl.over.length > 0 && rng.chance(0.3) ? pl.over : pl.low);
+      const at = front + Math.max(0, (waveEnd - front - OBSTACLE_DEFS[kind].length) / 2);
+      b.place(kind, line, at);
+      b.trail(line, front - b.s(0.5), at - b.s(0.5));
+      lineCell(b, line, kind, at);
+    } else b.trail(line, front - b.s(0.5), waveEnd + 1);
     front = b.end + rowGap(b, true);
     // Next wave: the safe lane moves to one of the lanes the traffic used.
     line = rng.pick(moverLanes);
