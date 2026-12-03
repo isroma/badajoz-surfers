@@ -45,7 +45,7 @@ Hex values live in one module, `src/art/palette.ts`; import from there. The inte
 | Ink | `#1F2328` (interface), `#14101C` (outline tint) | Text, outlines |
 | Night bg | `#141826` | Interface panels at night |
 
-Vehicles and obstacles use saturated but few colours so they pop: white, red `#E5484D`, blue `#3E7BD6`, yellow `#F2B632`, dark grey `#3A3F4B`. Taxis are white with the Badajoz green band.
+Vehicles and obstacles use saturated but few colours so they pop: white, red `#E5484D`, blue `#3E7BD6`, yellow `#F2B632`, dark grey `#3A3F4B`. The local vehicles keep their real names and colours (owner's decision, #42): Tubasa city buses in pistachio green `#B3D234` with a black window band and amber LED displays of real lines, Badajoz taxis all white with the city's arms on the front doors and the TAXI roof sign, Glovo couriers with the yellow `#FFC244` box and green `#00A082` wordmark, and the BiBa public bike (the "patinete" power-up) in black and red with a front basket.
 
 ## Materials
 
@@ -91,7 +91,7 @@ One full-screen pass after the scene (`src/art/toon/pipeline.ts`) draws the ink.
 
 ## Vehicles, obstacles and pickups
 
-- Same toon light and ink as the city, plus the rim. Saturated vehicle colours from the palette; city buses red and white, taxis white with the green band.
+- Same toon light and ink as the city, plus the rim. Saturated vehicle colours from the palette; Tubasa buses, Badajoz taxis, Glovo couriers and the BiBa bike in their real colours (see "Palette").
 - Barriers keep their red and white stripes; obstacles stand out by colour, outline and rim, never by being bigger than real (the roadworks arrow boards are the one exception, see "The road and the route").
 - The broken-down car shows its bonnet up, a red-and-white warning triangle behind it and its amber hazard lights.
 - The bellota is toon gold with its own warm glow and the rim: it reads in shade and at night.

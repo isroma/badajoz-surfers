@@ -1,5 +1,6 @@
 /**
- * Vehicles: cars (incl. taxis), scooters with riders, delivery vans, city buses and the ramp truck.
+ * Vehicles: cars (incl. Badajoz taxis), scooters with riders (some of them Glovo couriers),
+ * delivery vans, Tubasa city buses and the ramp truck. Their names and colours are the real ones.
  * All are modelled with their FRONT towards -Z (parked: the runner comes up behind and sees the
  * rear). Moving vehicles are turned around by the obstacle factory so their lit front faces +Z.
  */
@@ -110,14 +111,15 @@ export function buildCar(b: Builder, seed: number, lit: boolean, broken = false)
   // rear window gets a darker tint strip on hatch/suv tailgates
   if (shape !== "sedan") b.box(0, beltY + 0.02, half - 0.06, 1.2, 0.04, 0.04, TRIM, SOLID);
   if (taxi) {
-    // TAXI roof sign with green light, and a diagonal coloured band on the front doors
+    // A Badajoz taxi: all white, the city's arms on the front doors, the TAXI roof sign with its
+    // green "libre" lamp
     b.boxB(0, roofY, 0.35, 0.62, 0.13, 0.24, 0xffffff, SOLID);
-    b.sign("taxi", 0, roofY + 0.065, 0.35 + 0.125, 0.11, 0, 0.52);
-    b.sign("taxi", 0, roofY + 0.065, 0.35 - 0.125, 0.11, Math.PI, 0.52);
     b.box(0.22, roofY + 0.135, 0.35, 0.08, 0.03, 0.08, 0x3cff6a, GLOW);
-    for (const sx of [-1, 1]) {
-      b.add(T.box, xf(sx * (hw + 0.004), (baseY + beltY) / 2 + 0.03, -0.2, 0.012, 0.16, 1.2, 0.42, 0, 0), 0x1f8a3b, SOLID);
-    }
+    b.with(null, () => {
+      b.sign("taxi", 0, roofY + 0.065, 0.35 + 0.125, 0.11, 0, 0.52);
+      b.sign("taxi", 0, roofY + 0.065, 0.35 - 0.125, 0.11, Math.PI, 0.52);
+      for (const sx of [-1, 1]) b.sign("taxi-escudo", sx * (hw + 0.006), (baseY + beltY) / 2 + 0.02, -0.25, 0.36, sx * Math.PI / 2);
+    });
   }
 }
 
@@ -145,11 +147,14 @@ export function brokenCarExtras(b: Builder, colour: number): void {
   for (const z of [-2.16, 2.16]) for (const x of [-0.8, 0.8]) b.box(x, 0.68, z, 0.2, 0.12, 0.06, 0xffa51f, SOLID);
 }
 
-const MOTO_COLOURS = [0xd62828, 0x2a9d8f, 0xf4a261, 0x3a86ff, 0xe9c46a, 0xffffff, 0x6a4c93];
+/** Glovo's yellow (its couriers' boxes and jackets). */
+const GLOVO_YELLOW = 0xffc244;
+const MOTO_COLOURS =[0xd62828, 0x2a9d8f, 0xf4a261, 0x3a86ff, 0xe9c46a, 0xffffff, 0x6a4c93];
 
 export function buildMoto(b: Builder, seed: number, lit: boolean): void {
   const r = makeRng(seed * 4241 + 3);
   const c = r.pick(MOTO_COLOURS);
+  // even seeds: a Glovo courier (the engine gives every scooter coming towards the runner one)
   const delivery = seed % 2 === 0;
   // wheels
   for (const z of [-0.65, 0.65]) {
@@ -169,8 +174,8 @@ export function buildMoto(b: Builder, seed: number, lit: boolean): void {
   b.box(0, 1.0, -0.56, 0.14, 0.1, 0.06, lit ? HEAD_ON : HEAD_OFF, GLOW);
   b.box(0, 0.7, 0.86, 0.14, 0.06, 0.04, TAIL, GLOW);
   b.sign("plate", 0, 0.52, 0.87, 0.08, 0, 0.22);
-  // rider: legs, torso, arms, helmet
-  const jacket = r.pick([0x2b2d42, 0x6b705c, 0x9d0208, 0x264653]);
+  // rider: legs, torso, arms, helmet (a Glovo courier wears the company's yellow)
+  const jacket = delivery ? GLOVO_YELLOW : r.pick([0x2b2d42, 0x6b705c, 0x9d0208, 0x264653]);
   const trousers = 0x283044;
   for (const sx of [-1, 1]) {
     b.beam([sx * 0.13, 0.9, 0.3], [sx * 0.15, 0.82, -0.08], 0.14, trousers, SOLID);
@@ -186,10 +191,14 @@ export function buildMoto(b: Builder, seed: number, lit: boolean): void {
   b.sphere(0, 1.17, 0.12, 0.15, 0.13, 0.16, helmet, PAINT, 10, 7);
   b.box(0, 1.15, -0.03, 0.2, 0.08, 0.03, 0x222831, GLASS);
   if (delivery) {
-    const box = r.pick([0x2ec4b6, 0xff7f11, 0xe71d36, 0x6a994e]);
-    b.boxB(0, 0.88, 0.72, 0.5, 0.42, 0.46, box, SOLID);
-    b.boxB(0, 1.29, 0.72, 0.52, 0.01, 0.48, 0xffffff, SOLID);
-    b.box(0, 1.08, 0.955, 0.34, 0.12, 0.01, 0xffffff, SOLID);
+    // the Glovo box on the rack: yellow, the green wordmark on every side (above the rider's
+    // shoulders on the front one, so it reads coming towards you)
+    b.boxB(0, 0.86, 0.68, 0.56, 0.44, 0.5, GLOVO_YELLOW, SOLID);
+    b.with(null, () => {
+      b.sign("glovo", 0, 1.08, 0.935, 0.2, 0, 0.48);
+      b.sign("glovo", 0, 1.2, 0.425, 0.16, Math.PI, 0.4);
+      for (const sx of [-1, 1]) b.sign("glovo", sx * 0.285, 1.08, 0.68, 0.18, sx * Math.PI / 2, 0.43);
+    });
   }
 }
 
@@ -244,29 +253,39 @@ export function buildVan(b: Builder, seed: number, lit: boolean): void {
   }
 }
 
+/** Tubasa's pistachio green (the livery since 2009) and the black of its glazing band and front. */
+const TUBASA_GREEN = 0xb3d234;
+const TUBASA_BLACK = 0x1a1d21;
+/** Real Tubasa lines (front display, rear number). */
+const BUS_LINES = [["led-5", "led-n5"], ["led-3", "led-n3"], ["led-6", "led-n6"], ["led-2", "led-n2"]] as const;
+
+/** A Tubasa city bus (a low-floor MAN Lion's City as Badajoz runs them). */
 export function buildBus(b: Builder, seed: number, lit: boolean, doorsOpen = false): void {
   const L = 11;
   const half = L / 2;
   const hw = 1.25;
   const top = 2.95;
-  const red = 0xd62828;
-  const white = 0xf7f7f4;
-  const line = ["led-6", "led-1", "led-9", "led-18", "led-3"][seed % 5] ?? "led-6";
+  const green = TUBASA_GREEN;
+  const black = TUBASA_BLACK;
+  const [line, lineNo] = BUS_LINES[seed % BUS_LINES.length] ?? BUS_LINES[0];
   for (const z of [-3.3, 3.0]) {
     for (const x of [-1.05, 1.05]) wheel(b, x, z, 0.48, 0.3);
     b.box(0, 0.55, z, 2.52, 0.24, 1.2, TRIM, SOLID);
   }
-  // body: white upper, red lower skirt and roof band
-  b.span(-hw, hw, 0.32, 1.15, -half, half, red, PAINT);
-  // (the red roof band sits on the white body: no coplanar tops for the runner to stand on)
-  b.span(-hw, hw, 1.15, top - 0.2, -half, half, white, PAINT);
-  b.span(-hw, hw, top - 0.2, top, -half, half, red, PAINT);
-  b.span(-hw - 0.002, hw + 0.002, top - 0.2, top - 0.1, -half + 0.3, half - 0.05, white, PAINT);
+  // body: green all over, a black band through the windows
+  b.span(-hw, hw, 0.32, 1.15, -half, half, green, PAINT);
+  b.span(-hw, hw, 1.15, top - 0.2, -half, half, black, PAINT);
+  // (the roof sits on the band: no coplanar tops for the runner to stand on)
+  b.span(-hw, hw, top - 0.2, top, -half, half, green, PAINT);
   // side window band (dark glass) with pillars
   for (const sx of [-1, 1]) {
     b.box(sx * (hw + 0.01), 1.95, 0.4, 0.02, 1.0, L - 2.4, 0x26323f, GLASS);
-    for (let k = 0; k < 7; k++) b.box(sx * (hw + 0.02), 1.95, -4.4 + k * 1.55 + 0.6, 0.02, 1.0, 0.1, white, PAINT);
-    b.sign("bus-urbano", sx * (hw + 0.025), 0.78, 0.6, 0.55, sx * Math.PI / 2, 3.3);
+    for (let k = 0; k < 7; k++) b.box(sx * (hw + 0.02), 1.95, -4.4 + k * 1.55 + 0.6, 0.02, 1.0, 0.1, black, PAINT);
+    // the operator's name on the green below the windows, and the line number by the front door
+    b.with(null, () => {
+      b.sign("tubasa", sx * (hw + 0.025), 0.8, 1.6, 0.5, sx * Math.PI / 2, 2.0);
+      b.sign(lineNo, sx * (hw + 0.025), 2.3, -3.3, 0.42, sx * Math.PI / 2);
+    });
   }
   // doors on the right side (+X): dark glass panels
   for (const z of [-4.5, -0.5]) {
@@ -277,10 +296,10 @@ export function buildBus(b: Builder, seed: number, lit: boolean, doorsOpen = fal
       b.box(hw - 0.2, 0.42, z, 0.45, 0.06, 1.0, 0xffe9b0, GLOW);
     } else b.box(hw + 0.03, 1.4, z, 0.02, 2.1, 1.1, 0x1b2733, GLASS);
   }
-  // front: big windscreen, LED display, lights
+  // front: big windscreen in a black mask, LED display, lights
   b.span(-hw + 0.08, hw - 0.08, 1.2, top - 0.42, -half - 0.02, -half, 0x26323f, GLASS);
-  b.span(-hw + 0.1, hw - 0.1, top - 0.38, top - 0.06, -half - 0.02, -half, 0x111111, SOLID);
-  b.sign(line, 0, top - 0.22, -half - 0.025, 0.26, Math.PI, 1.9);
+  b.span(-hw + 0.1, hw - 0.1, top - 0.4, top - 0.04, -half - 0.02, -half, 0x111111, SOLID);
+  b.with(null, () => b.sign(line, 0, top - 0.22, -half - 0.025, 0.34, Math.PI, 2.3));
   for (const sx of [-1, 1]) {
     b.box(sx * 0.95, 0.75, -half - 0.01, 0.4, 0.16, 0.04, lit ? HEAD_ON : HEAD_OFF, GLOW);
     b.box(sx * 1.0, 1.0, half + 0.01, 0.18, 0.5, 0.04, TAIL, GLOW);
@@ -289,7 +308,7 @@ export function buildBus(b: Builder, seed: number, lit: boolean, doorsOpen = fal
   b.sign("plate", 0, 0.55, -half - 0.03, 0.11, Math.PI);
   // rear: small window, engine grille, display, plate
   b.box(0, 2.25, half + 0.01, 2.0, 0.7, 0.02, 0x26323f, GLASS);
-  b.sign(line, 0, top - 0.2, half + 0.02, 0.22, 0, 1.6);
+  b.with(null, () => b.sign(lineNo, 0, top - 0.25, half + 0.02, 0.4));
   for (let k = 0; k < 5; k++) b.box(0, 1.2 + k * 0.1, half + 0.015, 1.4, 0.04, 0.02, 0x555555, SOLID);
   b.sign("plate", 0, 0.62, half + 0.03, 0.11);
   b.box(0, 0.42, half + 0.05, 2.5, 0.18, 0.1, TRIM, SOLID);
