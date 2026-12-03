@@ -9,10 +9,18 @@
  * the bots deterministic, and means a vehicle is, for collisions, equivalent to a static
  * obstacle occupying a fixed stretch of the runner's distance (its "footprint").
  */
-import type { ObstacleKind, PickupKind } from "../contracts";
+import type { ObstacleKind, ObstacleVariant, PickupKind } from "../contracts";
 
 /** Visual flavour of a vehicle that is not driving (the art may read it from `userData.role`). */
 export type VehicleRole = "parked" | "lights" | "bus-stop" | "broken";
+
+/** The art's stopped look for a spawn: only "broken" and "bus-stop" vehicles, and never one that moves. */
+export function obstacleVariant(spawn: Pick<ObstacleSpawn, "k" | "role">): ObstacleVariant | undefined {
+  if (spawn.k !== 0) return undefined;
+  if (spawn.role === "broken") return "broken";
+  if (spawn.role === "bus-stop") return "doors-open";
+  return undefined;
+}
 
 export interface ObstacleSpawn {
   id: number;

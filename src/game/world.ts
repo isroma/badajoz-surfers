@@ -34,7 +34,7 @@ import type { CityData } from "../city/data";
 import type { Track } from "../city/track";
 import type { Run } from "./run";
 import type { TrackSpace } from "./space";
-import { obstacleCentre, obstacleRate, pickupD, type ObstacleSpawn, type PickupSpawn } from "./spawns";
+import { obstacleCentre, obstacleRate, obstacleVariant, pickupD, type ObstacleSpawn, type PickupSpawn } from "./spawns";
 import { OBSTACLE_VIEW } from "./traffic";
 import { zoneAt } from "./tuning";
 
@@ -566,7 +566,7 @@ export class World {
             const obj = this.art.createObstacle(kind, seed, moving, def.lanes === 3 ? 8 : undefined);
             obj.position.copy(ahead);
             staging.add(obj);
-            made.push({ obj, key: `${kind}|${moving ? 1 : 0}|${def.lanes === 3 ? "8.0" : ""}|${seed}` });
+            made.push({ obj, key: `${kind}|${moving ? 1 : 0}|${def.lanes === 3 ? "8.0" : ""}|${seed}|` });
           } catch {
             // a kind the art cannot build yet
           }
@@ -887,9 +887,11 @@ export class World {
     // the parked orientation (front towards -Z: you see their tail lights).
     // Pedestrians walk when they move (either way); street-wide obstacles span the street here.
     const moving = spawn.kind === "peaton" ? spawn.k !== 0 : spawn.k > 0;
-    const key = `${spawn.kind}|${moving ? 1 : 0}|${spawn.span?.toFixed(1) ?? ""}|${spawn.seed % 4}`;
+    // The broken-down / doors-open look comes from the role, never the seed (#42); it is a pool key too.
+    const variant = obstacleVariant(spawn);
+    const key = `${spawn.kind}|${moving ? 1 : 0}|${spawn.span?.toFixed(1) ?? ""}|${spawn.seed % 4}|${variant ?? ""}`;
     const pooled = this.obstaclePool.get(key)?.pop();
-    const obj = pooled ?? this.art.createObstacle(spawn.kind, spawn.seed, moving, spawn.span);
+    const obj = pooled ?? this.art.createObstacle(spawn.kind, spawn.seed, moving, spawn.span, variant);
     obj.userData["poolKey"] = key;
     obj.visible = true;
     obj.scale.set(1, 1, 1);
