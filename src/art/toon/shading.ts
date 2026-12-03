@@ -4,8 +4,8 @@
  * (the sun, and the engine's camera-side fill at night) lights a face by plain Lambert on its flat
  * normal, so every polygon of a faceted model takes its own tone and the facets show; the sun's
  * shadow map (./pipeline.ts) darkens the light before it gets here, so cast shadows fall into the
- * same shade. The hemisphere light (sky above, warm bounce below) is the shade colour: cool sky
- * blue on faces turned up, warmer on faces turned down.
+ * same shade. The hemisphere light is the shade colour: cool sky blue, lifted on walls and
+ * undersides (they see the bright sky and the sunlit street), so plaster in the shade stays light.
  *
  * Materials that set `defines.TOON_RIM` (characters, vehicles, pickups) also get a rim of light
  * where the surface turns away from the camera, which lifts gameplay objects off the walls and
@@ -41,20 +41,28 @@ void RE_Direct_Lambert( const in IncidentLight directLight, const in vec3 geomet
 
 void RE_IndirectDiffuse_Lambert( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
   vec3 sky = irradiance;
-  // warm light bounced off the sunlit street: walls and undersides in the shade stay warm, faces
-  // turned up take the cool sky
+  // walls and undersides see the bright sky and the sunlit street, not just the hemisphere's dim
+  // ground half: lift them, a little cool, so plaster in the shade stays light (never olive or brown)
   float upW = ( vec4( geometryNormal, 0.0 ) * viewMatrix ).y;
-  sky *= mix( vec3( 1.0 ), vec3( 1.18, 1.05, 0.86 ), saturate( 0.65 - upW * 0.65 ) );
+  sky *= 1.0 + 0.55 * saturate( 0.7 - upW * 0.7 );
   #ifdef TOON_RIM
   // the same rim in the shade, from the sky
   float rim = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );
   sky *= 1.0 + smoothstep( 0.6, 0.95, rim ) * 0.55;
   #endif
-  // painted shade: the colour keeps (a little more of) its saturation in the shade instead of
-  // greying under the blue sky
+  // the shade leans cool without tinting the colour: a mostly neutral fill (a blue fill multiplied
+  // into ochre or cream plaster turns it olive) plus a little cool sky light added on top
+  // By night (a dim, deep blue fill) the fill keeps its blue and colours fade towards grey, so
+  // walls read cool blue-grey under the moon, with the lamps' pools and the windows warm.
+  float skyL = dot( sky, vec3( 0.2126, 0.7152, 0.0722 ) );
+  float moon = 1.0 - smoothstep( 0.9, 1.5, skyL );
+  vec3 fill = mix( vec3( skyL ), sky, mix( 0.3, 1.0, moon ) );
   vec3 albedo = material.diffuseColor;
-  albedo = max( mix( vec3( dot( albedo, vec3( 0.2126, 0.7152, 0.0722 ) ) ), albedo, 1.15 ), vec3( 0.0 ) );
-  reflectedLight.indirectDiffuse += sky * BRDF_Lambert( albedo );
+  // (gameplay objects and figures keep their day colours)
+  #ifndef TOON_RIM
+  albedo = mix( albedo, vec3( dot( albedo, vec3( 0.2126, 0.7152, 0.0722 ) ) ), 0.55 * moon );
+  #endif
+  reflectedLight.indirectDiffuse += fill * BRDF_Lambert( albedo ) + sky * 0.025;
 }
 
 #define RE_Direct RE_Direct_Lambert

@@ -41,7 +41,7 @@ export const PAL = {
   orangeFruit: 0xf2831f,
   /** Flower pots and planters. */
   pot: 0xb9643c,
-  grass: 0x8fbb5c,
+  grass: 0x9cbd6e,
   water: 0x5f9fcb,
   /** Ochre stone: Alcazaba, Puerta de Palmas, cathedral, Puente de Palmas. */
   stone: 0xdcc08e,
