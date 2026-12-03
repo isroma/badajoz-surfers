@@ -297,10 +297,15 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** Stretches overlapping [s0, s1). */
 function piecesOf(ctx: CityCtx, s0: number, s1: number): { a: number; b: number; st: TrackStretch }[] {
   const out: { a: number; b: number; st: TrackStretch }[] = [];
+  // (pieces also end where a deck begins or ends: a piece is drawn as a bridge only when all of it
+  // is on the deck, so one spanning the deck's end would draw its first metres as a street)
+  const cuts = ctx.city.meta.bridges.flatMap((bq) => [bq.fromS - 1, bq.toS + 1]);
   for (const st of ctx.track.stretches) {
     const a = Math.max(s0, st.fromS);
     const b = Math.min(s1, st.toS);
-    if (b - a > 0.01) out.push({ a, b, st });
+    if (b - a <= 0.01) continue;
+    const at = [a, ...cuts.filter((c) => c > a + 0.5 && c < b - 0.5).sort((p, q) => p - q), b];
+    for (let i = 0; i + 1 < at.length; i++) out.push({ a: at[i]!, b: at[i + 1]!, st });
   }
   return out;
 }
