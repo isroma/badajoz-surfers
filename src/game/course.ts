@@ -98,10 +98,11 @@ export interface Bends {
 }
 
 /**
- * The pace keeps the camera's smoothed heading turning no faster than this (just over its soft
- * yaw cap: the runner then stays well inside the middle of the screen even on lap 4).
+ * The pace keeps the camera's smoothed heading turning no faster than this (over its soft yaw
+ * cap, well under the hard one: the runner stays inside the middle of the screen even on lap 4,
+ * and the two tightest rings take ~15 m/s instead of braking to ~12).
  */
-export const PACE_YAW_RATE = 1.2 * YAW_RATE_MAX;
+export const PACE_YAW_RATE = 1.5 * YAW_RATE_MAX;
 /** The speed cap through bends eases in over at least this many metres. */
 export const CAP_EASE = 24;
 
@@ -144,7 +145,7 @@ function buildBends(track: Track): Bends {
     ahead[i] = m;
   }
   // Yaw demand: the camera's smoothed heading, per metre; the speed that keeps its rate at 90% of
-  // PACE_YAW_RATE (Constitución, Minayo: ~12 m/s); the lowest of the coming CAP_EASE m, averaged.
+  // PACE_YAW_RATE (Constitución, Minayo: ~15 m/s); the lowest of the coming CAP_EASE m, averaged.
   const heading = (x: number): number => track.frameAt(x).heading;
   const target = new Float64Array(n + 2);
   for (let i = -1; i <= n; i++) target[i + 1] = headingTarget(heading, i);

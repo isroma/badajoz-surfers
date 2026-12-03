@@ -49,14 +49,18 @@ describe("the real course", () => {
     expect(underArch(course, a0 + 1 + LAP_LENGTH, a1 - 1 + LAP_LENGTH)).toBe(true);
   });
 
-  it("speed builds slowly over the 8.2 km lap: 15 m/s by 2 km, ~21 by 5 km, faster on lap 2", () => {
-    // (the planned ramp; tight bends take PACE_MIN..1 of it: see paceAt)
-    const ramp = (d: number): number => speedAt(d) / paceAt(d);
-    expect(ramp(0)).toBeCloseTo(11, 6);
-    expect(ramp(2000)).toBeCloseTo(15, 1);
-    expect(ramp(5000)).toBeGreaterThan(20);
-    expect(ramp(5000)).toBeLessThan(23);
+  it("speed ramps up within the first minute: 12 m/s at the start, 18 by 1 km, 22 by 3 km, faster on lap 2, lap 4 as before", () => {
+    // (the planned ramp; tight bends take PACE_MIN..1 of it, or less under the bend cap: see paceAt)
+    const ramp = (d: number): number => Math.max(speedAt(d) / paceAt(d), speedAt(d));
+    expect(ramp(0)).toBeCloseTo(12, 6);
+    expect(ramp(1000)).toBeCloseTo(18, 1);
+    expect(ramp(3000)).toBeCloseTo(22, 1);
+    expect(ramp(5000)).toBeGreaterThan(22);
+    expect(ramp(5000)).toBeLessThan(23.5);
+    for (let d = 0; d < 3000; d += 100) expect(ramp(d + 100)).toBeGreaterThan(ramp(d));
     expect(speedAt(LAP_LENGTH + 100)).toBeGreaterThan(speedAt(LAP_LENGTH - 100));
+    // Lap 4 sizes the lane geometry (lanes.ts GEOMETRY_LAP): about 29.5 m/s, as before.
+    expect(ramp(3 * LAP_LENGTH + 1000)).toBeCloseTo(29.5, 0);
   });
 
   it("generates street-appropriate obstacles: they fit their lanes, avoid trees, nothing tall under arches, nothing in transitions", () => {

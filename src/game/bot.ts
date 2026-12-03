@@ -83,17 +83,19 @@ export class Bot {
     if (tick % DECISION_TICKS !== 0) return;
     // What the player sees now only acts after the reaction delay: predict that moment (with the
     // inputs already on their way) and plan from there.
+    // (its next input cannot land before the reaction time, nor sooner than minInterval after the
+    // last one: it plans from that moment, so it never counts on an input it cannot make in time)
+    const last = this.queue[this.queue.length - 1]?.at ?? this.lastInput;
+    const at = Math.max(tick + this.reactionTicks, last + this.intervalTicks);
     const future = clonePlayer(run.player);
     const world = new BoxSet(run.gen.obstacles, run.ignore, 26, run.layoutFn);
     const speed = Math.max(1, future.speed);
-    for (let k = 0; k < this.reactionTicks; k++) {
+    for (let k = 0; k < at - tick; k++) {
       const queued = this.queue.find((q) => q.at === tick + k) ?? null;
       simulate(future, queued ? queued.action : null, 1, TICK, world, () => speed);
     }
     const action = this.decide(run, future, HUMAN_DECISION);
     if (!action) return;
-    const last = this.queue[this.queue.length - 1]?.at ?? this.lastInput;
-    const at = Math.max(tick + this.reactionTicks, last + this.intervalTicks);
     this.queue.push({ action, at });
     this.lastInput = at;
   }

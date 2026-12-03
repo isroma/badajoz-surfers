@@ -56,6 +56,8 @@ interface Grid {
   lanes: Int8Array;
   xs: Float32Array;
   pass(i: number, l: number): boolean;
+  /** Nothing at all in the lane there. */
+  free(i: number, l: number): boolean;
 }
 
 /** Sampled lanes and what blocks them (see the module comment). */
@@ -97,7 +99,11 @@ function grid(obstacles: readonly Spawnish[], from: number, to: number, opts: Fa
     const b = bits[k]!;
     return open[k] === 1 && (b & 4) === 0 && b !== 3;
   };
-  return { n, d0, step, lanes, xs, pass };
+  const free = (i: number, l: number): boolean => {
+    const k = i * MAX_LANES + l;
+    return open[k] === 1 && bits[k] === 0;
+  };
+  return { n, d0, step, lanes, xs, pass, free };
 }
 
 /**
@@ -111,6 +117,23 @@ export function narrowPoints(obstacles: readonly Spawnish[], from: number, to: n
     let ok = false;
     for (let l = 0; l + 1 < g.lanes[i]! && !ok; l++) ok = g.pass(i, l) && g.pass(i, l + 1);
     if (!ok) out.push(g.d0 + i * g.step);
+  }
+  return out;
+}
+
+/**
+ * Forced rows in [from, to): stretches where no lane is empty, so every runner on the ground has
+ * to jump, roll or be on a roof (one entry per stretch, at its start). Pure.
+ */
+export function forcedRows(obstacles: readonly Spawnish[], from: number, to: number, opts: FairnessOptions): number[] {
+  const g = grid(obstacles, from, to, opts);
+  const out: number[] = [];
+  let inRow = false;
+  for (let i = 0; i < g.n; i++) {
+    let free = false;
+    for (let l = 0; l < g.lanes[i]! && !free; l++) free = g.free(i, l);
+    if (!free && !inRow) out.push(g.d0 + i * g.step);
+    inRow = !free;
   }
   return out;
 }
