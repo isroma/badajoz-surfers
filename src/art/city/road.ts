@@ -581,6 +581,7 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
     if (k === "road") roadLanes.push(i);
   });
   const big = sec.dual || sec.highway === "trunk" || sec.highway === "primary" || sec.highway === "secondary" || sec.bridge !== null;
+  const zebras = zebrasOf(ctx);
   // lane dividers
   for (let k = 0; k + 1 < roadLanes.length; k++) {
     const i = roadLanes[k]!;
@@ -605,6 +606,8 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
         // nor where the line would fall inside a third lane (lanes re-ordering at a stretch boundary)
         const lc = (l0 + l1) / 2 + dx;
         if (lay.offsets.some((_, k) => k !== i && k !== j && Math.abs(lc - laneOffsetAt(ctx.track, k, m)) < lay.widths[k]! / 2 - 0.2)) continue;
+        // nor across a zebra: lane paint stops half a metre either side of the crossing
+        if (zebras.some((z) => q < z.s + ZEBRA_HALF + 0.5 && q1 > z.s - ZEBRA_HALF - 0.5 && lc > z.from && lc < z.to)) continue;
         P.paint(q, q1, l0 + dx, l1 + dx);
       }
     };
@@ -660,26 +663,20 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
         }
         for (const i of lanes) {
           // (no "ceda" triangle in the runner's lanes: only the give-way line crosses them)
-          const as = wrap(edge + end * 28);
+          // (5 m long, towards the ring; behind a zebra it would cross, away from the ring)
+          let as = wrap(edge + end * 28);
+          const zb = zebras.find((z) => Math.abs(z.s - (as - end * 2.5)) < ZEBRA_HALF + 3.5 && near.offsets[i]! > z.from && near.offsets[i]! < z.to);
+          if (zb) as = wrap(zb.s + end * (ZEBRA_HALF + 6));
           if (end < 0 ? as >= a && as + 5 < b : as - 5 >= a && as < b) arrow(P, as, near.offsets[i]!, -end as 1 | -1);
         }
       }
     }
   }
-  // zebra crossings at the real crossings
-  for (const f of ctx.city.furniture) {
-    if (f.type !== "crossing" || f.s < a || f.s >= b) continue;
-    const cw = lay.carriageways.find((c) => f.lateral > c.from - 1.5 && f.lateral < c.to + 1.5);
-    if (!cw) continue;
-    zebra(P, f.s, cw.from, cw.to);
-  }
-  // stop lines at traffic signals
-  for (const f of ctx.city.furniture) {
-    if (f.type !== "traffic_signals" || f.s < a || f.s >= b) continue;
-    const cw = lay.carriageways.find((c) => f.lateral > c.from - 3 && f.lateral < c.to + 3) ?? ourCw;
-    if (!cw) continue;
-    P.paint(f.s - 4.4, f.s - 4.0, cw.from + 0.3, cw.to - 0.3);
-    if (f.s - 3 > a && f.s + 3 < b) zebra(P, f.s, cw.from, cw.to);
+  // zebra crossings at the real crossings and at traffic signals, with the signal's stop line
+  for (const z of zebras) {
+    if (z.s < a || z.s >= b) continue;
+    zebra(P, z.s, z.from, z.to);
+    if (z.signal) P.paint(z.s - 4.4, z.s - 4.0, z.from + 0.3, z.to - 0.3);
   }
   // bus stops: a kerb line along our carriageway's kerb, on the runner's left (it runs against the traffic)
   for (const f of ctx.city.furniture) {
@@ -707,8 +704,49 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
   void st;
 }
 
+/** Half the depth of a zebra along the route. */
+const ZEBRA_HALF = 2;
+
+interface Zebra {
+  s: number;
+  /** The carriageway it crosses (laterals). */
+  from: number;
+  to: number;
+  /** At a traffic signal (it has a stop line before it). */
+  signal: boolean;
+}
+
+const zebraCache = new WeakMap<CityCtx, Zebra[]>();
+
+/**
+ * Every zebra on the route, for the whole lap (lane paint in any chunk must know where they are):
+ * one at each mapped crossing and at each traffic signal, across the carriageway it lies on. OSM
+ * often maps one crossing as two nodes a metre apart: a carriageway gets one zebra per place.
+ */
+function zebrasOf(ctx: CityCtx): Zebra[] {
+  const hit = zebraCache.get(ctx);
+  if (hit) return hit;
+  const out: Zebra[] = [];
+  const fs = ctx.city.furniture.filter((f) => f.type === "crossing" || f.type === "traffic_signals").sort((p, q) => p.s - q.s);
+  for (const f of fs) {
+    const lay = ctx.track.layoutAt(f.s);
+    const signal = f.type === "traffic_signals";
+    const reach = signal ? 3 : 1.5;
+    const cw = lay.carriageways.find((c) => f.lateral > c.from - reach && f.lateral < c.to + reach) ?? (signal ? lay.carriageways.find((c) => c.from <= 0.01 && c.to >= -0.01) ?? lay.carriageways[0] : undefined);
+    if (!cw) continue;
+    const twin = out.find((z) => Math.abs(z.s - f.s) < 2 * ZEBRA_HALF + 1 && z.from < cw.to && z.to > cw.from);
+    if (twin) {
+      twin.signal ||= signal;
+      continue;
+    }
+    out.push({ s: f.s, from: cw.from, to: cw.to, signal });
+  }
+  zebraCache.set(ctx, out);
+  return out;
+}
+
 function zebra(P: RoadPainter, s: number, from: number, to: number): void {
-  for (let l = from + 0.5; l + 0.5 <= to - 0.3; l += 1.0) P.paint(s - 2, s + 2, l, l + 0.5);
+  for (let l = from + 0.5; l + 0.5 <= to - 0.3; l += 1.0) P.paint(s - ZEBRA_HALF, s + ZEBRA_HALF, l, l + 0.5);
 }
 
 /** A straight arrow in the lane centred on l: from s, pointing +s (dir 1, the runner's way) or −s (dir −1, at the runner). */

@@ -10,7 +10,7 @@ const ctx2d = new Proxy({}, {
 (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }) };
 
 describe("city art: nothing painted runs inside a runnable lane", () => {
-  it("on the whole lap and round every roundabout only arrows, give-way / stop lines, zebras and closing lines lie inside a lane", async () => {
+  it("on the whole lap and round every roundabout only arrows, give-way / stop lines, zebras and closing lines lie inside a lane, and no lane line runs through a zebra", async () => {
     const { createTrack, validateCity } = await import("../../city");
     const { buildContext, CHUNK } = await import("./context");
     const { Bag, TS } = await import("./bag");
@@ -40,6 +40,10 @@ describe("city art: nothing painted runs inside a runnable lane", () => {
     };
     const bad: string[] = [];
     const seen = new Set<string>();
+    /** Track-space boxes of zebra bars and of lane lines (thin white paint along the route). */
+    type Box = { s0: number; s1: number; l0: number; l1: number; what: string };
+    const bars: Box[] = [];
+    const lines: Box[] = [];
     const check = (g: THREE.Object3D, what: string, s0: number, s1: number, hint: number): void => {
       g.updateMatrixWorld(true);
       g.traverse((m) => {
@@ -67,6 +71,13 @@ describe("city art: nothing painted runs inside a runnable lane", () => {
           const cs = (P[0]!.s + P[1]!.s + P[2]!.s) / 3;
           const cl = (P[0]!.l + P[1]!.l + P[2]!.l) / 3;
           if (cs < s0 || cs > s1) continue;
+          if (white) {
+            const box = { s0: Math.min(P[0]!.s, P[1]!.s, P[2]!.s), s1: Math.max(P[0]!.s, P[1]!.s, P[2]!.s), l0: Math.min(P[0]!.l, P[1]!.l, P[2]!.l), l1: Math.max(P[0]!.l, P[1]!.l, P[2]!.l) };
+            const w = box.l1 - box.l0;
+            const len = box.s1 - box.s0;
+            if (w >= 0.4 && w <= 0.6 && len >= 1.5 && len <= 4.2) bars.push({ ...box, what });
+            else if (w <= 0.16 && len >= 0.3) lines.push({ ...box, what });
+          }
           const lane = laneAt(cs, cl);
           if (!lane || Math.abs(cl - lane.c) > lane.h - 0.1) continue; // (10 cm numeric tolerance at the band edge)
           // its extent in track space
@@ -110,5 +121,21 @@ describe("city art: nothing painted runs inside a runnable lane", () => {
       check(rbag.build(new THREE.Group()), "route", s0 - 30, s1 + 30, (s0 + s1) / 2);
     }
     expect(bad.slice(0, 40)).toEqual([]);
+    // Lane paint stops at a zebra: group the bars into crossings (bars side by side across the
+    // road), then no lane line, centre line or arrow shaft may enter a crossing's box.
+    expect(bars.length).toBeGreaterThan(100);
+    const crossings: Box[] = [];
+    for (const b of [...bars].sort((p, q) => p.s0 - q.s0 || p.l0 - q.l0)) {
+      const c = crossings.find((z) => z.what === b.what && Math.abs((z.s0 + z.s1) / 2 - (b.s0 + b.s1) / 2) < 2.5 && b.l0 < z.l1 + 0.7 && b.l1 > z.l0 - 0.7);
+      if (c) Object.assign(c, { s0: Math.min(c.s0, b.s0), s1: Math.max(c.s1, b.s1), l0: Math.min(c.l0, b.l0), l1: Math.max(c.l1, b.l1) });
+      else crossings.push({ ...b });
+    }
+    const through: string[] = [];
+    for (const z of crossings) {
+      if (z.l1 - z.l0 < 1.4) continue; // a single bar is not a crossing
+      const hit = lines.find((ln) => ln.s1 > z.s0 + 0.05 && ln.s0 < z.s1 - 0.05 && ln.l1 > z.l0 + 0.05 && ln.l0 < z.l1 - 0.05);
+      if (hit) through.push(`${hit.what} line at s=${((hit.s0 + hit.s1) / 2).toFixed(1)} lat=${((hit.l0 + hit.l1) / 2).toFixed(1)} through the zebra at s=${((z.s0 + z.s1) / 2).toFixed(1)} lat ${z.l0.toFixed(1)}..${z.l1.toFixed(1)}`);
+    }
+    expect(through).toEqual([]);
   }, 600_000);
 });
