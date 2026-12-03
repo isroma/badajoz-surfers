@@ -15,7 +15,7 @@ import { Bag, TS, samples } from "./bag";
 import { drawLabel, flatMaterial, signMaterial, signSlot, glassMaterial, glowMaterial, metalMaterial, paintMaterial, propMaterial, shopGlassUv, windowsMaterial } from "./cmats";
 import { PAL } from "../palette";
 import type { CityCtx } from "./context";
-import { centroid, obb, pointInFlat, ringPoints, signedArea, type P2 } from "./geo";
+import { centroid, distToSeg, obb, pointInFlat, ringPoints, signedArea, type P2 } from "./geo";
 import type { GroundLayer } from "./ground";
 import { T, xf } from "../geom";
 import { espantaperros } from "../landmarks/alcazaba";
@@ -699,6 +699,24 @@ function ayuntamiento(bag: Bag, fac: Acc, top: Acc, ring: P2[], g0: number, plaz
 // Alcazaba: walls, towers
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * The Alcazaba's almohad curtain (tapial, merlons, square towers) or the 17th-century bastioned
+ * enclosure (Hornabeque del Puente de Palmas, the baluartes, San Cristóbal: masonry, cordon, no
+ * merlons). Medieval: the OSM way of the Alcazaba enclosure, and any way whose two ends lie on it.
+ */
+function medievalWall(walls: NonNullable<CityLandmark["walls"]>, wi: number): boolean {
+  const ref = walls.find((w) => /alcazaba/i.test(w.name ?? ""));
+  const w = walls[wi]!;
+  if (!ref) return false;
+  if (w === ref) return true;
+  const near = (x: number, z: number): boolean => {
+    for (let i = 0; i + 3 < ref.line.length; i += 2) if (distToSeg(x, z, ref.line[i]!, ref.line[i + 1]!, ref.line[i + 2]!, ref.line[i + 3]!) < 40) return true;
+    return false;
+  };
+  const n = w.line.length;
+  return n >= 4 && near(w.line[0]!, w.line[1]!) && near(w.line[n - 2]!, w.line[n - 1]!);
+}
+
 function murallas(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, detail: boolean, only = -1): void {
   const lm = ctx.landmark("murallas");
   if (!lm?.walls) return;
@@ -727,43 +745,76 @@ function murallas(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, detail: boolean, o
     const near = w.dist < 120;
     const thick = 2.4;
     if (detail && !near) continue;
-    for (let i = 0; i + 1 < raw.length; i++) {
-      const a = raw[i]!;
+    const medieval = medievalWall(lm.walls, wi);
+    // which pieces stand (a wall the route passes through, as at the Puente de Palmas bridgehead,
+    // leaves a gap)
+    const keep = raw.slice(0, -1).map((a, i) => {
       const b = raw[i + 1]!;
-      const len = Math.hypot(b.x - a.x, b.z - a.z);
-      if (len < 0.3) continue;
-      // a wall the route passes through (the bridgehead at Puente de Palmas…) leaves a gap
-      if ([0, 0.5, 1].some((t) => {
+      if (Math.hypot(b.x - a.x, b.z - a.z) < 0.3) return false;
+      return ![0, 0.5, 1].some((t) => {
         const x = a.x + (b.x - a.x) * t;
         const z = a.z + (b.z - a.z) * t;
         const pr = ctx.track.project(x, z);
         const wl = ctx.wideLayout(pr.s);
         return pr.lateral > wl.left - 2.5 && pr.lateral < wl.right + 2.5;
-      })) continue;
-      const nx = (-(b.z - a.z) / len) * (thick / 2);
-      const nz = ((b.x - a.x) / len) * (thick / 2);
+      });
+    });
+    // the two faces meet at every bend (mitred offsets), so the curtain reads as one wall, not as
+    // loose slabs standing at angles
+    const off = raw.map((q, i) => {
+      const nrm = (u: { x: number; z: number }, v: { x: number; z: number }): [number, number] => {
+        const l = Math.hypot(v.x - u.x, v.z - u.z) || 1;
+        return [-(v.z - u.z) / l, (v.x - u.x) / l];
+      };
+      const n0 = i > 0 ? nrm(raw[i - 1]!, q) : null;
+      const n1 = i + 1 < raw.length ? nrm(q, raw[i + 1]!) : null;
+      const [ax, az] = n0 && n1 ? [n0[0] + n1[0], n0[1] + n1[1]] : (n0 ?? n1 ?? [1, 0]);
+      const l = Math.hypot(ax, az) || 1;
+      const cos = n0 && n1 ? Math.max(0.5, (ax / l) * n1[0] + (az / l) * n1[1]) : 1;
+      return { x: ((ax / l) * thick) / 2 / cos, z: ((az / l) * thick) / 2 / cos };
+    });
+    const face = medieval ? FT.tapial : FT.stone;
+    const topCol = new THREE.Color(medieval ? TAPIAL_COL : GRANITE).multiplyScalar(0.9);
+    for (let i = 0; i + 1 < raw.length; i++) {
+      if (!keep[i]) continue;
+      const a = raw[i]!;
+      const b = raw[i + 1]!;
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const oa = off[i]!;
+      const ob = off[i + 1]!;
       const ta = a.g + a.h;
       const tb = b.g + b.h;
-      // both faces (tapial texture), top
       if (!detail) {
-        texWall(fac, a.x + nx, a.z + nz, a.g - 3, ta, b.x + nx, b.z + nz, b.g - 3, tb, FT.tapial, tint, 3.2);
-        texWall(fac, b.x - nx, b.z - nz, b.g - 3, tb, a.x - nx, a.z - nz, a.g - 3, ta, FT.tapial, tint, 3.2);
-        const c = new THREE.Color(TAPIAL_COL).multiplyScalar(0.9);
-        top.quad(new THREE.Vector3(a.x - nx, ta, a.z - nz), new THREE.Vector3(b.x - nx, tb, b.z - nz), new THREE.Vector3(b.x + nx, tb, b.z + nz), new THREE.Vector3(a.x + nx, ta, a.z + nz), [0, 0], [1, 0], [1, 1], [0, 1], c, c, c, c, new THREE.Vector3(0, 1, 0));
+        // both faces, the top, and an end where the wall stops (route gap or its last vertex)
+        texWall(fac, a.x + oa.x, a.z + oa.z, a.g - 3, ta, b.x + ob.x, b.z + ob.z, b.g - 3, tb, face, tint, 3.2);
+        texWall(fac, b.x - ob.x, b.z - ob.z, b.g - 3, tb, a.x - oa.x, a.z - oa.z, a.g - 3, ta, face, tint, 3.2);
+        top.quad(new THREE.Vector3(a.x - oa.x, ta, a.z - oa.z), new THREE.Vector3(b.x - ob.x, tb, b.z - ob.z), new THREE.Vector3(b.x + ob.x, tb, b.z + ob.z), new THREE.Vector3(a.x + oa.x, ta, a.z + oa.z), [0, 0], [1, 0], [1, 1], [0, 1], topCol, topCol, topCol, topCol, new THREE.Vector3(0, 1, 0));
+        if (!keep[i - 1]) texWall(fac, a.x - oa.x, a.z - oa.z, a.g - 3, ta, a.x + oa.x, a.z + oa.z, a.g - 3, ta, face, tint, 3.2);
+        if (!keep[i + 1]) texWall(fac, b.x + ob.x, b.z + ob.z, b.g - 3, tb, b.x - ob.x, b.z - ob.z, b.g - 3, tb, face, tint, 3.2);
         continue;
       }
-      if (near) {
-        // merlons along the outer edge, following the wall top up the hill
+      if (!near) continue;
+      const ry = Math.atan2(b.x - a.x, b.z - a.z);
+      const mx = (a.x + b.x) / 2;
+      const mz = (a.z + b.z) / 2;
+      if (medieval) {
+        // almohad tapial: merlons along the outer edge, following the wall top up the hill, and the
+        // horizontal joints of the rammed-earth lifts (a darker line every second lift, ~1.8 m)
         const n = Math.max(1, Math.floor(len / 2.6));
-        const ry = Math.atan2(b.x - a.x, b.z - a.z);
         for (let k = 0; k < n; k++) {
           const t = (k + 0.5) / n;
-          p.box(a.x + nx * 0.7 + (b.x - a.x) * t, ta + (tb - ta) * t + 0.6, a.z + nz * 0.7 + (b.z - a.z) * t, 0.8, 1.2, 1.3, 0xc4945e, m, ry);
+          p.box(a.x + oa.x * 0.7 + (b.x - a.x) * t, ta + (tb - ta) * t + 0.6, a.z + oa.z * 0.7 + (b.z - a.z) * t, 0.8, 1.2, 1.3, 0xc4945e, m, ry);
         }
+        for (let y = 1.8; y < Math.min(a.h, b.h) - 0.6; y += 1.8) {
+          p.box(mx, Math.min(a.g, b.g) + y, mz, thick + 0.08, 0.12, len, 0xb88a55, m, ry);
+        }
+      } else {
+        // 17th-century bastioned front: masonry with a round cordon under a plain parapet, no merlons
+        p.box(mx, Math.min(ta, tb) - 1.1, mz, thick + 0.5, 0.4, len, GRANITE_DARK, m, ry);
       }
     }
-    // square towers at the corners of the near walls
-    if (!near || !detail) continue;
+    // square towers at the corners of the near Alcazaba walls (the bastions have none)
+    if (!near || !detail || !medieval) continue;
     const towers: { x: number; z: number }[] = [];
     for (let i = 1; i + 1 < raw.length; i++) {
       const a = raw[i - 1]!;
