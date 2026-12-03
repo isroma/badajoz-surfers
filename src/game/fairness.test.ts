@@ -4,11 +4,11 @@
 import { describe, expect, it } from "vitest";
 import { OBSTACLE_DEFS } from "../contracts";
 import { PACE_MIN, tableAt } from "./course";
-import { PLAIN_JUMP, PLAIN_ROLL, narrowPoints, unfairPoints } from "./fairness";
+import { PLAIN_JUMP, PLAIN_ROLL, forcedRows, narrowPoints, unfairPoints } from "./fairness";
 import { layoutAt, merges, nearestLane } from "./lanes";
 import { sweep, footprintOf } from "./traffic";
 import { CALM_CURVATURE, TrackGenerator } from "./track";
-import { EARLY_GAP, WELCOME_GAP, WELCOME_RAMP, WELCOME_UNTIL, paceAt, speedAt } from "./tuning";
+import { WELCOME_GAP, WELCOME_UNTIL, paceAt, speedAt } from "./tuning";
 import { useRealCourse } from "./test-course";
 
 const course = useRealCourse();
@@ -29,13 +29,12 @@ describe("an obvious way through, everywhere", () => {
     expect(bad).toEqual([]);
   }, 300_000);
 
-  it("the opening: a warm-up (no jump or roll in a road lane, oncoming only on the far side, two lanes open, rows 2.2 s apart), then rows 1.6 s apart to 900 m, a set piece at the pylon", () => {
+  it("the opening: a short warm-up (no jump or roll in a road lane, oncoming only on the far side, two lanes open, rows WELCOME_GAP s apart)", () => {
     const bad: string[] = [];
     for (let seed = 1; seed <= 30; seed++) {
       const gen = new TrackGenerator(seed * 7717);
-      gen.generateUntil(WELCOME_RAMP + 400);
-      const all = gen.obstacles.filter((o) => footprintOf(o)[0] < WELCOME_RAMP);
-      const early = all.filter((o) => footprintOf(o)[0] < WELCOME_UNTIL);
+      gen.generateUntil(WELCOME_UNTIL + 400);
+      const early = gen.obstacles.filter((o) => footprintOf(o)[0] < WELCOME_UNTIL);
       for (const o of early) {
         const lay = layoutAt(o.d);
         const road = (lay.kinds?.[nearestLane(lay, o.x)] ?? "road") === "road";
@@ -53,11 +52,11 @@ describe("an obvious way through, everywhere", () => {
         if (OBSTACLE_DEFS[o.kind].lanes === 3) bad.push(`seed ${seed}: ${o.kind} across the street at ${o.d.toFixed(0)}`);
         if (road && (PLAIN_JUMP.has(o.kind) || PLAIN_ROLL.has(o.kind))) bad.push(`seed ${seed}: ${o.kind} in a road lane at ${o.d.toFixed(0)}`);
       }
-      const spans = all.map((o) => footprintOf(o)).sort((x, y) => x[0] - y[0]);
+      const spans = early.map((o) => footprintOf(o)).sort((x, y) => x[0] - y[0]);
       let reach = -Infinity;
       for (const [a, b] of spans) {
         const gap = a - reach;
-        const need = (a < WELCOME_UNTIL ? WELCOME_GAP : EARLY_GAP) * speedAt(a);
+        const need = WELCOME_GAP * speedAt(a);
         if (gap > 2 && gap < need - 1e-6) bad.push(`seed ${seed}: rows ${gap.toFixed(1)} m apart at ${a.toFixed(0)}`);
         reach = Math.max(reach, b);
       }
@@ -68,6 +67,55 @@ describe("an obvious way through, everywhere", () => {
       if (bad.length > 10) break;
     }
     expect(bad).toEqual([]);
+  }, 120_000);
+
+  it("the difficulty is felt: no forced row in the warm-up, forced rows (no empty lane) from ~500 m, denser and more forced later and on lap 2, two in sequence after 2 km", () => {
+    // Bands of run distance: [from, to).
+    const bands = { warm: [60, WELCOME_UNTIL], early: [500, 2000], late: [2000, L], lap2: [L, 2 * L] } as const;
+    const forced = { warm: 0, early: 0, late: 0, lap2: 0 };
+    const rows = { warm: 0, early: 0, late: 0, lap2: 0 };
+    let doubles = 0;
+    const seeds = 8;
+    const opts = { layout: layoutAt, track, speed: speedAt };
+    const band = (d: number): keyof typeof bands | null => {
+      for (const k of Object.keys(bands) as (keyof typeof bands)[]) if (d >= bands[k][0] && d < bands[k][1]) return k;
+      return null;
+    };
+    for (let seed = 1; seed <= seeds; seed++) {
+      const gen = new TrackGenerator(seed * 7717);
+      gen.generateUntil(2 * L + 300);
+      const f = forcedRows(gen.obstacles, 0, 2 * L, opts);
+      f.forEach((d, i) => {
+        const k = band(d);
+        if (k) forced[k]++;
+        const prev = f[i - 1];
+        // Two forced actions in sequence: the second within 2.5 s of the first.
+        if (d >= bands.late[0] && prev !== undefined && (d - prev) / speedAt(d) < 2.5) doubles++;
+      });
+      // Rows: obstacle fronts more than 2 m apart.
+      let last = -Infinity;
+      for (const a of gen.obstacles.map((o) => footprintOf(o)[0]).sort((x, y) => x - y)) {
+        if (a - last > 2) {
+          const k = band(a);
+          if (k) rows[k]++;
+        }
+        last = a;
+      }
+    }
+    // Per minute of running at the planned speed.
+    const minutes = (k: keyof typeof bands): number => {
+      let t = 0;
+      for (let d = bands[k][0]; d < bands[k][1]; d += 10) t += 10 / speedAt(d);
+      return (t * seeds) / 60;
+    };
+    const rate = (n: Record<keyof typeof bands, number>, k: keyof typeof bands): number => n[k] / minutes(k);
+    expect(forced.warm).toBe(0);
+    expect(rate(forced, "early")).toBeGreaterThan(0.2);
+    expect(rate(forced, "late")).toBeGreaterThan(rate(forced, "early") * 1.2);
+    expect(rate(forced, "lap2")).toBeGreaterThan(rate(forced, "early") * 1.2);
+    expect(rate(rows, "late")).toBeGreaterThan(rate(rows, "early"));
+    expect(rate(rows, "lap2")).toBeGreaterThan(rate(rows, "early"));
+    expect(doubles).toBeGreaterThan(seeds);
   }, 120_000);
 
   it("no vehicle drives through a boundary where its lane changes flow (it comes out of / turns off at it)", () => {
@@ -85,7 +133,9 @@ describe("an obvious way through, everywhere", () => {
     expect(bounds.length).toBeGreaterThan(3);
     const bad: string[] = [];
     let cut = 0;
-    for (let seed = 1; seed <= 10; seed++) {
+    // (30 seeds: with more forced rows there is less oncoming traffic, so the vehicles cut short
+    // at a boundary, which the last check wants to see, are rarer)
+    for (let seed = 1; seed <= 30; seed++) {
       const gen = new TrackGenerator(seed * 131);
       gen.generateUntil(2 * L);
       for (const o of gen.obstacles) {
