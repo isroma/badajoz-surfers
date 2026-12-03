@@ -14,7 +14,7 @@ import { Acc } from "./acc";
 import { Bag, TS, samples } from "./bag";
 import { drawLabel, flatMaterial, signMaterial, signSlot, glassMaterial, glowMaterial, metalMaterial, paintMaterial, propMaterial, shopGlassUv, windowsMaterial } from "./cmats";
 import { PAL } from "../palette";
-import type { CityCtx } from "./context";
+import { CURTAIN, type CityCtx } from "./context";
 import { centroid, distToSeg, obb, pointInFlat, ringPoints, signedArea, type P2 } from "./geo";
 import type { GroundLayer } from "./ground";
 import { T, xf } from "../geom";
@@ -745,7 +745,7 @@ function murallas(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, detail: boolean, o
     } else raw.push(...all.slice(1));
     void pts;
     const near = w.dist < 120;
-    const thick = 2.4;
+    const thick = CURTAIN;
     if (detail && !near) continue;
     const medieval = !bastionedWall(lm.walls, wi);
     // which pieces stand (a wall the route passes through, as at the Puente de Palmas bridgehead,

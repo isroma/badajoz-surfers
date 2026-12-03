@@ -49,22 +49,42 @@ Route surface, junctions and paint (issue #44's files, not touched here):
 - **Checked, not a defect:** sign post or lamp post on the off-route carriageway at the first roundabout (510 m lane 2, 570 m lane 2). At 510 m it is the keep-right sign on the median's nose; at 570 m the lamp stands on the island, 0.7 m inside its kerb (the placement rule allows ≥ 0.3 m; `dressing.ts`).
 - Left over from #60 (not in the audit): **fixed:** terrain over the street on the outer side of the Montero arm (terrain now goes down under streets easing out of a junction; images 4-*). **Not fixed:** the pale fleck at the Universidad splitter tip is the terrain seen through a ~1 m triangular gap between two network road pieces just outside the junction's circle (1068.0, −159.4); not the circle clip and not the terrain height.
 
-Buildings and façades:
-- Name signs that stand at an angle off the wall, on a short wall stepping out of the street line: Arzobispado de Mérida-Badajoz (3,780 m left), Iglesia de la … (4,110 m right). The sign's edge choice accepts walls up to ~70° from the route.
-- Very long institution names make huge boards over the windows (Asociación de Familiares de Personas con Alzheimer…, 2,370 m left).
-- Old town (3,990–4,170 m, 4,350–4,530 m): long walls whose plain albero ground band grows towards the low end of a sloping street (floors are level, the street is not); reads as a sloping line along the whole block. Real houses step; would need per-house splitting of long footprints.
-- School yard wall (Colegio Salesiano, 2,190–2,280 m left): the railing is a solid dark slab.
-- 3,990 m lane 1: a dark sheared quad at a wall foot (a door on a very short wall), to be checked.
-- Plain arch piers of the passage out of Plaza Alta (4,248–4,254 m): flat whitewash piers and a square opening; not done in this pass (no reference photos found in time).
-- The 57 m garden wall at 4,708–4,730 m (right): plain, now with the bastioned wall's cordon visible above it; not articulated in this pass.
+Buildings and façades (status after the third pass, below):
+- Fixed in pass 3. Name signs that stand at an angle off the wall, on a short wall stepping out of the street line: Arzobispado de Mérida-Badajoz (3,780 m left), Iglesia de la … (4,110 m right). The sign's edge choice accepts walls up to ~70° from the route.
+- Fixed in pass 3. Very long institution names make huge boards over the windows (Asociación de Familiares de Personas con Alzheimer…, 2,370 m left).
+- Fixed in pass 3. Old town (3,990–4,170 m, 4,350–4,530 m): long walls whose plain albero ground band grows towards the low end of a sloping street (floors are level, the street is not); reads as a sloping line along the whole block. Real houses step; would need per-house splitting of long footprints.
+- Fixed in pass 3. School yard wall (Colegio Salesiano, 2,190–2,280 m left): the railing is a solid dark slab.
+- Checked in pass 3, not a defect. 3,990 m lane 1: a dark sheared quad at a wall foot (a door on a very short wall), to be checked.
+- Fixed in pass 3. Plain arch piers of the passage out of Plaza Alta (4,248–4,254 m): flat whitewash piers and a square opening; not done in this pass (no reference photos found in time).
+- Fixed in pass 3. The 57 m garden wall at 4,708–4,730 m (right): plain, now with the bastioned wall's cordon visible above it; not articulated in this pass.
 - Wall kinds along the lap (check against the real walls). Tapial: the Alcazaba enclosure (OSM w96592131, 4,223–4,450 m) and the pieces round Plaza Alta and the Alcazaba gate (w584489095/096/097/098/099/100/106/092, w573719590/593, 4,223–4,466 m), w96839451 (4,588 m), the Joaquín Costa wall (w686918484, 4,700–4,760 m; tags only `barrier=city_wall`, `building=yes`, and 260–300 m from the OSM Alcazaba enclosure, so no tag or distance to the Alcazaba identifies it; it keeps tapial as on main) and the wall by the Puerta de Palmas (w558489980, 5,110–5,150 m). Bastioned: the Hornabeque (w405745678) and its pieces (w405745679, w405746274, w405838975, w405838976, w691740570), 5,658–5,810 m. Only the Hornabeque group changed kind against main. The lower pink band under the Joaquín Costa wall is a separate low building in front of it (the garden wall), not a base of the wall.
 - The hornabeque is still a free-standing wall: the real one revets an earth-filled platform.
 
 Props and camera:
-- Shrub inside a blue container (3,425 m right).
-- A tree crown passes into a façade (6,660 m left).
+- Fixed in pass 3 (it was the glass bank). Shrub inside a blue container (3,425 m right).
+- Checked in pass 3, not a defect there; the rule fixed elsewhere. A tree crown passes into a façade (6,660 m left).
 - The chase camera on the outer lanes passes through tree crowns and palm fronds near the kerb (1,470, 1,590, 1,950, 2,460 m) and under 2.85 m awnings in the narrow old town (3,720 m): a camera question, not a model defect.
 
 Night (lap 2): nothing beyond the day list; lit windows, lamp pools and the old town read correctly.
+
+## Third pass: buildings, walls, signs and dressing
+
+Before (left, `main` at a3df306) and after (right) pairs, gallery chase camera, in `pass-3/`.
+
+| Finding (position) | Cause | Change | Image |
+| --- | --- | --- | --- |
+| Plain piers and a square opening under the Arco del Peso, the passage out of Plaza Alta (4,248–4,254 m) | A passage was drawn as clipped piers with a flat slab over the street | Granite piers up to a granite impost at the springing (the clearance), both faces pierced by a round arch with a granite rim, a vault between them. Based on photos of Plaza Alta's arcades and the arch on Wikimedia Commons ("Plaza Alta, Badajoz, España, 2020-07-22, DD 31", "Plaza Alta de Badajoz desde El Arco del Peso"): granite piers with moulded imposts and round arches with granite voussoirs in whitewashed walls | 01, 02 (night) |
+| 57 m garden wall lower than a storey, plain (4,708–4,730 m right) | It is the Joaquín Costa city wall's own OSM way (w686918484, `barrier=city_wall` + `building=yes`, a 1 m-wide outline), drawn a second time as a 2.5 m building in front of the curtain | A mapped city wall whose footprint is no thicker than the drawn curtain (2·area/perimeter ≤ 2.4 m) is drawn only as the wall; bastion platforms (4–14 m) stay buildings | 03 |
+| Name sign at an angle on a short wall (Iglesia de la Purísima Concepción, 4,110 m right) | The church's POI sign took the nearest wall facing the route within ~70°, a short wall stepping out of the line, and repeated the church's own name board | Signs prefer a wall square to the route (within ~25°; an angled wall only when 8 m nearer, or for a name board when it is the only fit); a POI named like its building is not signed again. The Arzobispado board (3,780 m left) is on a wall in the street line (checked: square to the route, coplanar with it); it looked angled through its 9 m width and the bend, now a 7 m board | 04 |
+| Oversized name board (2,370 m left) | Board width grew 0.32 m per letter (19 m, 3.6 m tall); long names shrank and ran off | Boards at most 7 m wide; a label that does not fit on one line wraps onto two | 05 |
+| Old-town ground band growing along sloping blocks (3,990–4,170 m, 4,350–4,530 m) | Every wall's band ran from its foot up to the building's one ground-floor line (above the highest foot facing the route) | Each wall's band is level 3.8 m above its own higher foot (never above the building's line), and a sloping wall within 25 m of the route steps once per 0.8 m of drop (no step narrower than 6.4 m); the windows start at each step, door/window bays and balconies follow it | 09, 10 (night) |
+| School railing a solid slab (2,190–2,280 m left) | Drawn as one dark box | Top and bottom rails, posts every 2.5 m and bars every 0.22 m | 06 |
+| Shrub inside a container (3,425 m right) | Not a shrub: the green glass igloo of the recycling row, a bare dark-green dome | Drawn as a glass bank: drum, bell top, lifting knob, two mouths | 08 |
+| Tree crown inside a façade (6,660 m left) | At 6,660 m the orange tree stands 4.4 m in front of the façade with a 2 m crown: it occludes the corner, it does not enter it. The rule was missing elsewhere: only trunks were kept out of footprints | A crown's radius is cut to the distance from its trunk to the nearest wall less 0.3 m (min 1 m; palms keep their fronds): 196 trees, 79 visibly near the route (e.g. 3,321 m) | 07 |
+| Dark sheared quad at a wall foot (3,990 m lane 1) | Checked: a barred window 2 m from the camera, cut by the frame edge | Not a defect | — |
+
+Budget (`?view=citystats`, quality 0, same machine): worst 109 calls / 171k triangles → 109 / 171k; average 75 / 113k → 75 / 113k. The stepped ground floors alone added up to 9k triangles in the worst views; stepping only walls within 25 m, one step per 0.8 m of drop, one base quad per wall and fewer segments on the arch and the glass bank bring it back to main.
+
+Not fixed in this pass: the wall heights of w686918484 (two vertices read 8–9.7 m from the DSM, probably trees; the rest 2–2.6 m, so the real wall may be much lower than the 8 m tapial curtain drawn); the façade over the Arco del Peso has no windows; arcade piers of the Plaza Alta houses themselves are unchanged.
 
 Sources for the walls: Ayuntamiento de Badajoz tourism guides and Wikipedia ([Alcazaba of Badajoz](https://en.wikipedia.org/wiki/Alcazaba_of_Badajoz): almohad, mostly tapial, rectangular towers and albarranas; [Badajoz bastioned enclosure](https://en.wikipedia.org/wiki/Badajoz_bastioned_enclosure): the hornabeque of 1658, two half-bastions and a curtain). The cordon and the lift joints are the usual features of those two kinds of wall, not confirmed for these walls by a photo.

@@ -16,7 +16,7 @@ import { KERB } from "./road";
 import { hash01 } from "./shared";
 import { emitTree, type Species, type TreeSpec } from "./trees";
 import { buildRelief } from "./relief";
-import { pointInRing } from "./geo";
+import { distToSeg, pointInRing } from "./geo";
 import { onAnyCarriageway, ringsOf } from "./roundabouts";
 import { buildCar } from "../vehicles";
 
@@ -165,6 +165,26 @@ export function allTrees(ctx: CityCtx, ground: GroundLayer): TreeSpec[] {
   return treeCache;
 }
 
+/**
+ * A crown never grows into a building: its radius is cut to the distance from the trunk to the
+ * nearest wall (less 0.3 m), down to the 1 m smallest crown. (Palms keep their fronds.)
+ */
+export function crownClearOfWalls(ctx: CityCtx, t: TreeSpec): TreeSpec {
+  if (t.sp === "palm" || t.sp === "washingtonia") return t;
+  const reach = t.r + 0.3;
+  let room = reach;
+  for (const pb of ctx.buildingGrid.query(t.x - reach, t.z - reach, t.x + reach, t.z + reach)) {
+    for (const ring of [pb.ring, ...pb.extra]) {
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i]!;
+        const b = ring[(i + 1) % ring.length]!;
+        room = Math.min(room, distToSeg(t.x, t.z, a.x, a.z, b.x, b.z));
+      }
+    }
+  }
+  return room < reach ? { ...t, r: Math.max(1, room - 0.3) } : t;
+}
+
 /** A tree trunk stands within r of (x, z). */
 export function nearTree(ctx: CityCtx, ground: GroundLayer, x: number, z: number, r: number): boolean {
   return allTrees(ctx, ground).some((t) => Math.abs(t.x - x) < r && Math.abs(t.z - z) < r && Math.hypot(t.x - x, t.z - z) < r);
@@ -233,7 +253,7 @@ export function buildPermanentDressing(ctx: CityCtx, ground: GroundLayer): THREE
     let acc = tiles.get(key);
     if (!acc) tiles.set(key, (acc = new Acc({ aSway: 2, aChunk: 1 })));
     // trees within ~20 m of the route are seen up close: they get the rounder crown
-    emitTree(acc, t, Math.abs(ctx.track.project(t.x, t.z).lateral) < 20);
+    emitTree(acc, crownClearOfWalls(ctx, t), Math.abs(ctx.track.project(t.x, t.z).lateral) < 20);
   }
   for (const acc of tiles.values()) {
     const m = acc.mesh(foliageMaterial(false), "trees");
@@ -361,8 +381,14 @@ function containers(b: Bag, x: number, y: number, z: number, ry: number): void {
   b.props.push(new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z));
   cols.forEach((c, k) => {
     const lx = (k - 1.5) * 1.75;
-    if (k === 3) b.props.add(new THREE.SphereGeometry(1, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.Matrix4().makeScale(0.8, 1.5, 0.8).setPosition(lx, 0, 0), c, m);
-    else {
+    if (k === 3) {
+      // the glass bank: a bell on a straight drum, a lifting knob on top and two round mouths
+      // facing the pavement (a bare green dome read as a shrub)
+      b.props.cyl(lx, 0, 0, 0.75, 0.95, c, 8, m);
+      b.props.add(new THREE.SphereGeometry(1, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.Matrix4().makeScale(0.75, 0.5, 0.75).setPosition(lx, 0.95, 0), c, m);
+      b.props.cyl(lx, 1.45, 0, 0.09, 0.18, 0x2b2b2b, 6, m);
+      for (const ox of [-0.26, 0.26]) b.props.quad(new THREE.Matrix4().makeScale(0.24, 0.24, 1).setPosition(lx + ox, 1.08, 0.72), 0x2b2b2b, m);
+    } else {
       b.props.box(lx, 0.7, 0, 1.6, 1.3, 1.1, c, m);
       b.props.box(lx, 1.38, -0.05, 1.62, 0.12, 1.2, new THREE.Color(c).multiplyScalar(0.8), m);
     }
