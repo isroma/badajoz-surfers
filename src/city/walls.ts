@@ -10,24 +10,23 @@
  * `fitStretches`: per stretch and side, the metres where the wall comes within FIT_MARGIN of the
  * outer lane edge are grouped into runs. Runs shorter than PINCH_MAX are tolerated (reported as
  * pinches); while longer runs remain, the outermost lane on that side is narrowed (keeping its
- * inner edge, never below NARROW_MIN; road lanes are never narrowed) down to the 3rd percentile of
- * the clearance over those runs minus FIT_MARGIN, or dropped when less than NARROW_MIN remains
- * (keeping ≥ 2 lanes); when FIT_MARGIN leaves < NARROW_MIN but CHECK_MARGIN does not, the lane
- * is kept at NARROW_MIN. Pavement strips for drawing are clamped to the wall line.
- * Shared-street fallback: a one-way, non-ring stretch whose road lane plus one ≥ NARROW_MIN lane
- * still leaves an intrusion run ≥ SHARED_TRIGGER m (old-town streets 5 m between walls) becomes "ped-1", "ped-2" (flow 0, kind
- * pedestrian, no vehicles), each as wide as its side allows (≤ SHARED_MAX), inner edges on the
- * centreline. Whatever still intrudes by more than CHECK_MARGIN is returned as a pinch.
+ * inner edge; road and median lanes are never narrowed) down to the 3rd percentile of the
+ * clearance over those runs minus FIT_MARGIN (CHECK_MARGIN when that is what keeps LANE_MIN), never
+ * below LANE_MIN: a lane is never dropped (issue #47, always three lanes). Pavement strips for
+ * drawing are clamped to the wall line.
+ * Shared-street fallback: a non-ring stretch with at most one car lane (or a pedestrian street)
+ * that still leaves an intrusion run ≥ SHARED_TRIGGER m (old-town streets 4–6 m between walls)
+ * becomes three equal lanes without vehicles ("ped-1".."ped-3"), spread over the 3rd-percentile
+ * walls less FIT_MARGIN (CHECK_MARGIN if that leaves less than LANE_MIN), each ≤ SHARED_MAX and ≥
+ * LANE_MIN wide. Whatever still intrudes by more than CHECK_MARGIN is returned as a pinch.
  */
 import type { CityData } from "./data";
-import type { LaneLayout } from "./lanes";
-import { relayout, sharedStreet } from "./lanes";
+import { LANE_MIN, relayout, sharedStreet, shiftLayout, type LaneLayout } from "./lanes";
 
 export const WALL_FAR = 30;
 export const WALL_SAMPLE = 0.5;
 export const FIT_MARGIN = 0.3;
 export const CHECK_MARGIN = 0.2;
-export const NARROW_MIN = 1.6;
 export const PINCH_MAX = 25;
 /** Lane width cap of the shared-street fallback. */
 export const SHARED_MAX = 2.4;
@@ -157,21 +156,34 @@ function fitSide(layout: LaneLayout, clear: number[], sign: 1 | -1): LaneLayout 
     // Prefer the comfortable margin; accept the minimum one if that is what lets the lane stay.
     const target = Math.min(edge - 0.01, p3 - FIT_MARGIN);
     const k = sign > 0 ? l.offsets.length - 1 : 0;
-    if (l.kinds[k] === "road" || l.kinds[k] === "median") return l; // never narrowed: left to pinches
+    if (l.kinds[k] === "road" || l.kinds[k] === "median") return l; // never narrowed: shared street or pinches
     const inner = sign > 0 ? l.offsets[k]! - l.widths[k]! / 2 : -(l.offsets[k]! + l.widths[k]! / 2);
     let avail = target - inner;
-    if (avail < NARROW_MIN && p3 - CHECK_MARGIN - inner >= NARROW_MIN) avail = NARROW_MIN;
-    if (avail >= NARROW_MIN) {
-      const w = Math.min(l.widths[k]!, avail);
-      l = relayout(l, k, sign * (inner + w / 2), w, sign * p3);
-    } else if (l.offsets.length > 2) {
-      l = relayout(l, k, null, 0, sign * p3);
-    } else {
-      // Cannot drop below 2 lanes: narrow to the minimum and leave the rest to pinches.
-      if (l.widths[k]! > NARROW_MIN) l = relayout(l, k, sign * (inner + NARROW_MIN / 2), NARROW_MIN, sign * p3);
-      return l;
-    }
+    if (avail < LANE_MIN && p3 - CHECK_MARGIN - inner >= LANE_MIN) avail = LANE_MIN;
+    // Never below LANE_MIN: what still intrudes is the shared-street fallback's or a pinch.
+    const w = Math.max(LANE_MIN, Math.min(l.widths[k]!, avail));
+    if (w < l.widths[k]! - 1e-6) l = relayout(l, k, sign * (inner + w / 2), w, sign * p3);
+    if (avail < LANE_MIN) return l;
   }
+  return l;
+}
+
+/**
+ * A street whose wall comes into the lanes on one side while the other side has room (the OSM
+ * centreline drawn close to one facade, e.g. Avenida Enrique Segura Otaño 2 m from its left wall):
+ * the whole street (lanes and strips) moves away from that wall, by the intrusion over the long
+ * runs (3rd percentile, FIT_MARGIN) and at most the room on the other side.
+ */
+function shiftAway(l: LaneLayout, R: number[], L: number[]): LaneLayout {
+  const intrusion = (clear: number[], edge: number): number => {
+    const inLong = longRuns(clear, edge, FIT_MARGIN);
+    return inLong.length === 0 ? 0 : edge - (percentile(inLong, 3) - FIT_MARGIN);
+  };
+  const room = (clear: number[], edge: number): number => Math.max(0, percentile(clear, 3) - FIT_MARGIN - edge);
+  const inR = intrusion(R, l.right);
+  const inL = intrusion(L, -l.left);
+  if (inR > 0 && inL <= 0) return shiftLayout(l, -Math.min(inR, room(L, -l.left)));
+  if (inL > 0 && inR <= 0) return shiftLayout(l, Math.min(inL, room(R, l.right)));
   return l;
 }
 
@@ -187,14 +199,17 @@ export function fitStretches<T extends FitStretch>(
     const b = bins(st.fromS, st.toS, n);
     const R = b.map((i) => walls.right[i]!);
     const L = b.map((i) => -walls.left[i]!);
-    let l = fitSide(fitSide(st.layout, R, 1), L, -1);
-    // Shared-street fallback: a one-way street too narrow for its lane plus one pavement lane
-    // between the walls becomes two narrow lanes without vehicles (see header).
+    let l = st.section.roundabout ? st.layout : shiftAway(st.layout, R, L);
+    l = fitSide(fitSide(l, R, 1), L, -1);
+    // Shared-street fallback: a one-lane street (or a pedestrian one) still too narrow for its
+    // three lanes between the walls becomes three equal lanes without vehicles, wall to wall.
     const stuck = runsAtLeast(R, l.right, SHARED_TRIGGER) || runsAtLeast(L, -l.left, SHARED_TRIGGER);
-    if (stuck && !st.section.roundabout && l.kinds.includes("road") && !(l.flow.includes(1) && l.flow.includes(-1))) {
-      const wl = Math.min(SHARED_MAX, percentile(L, 3) - CHECK_MARGIN);
-      const wr = Math.min(SHARED_MAX, percentile(R, 3) - CHECK_MARGIN);
-      if (wl >= NARROW_MIN && wr >= NARROW_MIN) l = sharedStreet(wl, wr, percentile(L, 3), percentile(R, 3));
+    const oneLane = l.kinds.filter((k) => k === "road").length <= 1;
+    if (stuck && !st.section.roundabout && oneLane) {
+      const wl = -percentile(L, 3);
+      const wr = percentile(R, 3);
+      const margin = (wr - wl - 2 * FIT_MARGIN) / 3 >= LANE_MIN ? FIT_MARGIN : CHECK_MARGIN;
+      l = sharedStreet(wl, wr, margin, SHARED_MAX);
     }
     const shared = byId.get(l.id) ?? l;
     byId.set(l.id, shared);

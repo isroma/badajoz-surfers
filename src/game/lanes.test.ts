@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { LANE_WIDTH, OBSTACLE_DEFS, POWERUPS, ZONES } from "../contracts";
 import { Bot, HUMAN } from "./bot";
 import { BoxSet } from "./collision";
-import { BLEND_LENGTH, BLEND_RATE, BLEND_TIME, FOUR_LANES, MERGE_LENGTH, laneOffsetAt, laneOpenAt, layoutAt, merges, nearestLane, nextOffsetChange, type LaneLayout, type LayoutFn } from "./lanes";
+import { BLEND_LENGTH, BLEND_RATE, BLEND_TIME, FOUR_LANES, layoutAt, nearestLane, nextOffsetChange, type LaneLayout, type LayoutFn } from "./lanes";
 import { createEvents, createPlayer, stepPlayer, type PlayerAction } from "./player";
 import { Run } from "./run";
 import { solve } from "./solver";
 import { TrackGenerator } from "./track";
 import { collides, flowAllows, lateralOverlap } from "./traffic";
-import { TICK, speedAt, zoneStartDistance } from "./tuning";
+import { TICK, zoneStartDistance } from "./tuning";
 import { setCourse } from "./course";
 import { realCourse } from "./test-course";
 
@@ -138,13 +138,12 @@ describe("lane layouts", () => {
     }
   }, 120_000);
 
-  it("on the real lap lanes are continuous: no input, the runner only moves inside a blend or a taper", () => {
+  it("on the real lap lanes are continuous: no input, the runner only moves inside a boundary blend", () => {
     const course = realCourse();
     setCourse(course);
     try {
       const track = course.track;
       const world = new BoxSet([]);
-      const ms = merges(track);
       const L = track.lapLength;
       const near = (s: number): boolean => {
         const w = ((s % L) + L) % L;
@@ -152,12 +151,12 @@ describe("lane layouts", () => {
         // (the blends are sized for the fastest lap's planned speed: ≤ 31.5 m/s)
         // (next to a short stretch — a ring clipped at a corner — the blend lies mostly on the long
         // side, up to its whole length)
-        const half = Math.max(BLEND_LENGTH / 2, (BLEND_TIME * 31.5) / 2, (1.5 * 1.5 * 31.5) / (2 * BLEND_RATE)) + 0.5;
+        // (a lane's centre shifts by up to ~3 m at a boundary: a car lane becoming a pavement, a ring)
+        const half = Math.max(BLEND_LENGTH / 2, (BLEND_TIME * 31.5) / 2, (1.5 * 3 * 31.5) / (2 * BLEND_RATE)) + 0.5;
         const short = (t: (typeof track.transitions)[number]): boolean =>
           [t.fromIndex, t.toIndex].some((k) => track.stretches[k]!.toS - track.stretches[k]!.fromS < 6 * half);
         const reach = (t: (typeof track.transitions)[number]): number => (short(t) ? 2 * half : half);
-        if (track.transitions.some((t) => Math.abs(w - t.s) < reach(t) || Math.abs(w - t.s - L) < reach(t))) return true;
-        return ms.some((m) => w > m.s0 - 0.5 && w < m.s1 + 0.5);
+        return track.transitions.some((t) => Math.abs(w - t.s) < reach(t) || Math.abs(w - t.s - L) < reach(t));
       };
       const failures: string[] = [];
       const start = layoutAt(0);
@@ -172,70 +171,11 @@ describe("lane layouts", () => {
           if (s.lane < 0 || s.lane >= lay.offsets.length) failures.push(`lane ${lane0}: index ${s.lane} out of range at ${s.p.toFixed(1)}`);
           const v = Math.abs(s.x - x0) / TICK;
           if (v > 3.2) failures.push(`lane ${lane0}: ${v.toFixed(2)} m/s sideways at ${s.p.toFixed(1)}`);
-          if (v > 1e-6 && !near(s.p)) failures.push(`lane ${lane0}: moved at ${s.p.toFixed(1)} outside blends and tapers`);
+          if (v > 1e-6 && !near(s.p)) failures.push(`lane ${lane0}: moved at ${s.p.toFixed(1)} outside the blends`);
           if (failures.length > 5) break;
         }
       }
       expect(failures).toEqual([]);
-    } finally {
-      setCourse(null);
-    }
-  }, 120_000);
-
-  it("lane endings are merges: a runner who stays in an ending lane is carried smoothly onto its target", () => {
-    const course = realCourse();
-    setCourse(course);
-    try {
-      const track = course.track;
-      const world = new BoxSet([]);
-      const L = track.lapLength;
-      const ms = merges(track).filter((x) => !x.opens);
-      // (lanes now flow through the rings 1:1: only the real endings remain)
-      expect(ms.length).toBeGreaterThanOrEqual(5);
-      // Avenida Joaquín Costa: the other direction's lane (opp-1, on the right) closes into the
-      // runner's own-1 before the one-lane ring of Plaza de los Reyes Católicos.
-      const ring = track.roundabouts.find((r) => r.id === "rb-plaza-de-los-reyes-catolicos")!.entryS;
-      const pr = ms.filter((m) => Math.abs(m.end - ring) < 2);
-      const ids = track.stretches[pr[0]!.fromStretch]!.layout.ids;
-      const opp1 = pr.find((m) => ids[m.lane] === "opp-1")!;
-      expect(ids[opp1.into]).toBe("own-1");
-      // (one geometry for every lap, sized for the fastest: MERGE_TIME s at its planned speed)
-      expect(opp1.s1 - opp1.s0).toBeGreaterThanOrEqual(MERGE_LENGTH);
-      const report: string[] = [];
-      for (const lap of [0, 1, 2, 3]) {
-        for (const m of ms) {
-          const st = track.stretches[m.fromStretch]!;
-          const lay = st.layout;
-          // Never into the other direction's lanes, except one of them merging into its neighbour first.
-          if (lay.ids[m.into]!.startsWith("opp-")) expect(lay.ids[m.lane]!.startsWith("opp-")).toBe(true);
-          let from = lap * L + Math.max(st.fromS + 8, m.s0 - 30);
-          // (a ring lane still opening is not there yet: start where the runner can be in it)
-          while (!laneOpenAt(track, m.lane, from) && from < lap * L + m.s1) from += 0.5;
-          if (from >= lap * L + m.s1) continue;
-          const s = createPlayer(from, m.lane, lay);
-          const ev = createEvents();
-          let vmax = 0;
-          let x0 = s.x;
-          const own = lay.offsets[m.lane]!;
-          while (s.p < lap * L + m.end + 8) {
-            s.speed = speedAt(s.p);
-            stepPlayer(s, [], TICK, world, ev);
-            // One geometry for every lap: nothing moves the runner before the drawn taper starts
-            // (the HUD and the barriers count down to the same s0).
-            if (s.p < lap * L + m.s0 - 0.5 && s.p > lap * L + st.fromS + 15 && m.s0 >= st.fromS) expect(Math.abs(s.x - own), `lap ${lap + 1} ${lay.ids[m.lane]} at ${(s.p - lap * L).toFixed(1)}`).toBeLessThan(0.01);
-            const step = Math.abs(s.x - x0);
-            vmax = Math.max(vmax, step / TICK);
-            x0 = s.x;
-          }
-          // Ended exactly on (the continuation of) the target lane, which is not the other direction's.
-          const after = layoutAt(s.p);
-          expect(s.x, `lane ${lay.ids[m.lane]} ending at ${m.end.toFixed(0)} lap ${lap} now ${(after as { ids?: readonly string[] }).ids?.[s.lane]} at ${s.p.toFixed(1)}`).toBeCloseTo(laneOffsetAt(track, s.lane, s.p), 6);
-          expect((after as { ids?: readonly string[] }).ids?.[s.lane]?.startsWith("opp-")).toBe(false);
-          expect(vmax, `lap ${lap + 1}: lane ${lay.ids[m.lane]} ending at ${m.end.toFixed(0)}`).toBeLessThan(2.7);
-          report.push(`${lay.ids[m.lane]}@${m.end.toFixed(0)}: ${vmax.toFixed(2)}`);
-        }
-      }
-      void report;
     } finally {
       setCourse(null);
     }

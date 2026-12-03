@@ -404,11 +404,6 @@ export type GameEvent =
    * far ahead it ends (metres), so the hint can stay up until the turn is finished.
    */
   | { type: "turn"; direction: "left" | "right" | "straight"; roundabout: boolean; street: string | null; distance: number; endDistance?: number }
-  /**
-   * The runner's lane tapers into its neighbour within ~120 m (it merges smoothly over its last
-   * 60 m if the runner stays in it): the lane that carries on is on this side.
-   */
-  | { type: "lane-ends"; side: "left" | "right" }
   | { type: "gameover"; summary: RunSummary };
 
 export interface HudSnapshot {
@@ -431,12 +426,10 @@ export interface HudSnapshot {
   /** Real name of the street the runner is on (null on unnamed links and roundabouts). */
   street?: string | null;
   /**
-   * The runnable lanes here (left to right) and which one the runner is in, so the shell never
-   * draws a lane that does not exist; `ending` = metres until the runner's lane starts tapering
-   * into its neighbour (0 while it tapers, null if it continues), `kinds` =
-   * road/sidewalk/median/pedestrian per lane.
+   * The runnable lanes here (left to right; always three on the real lap) and which one the
+   * runner is in, `kinds` = road/sidewalk/median/pedestrian per lane.
    */
-  lanes?: { count: number; index: number; kinds: readonly string[]; ending: number | null };
+  lanes?: { count: number; index: number; kinds: readonly string[] };
 }
 
 /** Supplied by the shell (from save data) when the game is created; read at the start of each run. */

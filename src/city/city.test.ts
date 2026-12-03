@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { validateCity, CityDataError, type CityData } from "./data";
 import { createTrack, createFrame, smoothPassesFor, wallClearance } from "./track";
-import { sectionLayout, type LaneLayout } from "./lanes";
+import { LANES, LANE_MIN, sectionLayout, type LaneLayout } from "./lanes";
 import { formatLayoutTable } from "./print-layouts";
 import {
   bucketByChunk,
@@ -194,39 +194,34 @@ describe("zones and sections", () => {
   });
 });
 
-const KNOWN_IDS = new Set(["own-1", "own-2", "own-3", "opp-1", "opp-2", "median", "walk-L", "walk-R", "ped-1", "ped-2", "ped-3", "ring-2", "ring-3"]);
+const KNOWN_IDS = new Set(["own-1", "own-2", "own-3", "opp-1", "opp-2", "median", "walk-L", "walk-L2", "walk-R", "ped-1", "ped-2", "ped-3", "ring-2"]);
 
 const checkLayout = (l: LaneLayout, where: string, withTraffic = false): void => {
   const n = l.offsets.length;
-  expect(n, where).toBeGreaterThanOrEqual(2);
-  expect(n, where).toBeLessThanOrEqual(4);
-  expect(l.ids.includes("median"), `${where}: medians are never runnable`).toBe(false);
-  // Pavement lanes only to reach 3 lanes.
-  const road = l.kinds.filter((k) => k === "road").length;
-  if (road >= 3) expect(l.kinds.includes("sidewalk"), where).toBe(false);
+  // Always three lanes (issue #47).
+  expect(n, where).toBe(LANES);
   expect(l.widths.length).toBe(n);
   expect(l.flow.length).toBe(n);
   expect(l.kinds.length).toBe(n);
+  // Pavement only to make up three lanes.
+  const road = l.kinds.filter((k) => k === "road").length;
+  if (road >= 3) expect(l.kinds.includes("sidewalk"), where).toBe(false);
   for (let i = 0; i < n; i++) {
-    const kind = l.kinds[i];
-    if (kind === "road") expect(l.flow[i], where).not.toBe(0);
+    expect(l.widths[i]!, `${where} lane ${i} width`).toBeGreaterThanOrEqual(LANE_MIN - 0.01);
+    if (l.kinds[i] === "road") expect(l.flow[i], where).not.toBe(0);
     else expect(l.flow[i], where).toBe(0);
     if (i > 0) {
       const gap = l.offsets[i]! - l.offsets[i - 1]!;
-      expect(gap, where).toBeGreaterThan(0);
       expect(gap, where).toBeGreaterThanOrEqual((l.widths[i]! + l.widths[i - 1]!) / 2 - 0.02);
     }
   }
   expect(l.gaps.length).toBe(n - 1);
   for (let i = 1; i < n; i++) expect(l.gaps[i - 1]!).toBeCloseTo(l.offsets[i]! - l.offsets[i - 1]!, 1);
-  // Runnable lanes never sit on a median strip unless they are median lanes.
+  // Runnable lanes sit on a median strip exactly when they are median lanes.
   for (let i = 0; i < n; i++) {
     const onMedian = l.median.some((m) => l.offsets[i]! > m.from && l.offsets[i]! < m.to);
     expect(onMedian, where).toBe(l.kinds[i] === "median");
   }
-  // Two lanes only on narrow pedestrian streets, on single-lane rings / one-lane carriageways, or on
-  // a two-lane ring entered from a one-lane street.
-  if (n === 2) expect(l.kinds.every((k) => k === "pedestrian") || ["own-1,walk-R", "walk-L,own-1", "own-1,ring-2"].includes(l.ids.join()), where).toBe(true);
   expect(new Set(l.ids).size, where).toBe(n);
   for (const id of l.ids) expect(KNOWN_IDS.has(id), `${where} ${id}`).toBe(true);
   // Kinds and flows follow from the ids: our carriageway and the ring come towards the runner
@@ -237,9 +232,6 @@ const checkLayout = (l: LaneLayout, where: string, withTraffic = false): void =>
     expect(l.kinds[i], where).toBe(kind);
     expect(l.flow[i], `${where} ${id}`).toBe(id.startsWith("own-") || id.startsWith("ring-") ? ours : id.startsWith("opp-") ? -ours : 0);
   });
-  // own-1 is the kerb lane, always on the centreline.
-  const own1 = l.ids.indexOf("own-1");
-  if (own1 >= 0) expect(l.offsets[own1]!, where).toBe(0);
   expect(l.left).toBeCloseTo(l.offsets[0]! - l.widths[0]! / 2, 1);
   expect(l.right).toBeCloseTo(l.offsets[n - 1]! + l.widths[n - 1]! / 2, 1);
   // Road lanes lie on a carriageway of their direction.
@@ -252,7 +244,7 @@ const checkLayout = (l: LaneLayout, where: string, withTraffic = false): void =>
   }
 };
 
-describe("lane layouts", () => {
+describe("lane layouts: always three lanes (issue #47)", () => {
   it("stretches are consecutive, cover the lap and are valid", () => {
     const st = track.stretches;
     expect(st[0]!.fromS).toBe(0);
@@ -262,18 +254,46 @@ describe("lane layouts", () => {
       checkLayout(st[i]!.layout, `stretch ${st[i]!.fromS}`, st[i]!.section.traffic === 1 && !st[i]!.section.roundabout);
       expect(track.layoutAt((st[i]!.fromS + st[i]!.toS) / 2)).toBe(st[i]!.layout);
     }
-    // Every raw section layout is valid too.
-    for (const sec of city.sections) checkLayout(sectionLayout(sec), `section ${sec.fromS}`, sec.traffic === 1);
+    // Every raw section layout is valid too, and follows the pipeline's composition.
+    for (const sec of city.sections) {
+      const l = sectionLayout(sec);
+      checkLayout(l, `section ${sec.fromS}`, sec.traffic === 1);
+      if (!sec.roundabout) expect(l.kinds, `section ${sec.fromS}`).toEqual(sec.runLanes);
+      // Off the rings our kerb lane is on the centreline (before any wall fitting).
+      const own1 = l.ids.indexOf("own-1");
+      if (own1 >= 0) expect(l.offsets[own1]!, `section ${sec.fromS}`).toBe(0);
+    }
+  });
+
+  it("three lanes at every metre of the lap and through every roundabout", () => {
+    for (let s = 0; s < lap; s += 1) expect(track.layoutAt(s).offsets.length, `s ${s}`).toBe(LANES);
+    for (const rb of track.roundabouts) {
+      for (let s = rb.arcFromS; s <= rb.arcToS; s += 0.5) expect(track.layoutAt(s).offsets.length, `${rb.id} at ${s}`).toBe(LANES);
+    }
+  });
+
+  it("the composition: one car lane gets two pavement lanes, two get one, pedestrian ways three", () => {
+    const at = (name: string, pick?: (x: (typeof city.sections)[number]) => boolean): LaneLayout => track.layoutAt(sOf(name, pick));
+    // Two car lanes + the kerb-side pavement.
+    expect(at("Avenida de Elvas").kinds).toEqual(["sidewalk", "road", "road"]);
+    expect(at("Avenida Miguel Ángel Celdrán Matute").ids).toEqual(["walk-L", "own-1", "opp-1"]);
+    // One car lane: a pavement either side (Avenida de Huelva's corner, issue #47's funnel).
+    expect(at("Avenida Enrique Segura Otaño").ids).toEqual(["walk-L", "own-1", "walk-R"]);
+    // A one-lane carriageway of a dual avenue: the median strip is the second pavement lane.
+    expect(at("Avenida Adolfo Díaz Ambrona", (x) => x.dual && x.lanes === 1).ids).toEqual(["walk-L", "own-1", "median"]);
+    // Pedestrian streets and the footbridge: three pedestrian lanes.
+    for (const s of [sOf("Paseo San Francisco"), sOf("Calle San Juan"), (marks.puentePalmasStart + marks.puentePalmasEnd) / 2]) {
+      expect(track.layoutAt(s).kinds, `s ${s}`).toEqual(["pedestrian", "pedestrian", "pedestrian"]);
+    }
   });
 
   it("stabilises: only rings (or stretches boxed in by rings) are short, neighbours differ", () => {
     const st = track.stretches;
-    const isRingStretch = (x: (typeof st)[number]): boolean => x.layout.ids.every((id) => id.startsWith("own-") || id.startsWith("ring-") || id === "walk-L");
     for (let i = 0; i < st.length; i++) {
       const a = st[i]!;
       const len = a.toS - a.fromS;
       const seam = a.fromS === 0 || a.toS === lap;
-      if (len < 120 && !seam) expect(isRingStretch(a) || a.section.roundabout !== null, `short stretch at ${a.fromS}`).toBe(true);
+      if (len < 120 && !seam) expect(a.section.roundabout !== null || a.layout.ids.includes("ring-2"), `short stretch at ${a.fromS}`).toBe(true);
       if (i > 0) expect(st[i - 1]!.layout.id, `same layout at ${a.fromS}`).not.toBe(a.layout.id);
     }
     const byId = new Map<string, LaneLayout>();
@@ -305,7 +325,7 @@ describe("lane layouts", () => {
     }
   });
 
-  it("wide medians: never runnable; avenues are own lanes plus the pavement", () => {
+  it("medians: the other carriageway never offers lanes; only a one-lane carriageway's median carries one", () => {
     const sin = city.sections.filter((x) => x.name === "Avenida Sinforiano Madroñero" && x.dual).map((x) => (x.fromS + x.toS) / 2);
     const adolfo22 = sOf("Avenida Adolfo Díaz Ambrona", (x) => x.dual && x.lanes === 2);
     for (const s of [...sin, sOf("Avenida María Auxiliadora"), sOf("Avenida de Elvas"), adolfo22]) {
@@ -315,144 +335,67 @@ describe("lane layouts", () => {
       expect(l.median.length, `s ${s}`).toBe(1); // still drawn
       expect(l.carriageways.some((c) => c.flow === 1 && c.from > l.right), `s ${s}`).toBe(true);
     }
-    // One-lane carriageway of a dual avenue: nothing runnable on the right (the median).
-    expect(track.layoutAt(sOf("Avenida Adolfo Díaz Ambrona", (x) => x.dual && x.lanes === 1)).ids).toEqual(["walk-L", "own-1"]);
+    const one = track.layoutAt(sOf("Avenida Adolfo Díaz Ambrona", (x) => x.dual && x.lanes === 1));
+    const med = one.median[0]!;
+    const k = one.ids.indexOf("median");
+    // On the median, clear of both kerbs.
+    expect(one.offsets[k]! - one.widths[k]! / 2).toBeGreaterThanOrEqual(med.from + 0.29);
+    expect(one.offsets[k]! + one.widths[k]! / 2).toBeLessThanOrEqual(med.to - 0.29);
     const base = city.sections.find((x) => x.name === "Avenida de Elvas" && x.dual)!;
     expect(sectionLayout({ ...base, medianKind: "barrier" }).ids).toEqual(["walk-L", "own-1", "own-2"]);
     // Even a narrow crossable median: the other carriageway never offers lanes.
     const narrow = sectionLayout({ ...base, medianKind: "kerb", medianWidth: 1.5 });
     expect(narrow.ids).toEqual(["walk-L", "own-1", "own-2"]);
     expect(narrow.median[0]!.to - narrow.median[0]!.from).toBeCloseTo(1.5, 2);
-    for (const st of track.stretches) expect(st.layout.ids.includes("median")).toBe(false);
+    for (const st of track.stretches) if (st.layout.ids.includes("median")) expect(st.section.lanes, `median lane at ${st.fromS}`).toBe(1);
   });
 
-  it("lanes are stable across every transition", () => {
+  it("lane i continues as lane i across every boundary; traffic flips only where the lap meets a one-way street run with its traffic", () => {
     let checked = 0;
+    let maxShift = 0;
     for (const t of track.transitions) {
       const a = track.stretches[t.fromIndex]!.layout;
       const b = track.stretches[t.toIndex]!.layout;
-      expect(t.map.length).toBe(a.ids.length);
-      const targets = t.map.filter((x): x is number => x !== null);
-      expect(new Set(targets).size).toBe(targets.length);
-      expect([...targets, ...t.begins].sort()).toEqual(b.ids.map((_, j) => j));
-      a.ids.forEach((id, i) => {
-        const j = t.map[i];
-        if (j === null || j === undefined) return;
-        const moved = Math.abs(b.offsets[j]! - a.offsets[i]!);
-        if (b.ids[j] === id) expect(moved, `${id} at ${t.s}`).toBeLessThan(1.0);
-        else expect(moved, `${id}→${b.ids[j]!} at ${t.s}`).toBeLessThanOrEqual(ringEdge(t) ? 2.0 : 1.5);
+      expect(t.flowChanges).toEqual(a.flow.flatMap((f, i) => (b.flow[i] !== f ? [i] : [])));
+      for (let i = 0; i < LANES; i++) {
+        maxShift = Math.max(maxShift, Math.abs(b.offsets[i]! - a.offsets[i]!));
         // Off the rings a road lane only swaps traffic direction where the lap goes from a two-way
-        // street onto a one-way street it follows with the traffic (or back); flow changes are listed.
-        if (!ringEdge(t) && a.flow[i] !== 0 && b.flow[j] !== 0 && a.flow[i] !== b.flow[j]) {
+        // street onto a one-way street it follows with the traffic (or back).
+        if (!ringEdge(t) && a.flow[i] !== 0 && b.flow[i] !== 0 && a.flow[i] !== b.flow[i]) {
           const sa = track.stretches[t.fromIndex]!.section;
           const sb = track.stretches[t.toIndex]!.section;
-          expect(sa.traffic === 1 || sb.traffic === 1, `${id} swaps traffic direction at ${t.s}`).toBe(true);
+          expect(sa.traffic === 1 || sb.traffic === 1, `lane ${i} swaps traffic direction at ${t.s}`).toBe(true);
         }
-        expect(t.flowChanges.includes(i), `${id} flow change at ${t.s}`).toBe(b.flow[j] !== a.flow[i]);
         checked++;
-      });
-      // A lane id present on both sides is the same lane.
-      if (!ringEdge(t)) {
-        a.ids.forEach((id, i) => {
-          if (b.ids.includes(id)) expect(t.map[i]).toBe(b.ids.indexOf(id));
-        });
       }
     }
     expect(checked).toBeGreaterThan(30);
+    // (a car lane turning into a pavement lane, a street shifted off its wall: a few metres at most;
+    // the engine blends it, lanes.test.ts checks the runner's sideways speed)
+    expect(maxShift).toBeLessThan(3.2);
   });
 
-  it("rings keep their real lanes, continuous with the approach, clear of the island", () => {
+  it("rings: the pavement and two ring lanes, all coming towards the runner, clear of the island", () => {
     expect(track.roundabouts.length).toBe(city.roundabouts.length);
     const f = createFrame();
     const p = { x: 0, y: 0, z: 0 };
     for (const rb of track.roundabouts) {
       expect(rb.stretchIndices.length, rb.id).toBeGreaterThan(0);
       const on = track.layoutAt((rb.entryS + rb.exitS) / 2);
-      const road = on.ids.filter((id) => id.startsWith("own-") || id.startsWith("ring-"));
-      expect(on.ids.every((id) => id.startsWith("own-") || id.startsWith("ring-") || id === "walk-L"), rb.id).toBe(true);
+      expect(on.ids, rb.id).toEqual(["walk-L", "own-1", "ring-2"]);
       // Clockwise, against the ring traffic: every ring lane comes towards the runner.
-      on.ids.forEach((id, k) => expect(on.flow[k], `${rb.id} ${id}`).toBe(on.kinds[k] === "road" ? -1 : 0));
+      expect(on.flow, rb.id).toEqual([0, -1, -1]);
       expect(rb.sweep, rb.id).toBeLessThan(0);
-      expect(road.length, rb.id).toBeGreaterThanOrEqual(1);
-      expect(road.length, rb.id).toBeLessThanOrEqual(rb.lanes);
-      // Lanes flow through 1:1: every ring lane continues from the approach (none begins in the arc).
-      const i = rb.stretchIndices[0]!;
-      const tIn = track.transitions.find((t) => t.toIndex === i);
-      if (tIn) expect(tIn.begins, `${rb.id} lanes beginning on the ring`).toEqual([]);
-      // Shifts at the ring boundaries ≤ 0.3 m unless the island forces the ring lane outward.
-      let dMin = Infinity;
-      for (let s = rb.entryS; s <= rb.exitS; s += 0.5) {
-        track.frameAt(s, f);
-        dMin = Math.min(dMin, Math.hypot(f.x - rb.cx, f.z - rb.cz));
-      }
-      const R = track.stretches[i]!.layout;
-      const tOut = track.transitions.find((t) => t.fromIndex === i);
-      for (const t of [tIn, tOut]) {
-        if (!t) continue;
-        const a = track.stretches[t.fromIndex]!.layout;
-        const b = track.stretches[t.toIndex]!.layout;
-        t.map.forEach((j, k) => {
-          if (j === null) return;
-          if (a.kinds[k] === "pedestrian" || b.kinds[j] === "pedestrian") return; // narrow streets: geometry-limited
-          const ringLane = t.toIndex === i ? j : k;
-          const islandBound = dMin - R.offsets[ringLane]! - R.widths[ringLane]! / 2 <= rb.rInner + 0.3 + 0.15;
-          const shift = Math.abs(b.offsets[j]! - a.offsets[k]!);
-          if (!islandBound) expect(shift, `${rb.id} ${a.ids[k]!}→${b.ids[j]!}`).toBeLessThanOrEqual(0.31);
-        });
-      }
-      expect(on.offsets[on.ids.indexOf("own-1")]).toBe(0);
-      // Own lanes continue from the approach within 1 m.
-      const before = track.layoutAt(rb.entryS - 1);
-      for (const id of on.ids) {
-        const j = before.ids.indexOf(id);
-        if (j >= 0 && id.startsWith("own-")) expect(Math.abs(before.offsets[j]! - on.offsets[on.ids.indexOf(id)]!), `${rb.id} ${id}`).toBeLessThan(1);
-      }
-      // No lane inside the island (+0.3 m) anywhere on the arc.
+      // No ring lane inside the island (+0.3 m) anywhere on the arc.
       for (let s = rb.entryS + 0.5; s < rb.exitS; s += 2) {
         track.frameAt(s, f);
         const l = track.layoutAt(s);
         l.ids.forEach((id, i) => {
-          if (l.kinds[i] !== "road") return;
           track.toWorld(s, l.offsets[i]! + l.widths[i]! / 2, 0, p);
           expect(Math.hypot(p.x - rb.cx, p.z - rb.cz), `${rb.id} ${id} at ${s}`).toBeGreaterThanOrEqual(rb.rInner + 0.3 - 0.05);
         });
       }
     }
-  });
-
-  it("every lane that ends is announced by laneEndsAhead from 60 m before", () => {
-    const N = track.stretches.length;
-    const prevT = new Map<number, (typeof track.transitions)[number]>();
-    for (const t of track.transitions) prevT.set(t.toIndex, t);
-    let ends = 0;
-    let shortLived = 0;
-    for (const t of track.transitions) {
-      t.map.forEach((j, lane) => {
-        if (j !== null) return;
-        ends++;
-        // Walk back up to 60 m, following the lane through earlier transitions.
-        let si = t.fromIndex;
-        let li: number | null = lane;
-        for (let d = 0.5; d <= 60; d += 2.5) {
-          const s = t.s === 0 ? lap - d : t.s - d;
-          const want = track.stretchIndexAt(s);
-          while (si !== want && li !== null) {
-            const back = prevT.get(si);
-            if (back) li = back.map.indexOf(li) >= 0 ? back.map.indexOf(li) : null;
-            si = (si - 1 + N) % N;
-          }
-          if (li === null) {
-            if (!track.stretches[t.fromIndex]!.layout.ids[lane]!.startsWith("ring-")) shortLived++;
-            break;
-          }
-          expect(track.laneEndsAhead(s, li), `lane ${track.stretches[t.fromIndex]!.layout.ids[lane]!} ending at ${t.s}, ${d} m before`).toBeCloseTo(d, 1);
-        }
-      });
-    }
-    expect(ends).toBeGreaterThan(5);
-    expect(shortLived).toBe(0);
-    // A lane that continues: own-1 on Puente Real.
-    expect(track.laneEndsAhead(300, track.layoutAt(300).ids.indexOf("own-1"))).toBeNull();
   });
 
   it("lanes fit between the real walls, except in short listed pinches", () => {
@@ -472,11 +415,13 @@ describe("lane layouts", () => {
     const total = track.pinches.reduce((a, p) => a + p.toS - p.fromS, 0);
     if (env?.["PRINT_LAYOUTS"]) console.log(`pinches (${total} m):`, JSON.stringify(track.pinches));
     // Pinches caused by buildings the pipeline itself flags as reaching into the carriageway
-    // (corner cuts, data errors) cannot be solved by the layout; the rest stays within ~40 m.
+    // (corner cuts, data errors) cannot be solved by the layout; the rest stays short.
     const unflagged = track.pinches.filter((p) => !p.flagged).reduce((a, p) => a + p.toS - p.fromS, 0);
-    expect(unflagged).toBeLessThanOrEqual(40);
-    expect(total).toBeLessThanOrEqual(75);
-    for (const p of track.pinches) expect(p.toS - p.fromS).toBeLessThan(25);
+    // (the old town is narrower than three LANE_MIN lanes in places: Calle San Juan 3995-4039 m is
+    // 3.6-3.8 m between the OSM walls; its lanes reach up to 0.45 m past them, the runner does not)
+    expect(unflagged).toBeLessThanOrEqual(130);
+    for (const p of track.pinches) if (!p.flagged && p.toS - p.fromS >= 6) expect(p.intrusion, `pinch at ${p.fromS}`).toBeLessThanOrEqual(0.5);
+    for (const p of track.pinches) if (p.flagged) expect(p.toS - p.fromS).toBeLessThan(25);
   });
 
   it("turns: every roundabout pass is one turn; turnAhead looks 150 m ahead", () => {
@@ -525,15 +470,18 @@ describe("lane layouts", () => {
     const two = sectionLayout(base);
     expect(two.ids).toEqual(["walk-L", "own-1", "opp-1"]);
     expect(two.flow).toEqual([0, -1, 1]);
-    expect(sectionLayout({ ...base, oneway: true, traffic: -1, lanes: 1, width: 3 }).ids).toEqual(["walk-L", "own-1", "walk-R"]);
-    expect(sectionLayout({ ...base, oneway: true, traffic: -1, lanes: 2, width: 6 }).ids).toEqual(["walk-L", "own-1", "own-2"]);
+    const one: typeof base = { ...base, oneway: true, traffic: -1, lanes: 1, width: 3, runLanes: ["sidewalk", "road", "sidewalk"] };
+    expect(sectionLayout(one).ids).toEqual(["walk-L", "own-1", "walk-R"]);
+    expect(sectionLayout({ ...one, lanes: 2, width: 6, runLanes: ["sidewalk", "road", "road"] }).ids).toEqual(["walk-L", "own-1", "own-2"]);
     // A one-way street the lap follows with the traffic.
-    expect(sectionLayout({ ...base, oneway: true, traffic: 1, lanes: 1, width: 3 }).flow).toEqual([0, 1, 0]);
-    expect(sectionLayout({ ...base, lanes: 4, width: 13 }).ids).toEqual(["own-1", "own-2", "opp-1", "opp-2"]);
-    expect(sectionLayout({ ...base, lanes: 3, width: 9.75 }).ids).toEqual(["own-1", "own-2", "opp-1"]);
-    const narrowPed = sectionLayout({ ...base, pedestrian: true, lanes: 0, clearance: 3.8, facadeWidth: 4.4, width: 3 });
-    expect(narrowPed.ids).toEqual(["ped-1", "ped-2"]);
-    expect(narrowPed.widths[0]!).toBeGreaterThanOrEqual(1.5);
+    expect(sectionLayout({ ...one, traffic: 1 }).flow).toEqual([0, 1, 0]);
+    // Three car lanes or more: three car lanes.
+    expect(sectionLayout({ ...base, lanes: 4, width: 13, runLanes: ["road", "road", "road"] }).ids).toEqual(["own-1", "own-2", "opp-1"]);
+    expect(sectionLayout({ ...base, oneway: true, lanes: 3, width: 9.75, runLanes: ["road", "road", "road"] }).ids).toEqual(["own-1", "own-2", "own-3"]);
+    // A narrow pedestrian street: three narrow lanes, never fewer.
+    const narrowPed = sectionLayout({ ...base, pedestrian: true, lanes: 0, clearance: 3.8, facadeWidth: 4.4, width: 3, runLanes: ["pedestrian", "pedestrian", "pedestrian"] });
+    expect(narrowPed.ids).toEqual(["ped-1", "ped-2", "ped-3"]);
+    expect(narrowPed.widths[0]!).toBeGreaterThanOrEqual(LANE_MIN);
   });
 });
 

@@ -31,7 +31,7 @@ import {
   type PlayerState,
 } from "./player";
 import { getCourse } from "./course";
-import { laneMergeAhead, laneOpenAt, layoutAt, type LayoutFn } from "./lanes";
+import { layoutAt, type LayoutFn } from "./lanes";
 import { obstacleCentre, pickupD, type PickupSpawn } from "./spawns";
 import { TrackGenerator } from "./track";
 import { footprintOf } from "./traffic";
@@ -103,10 +103,8 @@ export const ENDING_TIME = 1.25;
 const GENERATE_AHEAD = 760;
 /** Oncoming vehicles in your lane flash and honk this many seconds before they would reach you. */
 export const HORN_TIME = 1.7;
-/** Turns are announced this far ahead (m); lane endings this far before their taper starts (earlier
- *  than turns: the lane count changing is announced before the first arrow board, issue #40). */
+/** Turns are announced this far ahead (m). */
 export const TURN_NOTICE = 120;
-export const LANE_END_NOTICE = 200;
 
 export const SCORE = {
   perMetre: 1,
@@ -358,9 +356,6 @@ export class Run {
     for (let d = from; d <= to; d += 3.3) {
       const layout = this.layoutFn(d);
       lane = Math.min(lane, layout.offsets.length - 1);
-      // Not over a lane that is tapering away (it would move under the line of bellotas).
-      const course = getCourse();
-      if (course && this.layoutFn === layoutAt && (!laneOpenAt(course.track, lane, d) || laneMergeAhead(course.track, lane, d, 0) !== null)) continue;
       list.push({ id: this.airIds++, kind: "bellota", lane, x: this.boxes.laneX(lane, d), d, y: FLIGHT_HEIGHT + 0.9 });
       if (--left <= 0) {
         // Neighbouring lanes reachable in flight (not across a median: the bridge cables).
@@ -681,19 +676,12 @@ export class Run {
 
   /** Real street name at the runner (null on unnamed links and roundabouts). */
   street: string | null = null;
-  /** The turn announced last (unbounded start and end), and the lane taper already announced. */
+  /** The turn announced last (unbounded start and end). */
   private announcedTurn: { s: number; end: number } | null = null;
-  private announcedEnd = -Infinity;
-  /**
-   * Metres until the runner's lane starts tapering into its merge target (0 while it tapers,
-   * null when it continues), for the HUD.
-   */
-  laneEnding: number | null = null;
 
   /**
    * Guidance for the shell: a "turn" event for the next bend or roundabout only (TURN_NOTICE m
-   * ahead, or as soon as the previous announced one is finished), and a "lane-ends" event
-   * LANE_END_NOTICE m before the runner's lane starts tapering (with the side of its target).
+   * ahead, or as soon as the previous announced one is finished).
    */
   private updateGuides(): void {
     const course = getCourse();
@@ -721,17 +709,6 @@ export class Run {
           distance: Math.max(0, Math.round(next.s - s.p)), endDistance: Math.round(next.end - s.p),
         });
       }
-    }
-    const layout = this.layoutFn(s.p);
-    if (s.lane < 0 || s.lane >= layout.offsets.length) {
-      this.laneEnding = null;
-      return;
-    }
-    const merge = laneMergeAhead(course.track, s.lane, s.p, 400);
-    this.laneEnding = merge ? Math.max(0, merge.s0 - s.p) : null;
-    if (merge && merge.s0 - s.p <= LANE_END_NOTICE && Math.abs(merge.s0 - this.announcedEnd) > 5) {
-      this.announcedEnd = merge.s0;
-      this.cfg.emit({ type: "lane-ends", side: merge.side < 0 ? "left" : "right" });
     }
   }
 

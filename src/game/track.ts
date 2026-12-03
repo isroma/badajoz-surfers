@@ -10,8 +10,8 @@
  * there, so the traffic can flow; street clutter goes in the other lanes.
  */
 import { OBSTACLE_DEFS, POWERUPS, type PowerupKind, type TutorialAction, type ZoneId } from "../contracts";
-import { PASSAGE_PICKUP_Y, getCourse, tableAt, inPassage, inRange, mapLane, underArch, type Course } from "./course";
-import { centreLane, laneOffset, laneOffsetAt, laneOpenAt, laneShownAt, layoutAt, merges, nearestLane, nextOffsetChange, type LaneLayout, type LayoutFn } from "./lanes";
+import { PASSAGE_PICKUP_Y, getCourse, tableAt, inPassage, inRange, underArch, type Course } from "./course";
+import { centreLane, laneOffset, laneOffsetAt, layoutAt, nearestLane, nextOffsetChange, type LaneLayout, type LayoutFn } from "./lanes";
 import {
   FINALE_RUN_UP,
   PATTERNS,
@@ -46,74 +46,6 @@ import {
   type ZoneSpan,
 } from "./tuning";
 
-/** A lane that ends is closed to the generator this far before its end (≥ 80 m: the art tapers it over 60 m). */
-const LANE_CLOSE_AHEAD = 160;
-/** No obstacle and no pickup in a tapering lane's last metres (up to where it is gone)... */
-export const MERGE_CLOSED = 80;
-/** ...and none in its merge target from this far before the merge end to this far after it. */
-export const TARGET_CLEAR_BEFORE = 40;
-export const TARGET_CLEAR_AFTER = 25;
-
-/** A stretch of one lane closed to the generator (lap-relative s, lateral centre x). */
-export interface Closure {
-  from: number;
-  to: number;
-  x: number;
-  /** The ending lane itself (true): moving vehicles may not even drive through its taper... */
-  ending: boolean;
-  /** ...which starts here. */
-  taper: number;
-}
-
-const closuresByTrack = new WeakMap<object, Closure[]>();
-
-/** The lane closures of the real lap's merges (see lanes.ts `merges`). */
-export function mergeClosures(course: Course): readonly Closure[] {
-  const track = course.track;
-  const known = closuresByTrack.get(track);
-  if (known) return known;
-  const out: Closure[] = [];
-  const st = track.stretches;
-  for (const m of merges(track)) {
-    if (m.opens) {
-      // A lane still opening is not there yet: nothing in it.
-      const x = st[m.fromStretch]!.layout.offsets[m.lane] ?? 0;
-      out.push({ from: m.s0, to: m.s1 + 5, x, ending: true, taper: m.s0 });
-      continue;
-    }
-    const lay = st[m.fromStretch]!.layout;
-    out.push({ from: Math.min(m.s1 - MERGE_CLOSED, m.s0 - 10), to: m.end, x: lay.offsets[m.lane] ?? 0, ending: true, taper: m.s0 });
-    if (m.s0 < st[m.fromStretch]!.fromS) {
-      // The taper starts on the lane this one continues from, in the stretch before.
-      const k = m.fromStretch;
-      const kp = (k - 1 + st.length) % st.length;
-      const t = track.transitions.find((x) => x.toIndex === k);
-      const pi = t ? t.map.findIndex((j) => j === m.lane) : m.lane;
-      const px = st[kp]!.layout.offsets[pi];
-      const shift = k === 0 ? track.lapLength : 0;
-      if (px !== undefined) out.push({ from: Math.min(m.s1 - MERGE_CLOSED, m.s0 - 10) + shift, to: st[k]!.fromS + shift, x: px, ending: true, taper: m.s0 + shift });
-    }
-    const tx = lay.offsets[m.into] ?? 0;
-    out.push({ from: m.s1 - TARGET_CLEAR_BEFORE, to: Math.min(m.end, m.s1 + TARGET_CLEAR_AFTER), x: tx, ending: false, taper: Infinity });
-    if (m.s1 + TARGET_CLEAR_AFTER > m.end) {
-      // The target carries on past the boundary (where it may sit a little elsewhere).
-      const t = track.transitions.find((x) => x.fromIndex === m.fromStretch);
-      let lane = m.into;
-      for (let g = 0; g < 8; g++) {
-        const next = merges(track).find((x) => !x.opens && x.fromStretch === m.fromStretch && x.lane === lane);
-        if (!next) break;
-        lane = next.into;
-      }
-      const j = t?.map[lane];
-      const after = t ? st[t.toIndex]?.layout.offsets[j ?? -1] : undefined;
-      const base = m.end >= track.lapLength ? 0 : m.end;
-      if (after !== undefined) out.push({ from: base, to: base + (m.s1 + TARGET_CLEAR_AFTER - m.end), x: after, ending: false, taper: Infinity });
-    }
-  }
-  closuresByTrack.set(track, out);
-  return out;
-}
-
 const ROW_SLACK = 2;
 
 /** Lap 1's set piece at the Puente Real pylon. */
@@ -126,13 +58,6 @@ export const BOUNDARY_CLEAR = 15;
 
 /** No obstacles where the road curves harder than this (1/m: a radius under 18 m). */
 export const CALM_CURVATURE = 1 / 18;
-
-/** In two-lane streets the other lane stays free this long (s) around an obstacle. */
-export const TWO_LANE_FREE = 1.2;
-
-/** Lateral reach of a closure (a lane is about 3 m wide; this keeps the runner's line clear). */
-const CLOSURE_HALF = 0.7;
-const PICKUP_CLOSURE_HALF = 1.0;
 
 /** Nothing is placed this close to the start or end of a zone (room for the zone banner). */
 export const ZONE_MARGIN = 25;
@@ -236,9 +161,7 @@ export function lightFor(span: ZoneSpan): number {
     const st = stretches[i];
     if (!st) continue;
     const from = lapBase + st.fromS + 16;
-    let to = Math.min(lapBase + st.toS - 6, span.end - ZONE_MARGIN);
-    // The finale stays clear of the lane tapers at the end of the stretch.
-    for (const c of mergeClosures(course)) if (c.from > st.fromS && c.from < st.toS) to = Math.min(to, lapBase + c.from - 4);
+    const to = Math.min(lapBase + st.toS - 6, span.end - ZONE_MARGIN);
     if (to <= span.start || from >= span.end) continue;
     const light = to - finaleLength - before;
     if (light - 25 >= Math.max(from, span.start + ZONE_MARGIN)) return light;
@@ -546,7 +469,7 @@ export class TrackGenerator {
     return this.layoutFn === layoutAt ? getCourse() : null;
   }
 
-  /** Would this obstacle sit (or drive) in a tapering lane, a merge target or a passage? */
+  /** Would this obstacle sit (or drive) in a passage, a tight bend or just after a layout boundary? */
   private blockedObstacle(o: ObstacleDraft): boolean {
     const course = this.course();
     if (!course) return false;
@@ -572,33 +495,13 @@ export class TrackGenerator {
     const bends = course.bends().curvature;
     const after = speedAt(f0) * reactionWindow(difficultyAt(f0));
     for (let d = Math.floor(f0 - after); d <= Math.ceil(f1); d++) if (tableAt(bends, course.lapLength, d) > CALM_CURVATURE) return true;
-    const half = (o.span ?? OBSTACLE_DEFS[o.kind].width) / 2;
-    const L = course.lapLength;
-    const hits = (a: number, b: number, from: number, to: number): boolean => {
-      for (let k = Math.floor(a / L) - 1; k <= Math.floor(b / L) + 1; k++) if (b > from + k * L && a < to + k * L) return true;
-      return false;
-    };
-    for (const c of mergeClosures(course)) {
-      if (Math.abs(o.x - c.x) >= half + CLOSURE_HALF) continue;
-      // Where the runner meets it; and a vehicle never drives through the taper's barriers.
-      if (hits(f0, f1, c.from, c.to) || (o.k !== 0 && hits(w0, w1, c.taper, c.to))) return true;
-    }
     return false;
   }
 
-  /** Would a pickup at (x, d, y) sit in a tapering lane, a merge target, or high in a passage? */
-  private blockedPickup(x: number, d: number, y: number, targetsOk = false): boolean {
+  /** Would a pickup at distance d sit high (y) in a passage? */
+  private blockedPickup(d: number, y: number): boolean {
     const course = this.course();
-    if (!course) return false;
-    if (y > PASSAGE_PICKUP_Y && inPassage(course, d, d)) return true;
-    const L = course.lapLength;
-    const w = d - L * Math.floor(d / L);
-    for (const c of mergeClosures(course)) {
-      // Patterns keep out of merge targets too; gap-fill bellotas may lead along a target.
-      if ((targetsOk && !c.ending) || Math.abs(x - c.x) >= PICKUP_CLOSURE_HALF) continue;
-      for (const at of [w - L, w, w + L]) if (at >= c.from - 1 && at <= c.to + 1) return true;
-    }
-    return false;
+    return course !== null && y > PASSAGE_PICKUP_Y && inPassage(course, d, d);
   }
 
   /**
@@ -708,43 +611,6 @@ export class TrackGenerator {
     return unfairPoints(near, from, to, opts, 1).length > 0;
   }
 
-  /**
-   * Two-lane streets (the old town's narrow lanes, shared streets): one lane always stays free for
-   * TWO_LANE_FREE s of running around anything in the other (full-width jumpable rows aside).
-   */
-  private twoLaneSqueeze(b: PatternBuilder): boolean {
-    for (const o of b.obstacles) {
-      if (OBSTACLE_DEFS[o.kind].lanes === 3) continue;
-      const [a0, a1] = footprintOf(o);
-      const two = this.layoutFn(o.d).offsets.length === 2;
-      // (the faster of the two speeds: the pace eases through bends)
-      const room = TWO_LANE_FREE * speedAt(o.d);
-      const clash = (other: ObstacleDraft): boolean => {
-        if (other === o || OBSTACLE_DEFS[other.kind].lanes === 3 || Math.abs(other.x - o.x) < 0.3) return false;
-        // Either of the two in a two-lane street.
-        if (!two && this.layoutFn(other.d).offsets.length !== 2) return false;
-        const [b0, b1] = footprintOf(other);
-        return Math.max(a0, b0) - Math.min(a1, b1) < Math.max(room, TWO_LANE_FREE * speedAt(other.d));
-      };
-      for (const other of b.obstacles) if (clash(other)) return true;
-      for (const other of this.movers) if (clash(other)) return true;
-      const list = this.obstacles;
-      let lo = 0;
-      let hi = list.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if ((list[mid]?.d ?? Infinity) < a0 - room - 25) lo = mid + 1;
-        else hi = mid;
-      }
-      for (let i = lo; i < list.length; i++) {
-        const other = list[i]!;
-        if (other.d > a1 + room + 25) break;
-        if (other.k === 0 && clash(other)) return true;
-      }
-    }
-    return false;
-  }
-
   /** Lap 1's pylon set-piece is still to place, and the generator is at it. */
   private pylonDone = false;
   private pylonDue(easy: boolean, lap: number): boolean {
@@ -767,7 +633,7 @@ export class TrackGenerator {
       if (o.k !== 0 && !essential && !rides) b.obstacles.splice(i, 1);
       else return true;
     }
-    for (const p of b.pickups) if (this.blockedPickup(p.x, p.d, p.y)) return true;
+    for (const p of b.pickups) if (this.blockedPickup(p.d, p.y)) return true;
     return false;
   }
 
@@ -827,15 +693,6 @@ export class TrackGenerator {
     }
     const easy = this.fresh && this.cursor < this.easyUntil;
     const ctx = this.context(this.cursor, easy);
-    // Lanes that end at the coming change are closed (barriers taper them off ahead of it).
-    if (change !== null && change - this.cursor < LANE_CLOSE_AHEAD) {
-      const closed = new Set<number>();
-      for (let l = 0; l < ctx.layout.offsets.length; l++) if (mapLane(getCourse(), change - 0.5, change + 0.5, l) === null) closed.add(l);
-      if (closed.size > 0 && closed.size <= ctx.layout.offsets.length - 2) {
-        ctx.closed = closed;
-        if (closed.has(ctx.entryLane)) ctx.entryLane = [...ctx.layout.offsets.keys()].filter((l) => !closed.has(l)).reduce((a, l) => (Math.abs(l - ctx.entryLane) < Math.abs(a - ctx.entryLane) ? l : a));
-      }
-    }
     const tutorial = ctx.zone === "puente-real" && ctx.lap === 1;
     // Signature moments: a finale closing every zone, a roof route in big-vehicle zones.
     let forced: PatternName | null = null;
@@ -843,7 +700,7 @@ export class TrackGenerator {
     const finalePending = !easy && this.finaleSerial !== span.serial && this.cursor < ctx.lightAt + 90;
     // Ordinary patterns leave room for the finale at the end of the zone (it starts at the light).
     // (ordinary patterns stop a pattern gap before the light, longer in the welcoming opening, so
-    // the finale starts at its light and ends before the lane tapers)
+    // the finale starts at its light and ends before the stretch does)
     const finaleSlack = (ctx.lap === 1 && this.cursor < WELCOME_UNTIL ? 2.5 : 1.5) * ctx.v;
     let normalLimit = finalePending ? Math.min(ctx.lightAt - finaleSlack, limit) : limit;
     for (const f of this.flights) if (f.clearFrom > this.cursor) normalLimit = Math.min(normalLimit, f.clearFrom - 2);
@@ -895,7 +752,7 @@ export class TrackGenerator {
       if (!PATTERNS[name].fn(b) || !b.ok) continue;
       const flightLimit = this.flights.reduce((m, f) => (f.clearFrom > this.cursor ? Math.min(m, f.clearFrom - 2) : m), Infinity);
       if (b.end > Math.min(name === "finale" || (pylon && name === PYLON_SET_PIECE) ? limit : normalLimit, flightLimit)) continue;
-      const refused = (): boolean => this.blocked(b, name) || this.conflicts(b) || this.twoLaneSqueeze(b) || this.unwelcoming(b) || this.unfair(b);
+      const refused = (): boolean => this.blocked(b, name) || this.conflicts(b) || this.unwelcoming(b) || this.unfair(b);
       if (refused()) {
         if (!b.mirror() || refused()) continue;
       }
@@ -964,10 +821,9 @@ export class TrackGenerator {
       // Where each lane really is here (lanes opening, tapering), and only lanes the runner can be in.
       const track = this.course()?.track ?? null;
       const xOf = (l: number): number => (track ? laneOffsetAt(track, l, d) : laneOffset(layout, l));
-      const usable = (l: number): boolean => !track || (laneOpenAt(track, l, d) && laneShownAt(track, l, d));
       // The line's lane (or the nearest one), else the nearest lane no vehicle drives through.
-      const order = layout.offsets.map((_, i) => i).filter(usable).sort((p, q) => Math.abs(xOf(p) - this.lineX) - Math.abs(xOf(q) - this.lineX));
-      const lane = order.find((l) => !this.runOver(xOf(l), d, 0.9, own) && !this.blockedPickup(xOf(l), d, 0.9, true) && !own.some((o) => o.k === 0 && Math.abs(o.x - xOf(l)) < 1.2 && Math.abs(o.d - d) < OBSTACLE_DEFS[o.kind].length / 2 + 1.5));
+      const order = layout.offsets.map((_, i) => i).sort((p, q) => Math.abs(xOf(p) - this.lineX) - Math.abs(xOf(q) - this.lineX));
+      const lane = order.find((l) => !this.runOver(xOf(l), d, 0.9, own) && !this.blockedPickup(d, 0.9) && !own.some((o) => o.k === 0 && Math.abs(o.x - xOf(l)) < 1.2 && Math.abs(o.d - d) < OBSTACLE_DEFS[o.kind].length / 2 + 1.5));
       if (lane === undefined) continue;
       pickups.push({ id: this.nextId++, kind: "bellota", lane, x: xOf(lane), d, y: 0.9 });
     }
@@ -1022,7 +878,6 @@ export class TrackGenerator {
       let best = -1;
       let bestD = 1.2;
       for (let l = 0; l < lay.offsets.length; l++) {
-        if (!laneOpenAt(track, l, p.d)) continue;
         const d = Math.abs(laneOffsetAt(track, l, p.d) - p.x);
         if (d < bestD) {
           bestD = d;
@@ -1034,17 +889,17 @@ export class TrackGenerator {
     const pickups: PickupSpawn[] = b.pickups
       .map(onLine)
       .filter((p): p is Omit<PickupSpawn, "id"> => p !== null)
-      .filter((p) => !lure(p) && (p.ride !== undefined || !this.runOver(p.x, p.d, p.y, b.obstacles)) && !this.blockedPickup(p.x, p.d, p.y))
+      .filter((p) => !lure(p) && (p.ride !== undefined || !this.runOver(p.x, p.d, p.y, b.obstacles)) && !this.blockedPickup(p.d, p.y))
       .map((p) => ({ ...p, id: this.nextId++ }));
 
     // Letters and power-ups.
     const gapLane = b.line;
     const gapD = b.end + gap * 0.5;
     const gapSpot: RewardSlot | null =
-      gapD <= limit && !this.runOver(laneOffset(ctx.layout, gapLane), gapD, 1.0, b.obstacles) && !this.blockedPickup(laneOffset(ctx.layout, gapLane), gapD, 1.0)
+      gapD <= limit && !this.runOver(laneOffset(ctx.layout, gapLane), gapD, 1.0, b.obstacles) && !this.blockedPickup(gapD, 1.0)
         ? { lane: gapLane, d: gapD, y: 1.0, risky: false }
         : null;
-    const slots = b.slots.filter((s) => (s.ride !== undefined || !this.runOver(laneOffset(ctx.layout, s.lane), s.d, s.y, b.obstacles)) && !this.blockedPickup(laneOffset(ctx.layout, s.lane), s.d, s.y));
+    const slots = b.slots.filter((s) => (s.ride !== undefined || !this.runOver(laneOffset(ctx.layout, s.lane), s.d, s.y, b.obstacles)) && !this.blockedPickup(s.d, s.y));
     const used = new Set<RewardSlot>();
     const takeSlot = (preferRisky: boolean): RewardSlot | null => {
       const candidates = slots.filter((s) => !used.has(s) && s.d <= limit);

@@ -7,6 +7,7 @@ import type { CityBuilding, CityData, CityLandmark, ZoneId } from "../../city/da
 import { Grid, centroid, distToSeg, pointInFlat, ringPoints, signedArea, type P2 } from "./geo";
 import { newFrame, type LaneLayout, type Track, type TrackFrame } from "./track";
 import { hash01 } from "./shared";
+import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 
 export const CHUNK = 50;
 /** Arches and passages: nothing solid below this over the runnable surface. */
@@ -56,8 +57,9 @@ export interface CityCtx {
   chunkOf(s: number): number;
   frame(s: number): TrackFrame;
   wrapS(s: number): number;
-  /** layoutAt(s) with left/right widened to the extremes over s ± 10 m: props placed from it stay
-   *  clear of the runnable surface across stretch boundaries and merges. */
+  /** layoutAt(s) with left/right widened to the extremes over s ± 16 m of the layouts and of the
+   *  engine's blended lanes (laneOffsetAt): props placed from it stay clear of the runnable surface
+   *  across stretch boundaries. */
   wideLayout(s: number): LaneLayout;
   /**
    * The route's full drawn span at s (laterals): carriageways, runnable lanes and pavements out to
@@ -382,6 +384,10 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
         const l = track.layoutAt(k + d);
         left = Math.min(left, l.left);
         right = Math.max(right, l.right);
+        // the lanes as the engine blends them across a boundary (they may reach past both layouts' edges)
+        const sd = k + d;
+        left = Math.min(left, laneOffsetAt(track, 0, sd) - laneWidthAt(track, 0, sd) / 2);
+        right = Math.max(right, laneOffsetAt(track, 2, sd) + laneWidthAt(track, 2, sd) / 2);
       }
       const out = { ...base, left, right };
       wideCache.set(k, out);

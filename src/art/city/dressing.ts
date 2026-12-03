@@ -14,6 +14,7 @@ import type { GroundLayer } from "./ground";
 import type { EdgeSample } from "./road";
 import { KERB } from "./road";
 import { hash01 } from "./shared";
+import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { emitTree, type Species, type TreeSpec } from "./trees";
 import { buildRelief } from "./relief";
 import { distToSeg, pointInRing } from "./geo";
@@ -37,7 +38,7 @@ const LAMP_NIGHT = new THREE.Color(2.2, 1.75, 1.15);
 export function placementBlocked(ctx: CityCtx, ground: GroundLayer, x: number, z: number): string | null {
   const pr = ctx.track.project(x, z);
   const lay = ctx.wideLayout(pr.s);
-  if (Math.abs(pr.lateral) < 40 && lay.offsets.some((o, k) => Math.abs(pr.lateral - o) < (lay.widths[k] ?? 0) / 2 - 0.05)) return "lane";
+  if (Math.abs(pr.lateral) < 40 && lay.offsets.some((_, k) => Math.abs(pr.lateral - laneOffsetAt(ctx.track, k, pr.s)) < laneWidthAt(ctx.track, k, pr.s) / 2 - 0.05)) return "lane";
   let lo = lay.left;
   let hi = lay.right;
   for (const w of lay.sidewalks) {
@@ -124,7 +125,7 @@ export function allTrees(ctx: CityCtx, ground: GroundLayer): TreeSpec[] {
     // keep trunks out of the runnable lanes: nudge to the nearest edge, or drop
     if (lat > lay.left - 0.6 && lat < lay.right + 0.6) {
       const med = lay.median.find((m) => lat > m.from && lat < m.to);
-      const laneIn = lay.offsets.findIndex((o, k) => Math.abs(lat - o) < lay.widths[k]! / 2 + 0.4);
+      const laneIn = lay.offsets.findIndex((_, k) => Math.abs(lat - laneOffsetAt(ctx.track, k, pr.s)) < laneWidthAt(ctx.track, k, pr.s) / 2 + 0.4);
       if (laneIn >= 0 || !med) {
         const toL = lat - (lay.left - 0.6);
         const toR = lay.right + 0.6 - lat;

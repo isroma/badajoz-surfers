@@ -19,7 +19,7 @@ describe("city art: props stay out of the runnable surface", () => {
     const { buildGuides } = await import("./guides");
     const { buildGround } = await import("./ground");
     const { buildLandmarks } = await import("./landmarks");
-    const { laneOffsetAt } = await import("../../game/lanes");
+    const { laneOffsetAt, laneWidthAt } = await import("../../game/lanes");
     const city = validateCity(JSON.parse(readFileSync("public/data/city.json", "utf8")));
     const track = createTrack(city);
     const ctx = buildContext(city, track);
@@ -41,9 +41,8 @@ describe("city art: props stay out of the runnable surface", () => {
           if (onIsland(v.x, v.z)) continue;
           const pr = track.project(v.x, v.z);
           const lay = track.layoutAt(pr.s);
-          // where each lane really is (the engine's offsets: a lane closing along its taper leaves
-          // room for the roadworks fences that close it)
-          if (!lay.offsets.some((_, k) => Math.abs(pr.lateral - laneOffsetAt(track, k, pr.s)) < (lay.widths[k] ?? 0) / 2 - 0.05)) continue;
+          // where each lane really is (the engine's blended offsets and widths at a boundary)
+          if (!lay.offsets.some((_, k) => Math.abs(pr.lateral - laneOffsetAt(track, k, pr.s)) < laneWidthAt(track, k, pr.s) / 2 - 0.05)) continue;
           const f = track.frameAt(pr.s);
           const dy = v.y - f.h;
           if (dy > 0.25 && dy < 4.5) {

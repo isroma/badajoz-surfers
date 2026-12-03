@@ -62,8 +62,6 @@ export interface PatternContext {
   zoneT: number;
   /** Lane index the line enters on. */
   entryLane: number;
-  /** Lanes that end soon (closed with barriers ahead): nothing goes there, the line avoids them. */
-  closed?: ReadonlySet<number>;
   /** Fresh-run warm-up: only the gentlest patterns. */
   easy: boolean;
   lap: number;
@@ -162,7 +160,7 @@ export class PatternBuilder {
   ) {
     this.end = start;
     this.line = ctx.entryLane;
-    this.lanes = laneIndices(ctx.layout).filter((l) => !ctx.closed?.has(l));
+    this.lanes = laneIndices(ctx.layout);
     this.clutter = this.lanes.filter((l) => !ctx.live.has(l));
     if (!this.lanes.includes(this.line)) this.line = this.lanes.reduce((a, l) => (Math.abs(l - this.line) < Math.abs(a - this.line) ? l : a), this.lanes[0] ?? 0);
   }
@@ -554,7 +552,6 @@ export class PatternBuilder {
 
   /** Mirror every lane (used to dodge traffic). False if the traffic cannot drive in the mirrored lanes. */
   mirror(): boolean {
-    if (this.ctx.closed && this.ctx.closed.size > 0) return false;
     const n = this.n;
     const flip = (l: number): number => n - 1 - l;
     for (const o of this.obstacles) {
@@ -732,14 +729,8 @@ function forcing(b: PatternBuilder): boolean {
 
 /** Gap after a row: one reaction window, longer when the line needed an action there (tuning.ts rowGapTime). */
 function rowGap(b: PatternBuilder, action: boolean): number {
-  const gap = rowGapTime(b.ctx.difficulty, action);
-  // Two-lane streets: the other lane stays free for TWO_LANE_GAP s around each obstacle (the
-  // generator checks it: track.ts TWO_LANE_FREE).
-  return b.s(b.ctx.layout.offsets.length === 2 ? Math.max(gap, TWO_LANE_GAP) : gap);
+  return b.s(rowGapTime(b.ctx.difficulty, action));
 }
-
-/** Row gap in two-lane streets (a little over the generator's 1.2 s: the speed grows along a pattern). */
-const TWO_LANE_GAP = 1.3;
 
 /** Bellotas on the line for a row passed by a jump/roll/run. */
 function lineCell(b: PatternBuilder, lane: number, kind: ObstacleKind | null, front: number): void {

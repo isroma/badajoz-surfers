@@ -19,7 +19,7 @@ import {
 import { art } from "../art";
 import { Bot } from "./bot";
 import { ChaseCamera, type CameraMode, type SolidBox } from "./camera";
-import { laneShownAt, layoutAt, mergeOf } from "./lanes";
+import { layoutAt } from "./lanes";
 import { QualityGovernor, type QualityLevel } from "./quality";
 import { MEDIAN_GAP } from "./player";
 import { buildCourse, getCourse, inPassage, setCourse, wallsBetween } from "./course";
@@ -140,7 +140,7 @@ class Game implements GameApi {
   private readonly chest = new THREE.Vector3();
   private readonly hudPowerups: { kind: PowerupKind; remaining: number; duration: number }[] = [];
   private readonly hudKinds: string[] = [];
-  private readonly hudLanes: { count: number; index: number; kinds: readonly string[]; ending: number | null } = { count: 0, index: 0, kinds: [], ending: null };
+  private readonly hudLanes: { count: number; index: number; kinds: readonly string[] } = { count: 0, index: 0, kinds: [] };
 
   private readonly space: TrackSpace;
   /** Lap to start runs on (?lap=2: a night lap for testing). */
@@ -335,28 +335,14 @@ class Game implements GameApi {
     hud.chaser = run.countdown > 0 ? 0 : run.chaser.hudValue;
     hud.roofMetres = Math.round(run.roofMetres);
     hud.street = getCourse()?.streetNameAt(p) ?? null;
-    // The effective lanes: a lane past the midpoint of its taper is no longer shown.
     const layout = layoutAt(p);
     const nl = layout.offsets.length;
-    const track = getCourse()?.track ?? null;
-    let lane = Math.max(0, Math.min(nl - 1, run.player.lane));
-    for (let g = 0; track && g < 8 && !laneShownAt(track, lane, p); g++) {
-      const m = mergeOf(track, lane, p);
-      if (!m) break;
-      lane = m.into;
-    }
     const kinds = this.hudKinds;
     kinds.length = 0;
-    let index = 0;
-    for (let i = 0; i < nl; i++) {
-      if (track && !laneShownAt(track, i, p)) continue;
-      if (i < lane) index++;
-      kinds.push(layout.kinds?.[i] ?? "road");
-    }
-    this.hudLanes.count = kinds.length;
-    this.hudLanes.index = Math.min(index, Math.max(0, kinds.length - 1));
+    for (let i = 0; i < nl; i++) kinds.push(layout.kinds?.[i] ?? "road");
+    this.hudLanes.count = nl;
+    this.hudLanes.index = Math.max(0, Math.min(nl - 1, run.player.lane));
     this.hudLanes.kinds = kinds;
-    this.hudLanes.ending = run.laneEnding;
     hud.lanes = this.hudLanes;
     return hud;
   }

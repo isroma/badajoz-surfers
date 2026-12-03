@@ -17,7 +17,7 @@ import type { CityCtx } from "./context";
 import { chevronDraw } from "./guides";
 import { newFrame } from "./track";
 import { widthOf } from "./network";
-import { laneOffsetAt, merges as engineMerges } from "../../game/lanes";
+import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { KERB_RETURN, SURF, SURF_DY, atRadius, isRaised, junctionRadius, junctionRingAt, partitionOf, ringsOf, type Ring } from "./junctions";
 
 export { ARM_LEN, ringHeight, ringsOf, type Ring } from "./junctions";
@@ -230,9 +230,6 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
   };
   const inOpening = (a: number, extra = 0): boolean => mouth(a) || (extra > 0 && (mouth(a - extra) || mouth(a + extra)));
 
-  // which ring lanes the runner is ever offered (engine merges: a zero-length merge = never offered)
-  const never = new Set<string>();
-  for (const mg of engineMerges(ctx.track)) if (mg.s1 - mg.s0 < 0.5) never.add(`${mg.fromStretch}:${mg.lane}`);
   const runBand = new Array<boolean>(lanes).fill(false);
   {
     const f = newFrame();
@@ -241,10 +238,8 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     for (let d = 0; d <= len; d += 2) {
       const s = (rb.passFromS + d) % L;
       ctx.track.frameAt(s, f);
-      const si = ctx.track.stretches.findIndex((st) => s >= st.fromS && s < st.toS);
       const lay = ctx.track.layoutAt(s);
       lay.offsets.forEach((_, k) => {
-        if (never.has(`${si}:${k}`)) return;
         const o = laneOffsetAt(ctx.track, k, s);
         const r = Math.hypot(f.x + f.nx * o - rb.cx, f.z + f.nz * o - rb.cz);
         const j = Math.floor((r - rb.rInner) / lw);
@@ -295,11 +290,9 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
       const s = (rb.passFromS + d) % L;
       ctx.track.frameAt(s, f);
       const lay = ctx.track.layoutAt(s);
-      const si = ctx.track.stretches.findIndex((st) => s >= st.fromS && s < st.toS);
       for (let k = 0; k < lay.offsets.length; k++) {
-        if (never.has(`${si}:${k}`)) continue;
         const o = laneOffsetAt(ctx.track, k, s);
-        const w = lay.widths[k] ?? 3;
+        const w = laneWidthAt(ctx.track, k, s);
         for (let t = -w / 2; t <= w / 2 + 1e-6; t += 0.2) {
           const x = f.x + f.nx * (o + t);
           const z = f.z + f.nz * (o + t);
@@ -381,10 +374,9 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     const toEnd = (s: number): number => ((last - s) % L + L) % L;
     // the runner's lanes that flow through the ring: road lanes and the median lane that becomes the
     // ring's inner lane (one continuous strip, different ids on each side)
-    const ringLanes = (s: number): { k: number; o: number; w: number; off: boolean }[] => {
+    const ringLanes = (s: number): { k: number; o: number; w: number }[] => {
       const lay = ctx.track.layoutAt(s);
-      const si = ctx.track.stretches.findIndex((st) => s >= st.fromS && s < st.toS);
-      return lay.offsets.map((_, k) => k).filter((k) => lay.kinds[k] === "road" || lay.kinds[k] === "median").map((k) => ({ k, o: laneOffsetAt(ctx.track, k, s), w: lay.widths[k] ?? 3, off: never.has(`${si}:${k}`) })).sort((p1, p2) => p1.o - p2.o);
+      return lay.offsets.map((_, k) => k).filter((k) => lay.kinds[k] === "road" || lay.kinds[k] === "median").map((k) => ({ k, o: laneOffsetAt(ctx.track, k, s), w: laneWidthAt(ctx.track, k, s) })).sort((p1, p2) => p1.o - p2.o);
     };
     const edgesAt = (s: number): number[] => {
       const ls = ringLanes(s);
@@ -396,7 +388,7 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
       }
       return out;
     };
-    const centresAt = (s: number): number[] => ringLanes(s).filter((l) => !l.off).map((l) => l.o);
+    const centresAt = (s: number): number[] => ringLanes(s).map((l) => l.o);
     const W3 = (f: ReturnType<typeof newFrame>, l: number, dy: number): THREE.Vector3 => {
       const x = f.x + f.nx * l;
       const z = f.z + f.nz * l;
@@ -416,14 +408,6 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
           const hw = 0.06;
           up(paint, W3(f0, e0[i]! - hw, 0.011), W3(f0, e0[i]! + hw, 0.011), W3(f1, e1[i]! + hw, 0.011), W3(f1, e1[i]! - hw, 0.011), white);
         }
-      }
-      // ring lanes the runner is never offered keep the "off" tint along the route too
-      const l0s = ringLanes(s);
-      const l1s = ringLanes(s1);
-      for (const l of l0s) {
-        if (!l.off) continue;
-        const l1 = l1s.find((q) => q.k === l.k) ?? l;
-        up(paint, W3(f0, l.o - l.w / 2, 0.008), W3(f0, l.o + l.w / 2, 0.008), W3(f1, l1.o + l1.w / 2, 0.008), W3(f1, l1.o - l1.w / 2, 0.008), offC);
       }
       // arrows every 20 m in each lane, pointing the way the runner goes
       if (Math.floor(s) % 20 === 10 && wgt >= 1 && toEnd(s) > 10 && fromStart(s) > 4) {

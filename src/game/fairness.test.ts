@@ -8,7 +8,7 @@ import { HEADROOM, PLAIN_JUMP, PLAIN_ROLL, ROOF_LANDING, forcedRows, narrowPoint
 import { createPlayer, type PlayerAction, type PlayerState } from "./player";
 import { simulate } from "./solver";
 import { BoxSet } from "./collision";
-import { laneOffsetAt, laneOpenAt, layoutAt, merges, nearestLane } from "./lanes";
+import { laneOffsetAt, layoutAt, nearestLane } from "./lanes";
 import { sweep, footprintOf } from "./traffic";
 import { CALM_CURVATURE, TrackGenerator } from "./track";
 import { WELCOME_GAP, WELCOME_UNTIL, paceAt, speedAt } from "./tuning";
@@ -131,7 +131,7 @@ describe("an obvious way through, everywhere", () => {
       .map((t) => {
         const a = track.stretches[t.fromIndex]!.layout;
         const b = track.stretches[t.toIndex]!.layout;
-        return { s: t.s, lanes: t.flowChanges.map((i) => ({ x: a.offsets[i]!, from: a.flow[i]!, to: b.flow[t.map[i]!]! })) };
+        return { s: t.s, lanes: t.flowChanges.map((i) => ({ x: a.offsets[i]!, from: a.flow[i]!, to: b.flow[i]! })) };
       });
     expect(bounds.length).toBeGreaterThan(3);
     const bad: string[] = [];
@@ -193,7 +193,7 @@ describe("an obvious way through, everywhere", () => {
           let open = false;
           for (let l = 0; l < lay.offsets.length && !open; l++) {
             const x = laneOffsetAt(track, l, d);
-            if (Math.abs(x - bus.x) < 0.3 || !laneOpenAt(track, l, d)) continue;
+            if (Math.abs(x - bus.x) < 0.3) continue;
             const b = bits(x, d);
             open = ((b & 4) === 0 && b !== 3) || routes.some((r) => Math.abs(r.x - x) < 0.5 && d >= r.from - 0.2 && d <= r.to + 0.2);
           }
@@ -265,7 +265,9 @@ describe("an obvious way through, everywhere", () => {
           let next = 0.3;
           while (s.p < end) {
             const off = r.x - laneOffsetAt(track, s.lane, s.p);
-            const ahead = plain.find((o) => Math.abs(o.x - s.x) < (o.span ?? OBSTACLE_DEFS[o.kind].width) / 2 + 0.3 && footprintOf(o)[0] > s.p && footprintOf(o)[0] < s.p + 0.2 * v);
+            // (what is plainly jumpable in its way, also in the lane it is moving into: a human sees that one too)
+            const lineX = laneOffsetAt(track, s.lane, s.p);
+            const ahead = plain.find((o) => [s.x, lineX].some((x) => Math.abs(o.x - x) < (o.span ?? OBSTACLE_DEFS[o.kind].width) / 2 + 0.3) && footprintOf(o)[0] > s.p && footprintOf(o)[0] < s.p + 0.2 * v);
             let action: PlayerAction | null = null;
             if (ahead && s.grounded && s.roll <= 0 && t >= 0.3) action = PLAIN_JUMP.has(ahead.kind) ? "jump" : "roll";
             else if (Math.abs(off) > 0.5 && t >= next) {
@@ -289,7 +291,7 @@ describe("an obvious way through, everywhere", () => {
             const x = laneOffsetAt(track, l, start);
             const leaves = l === target ? r.from : start + 0.6 * v + 1;
             const busy = gen.obstacles.some((o) => !r.members.includes(o) && Math.abs(o.x - x) < (o.span ?? OBSTACLE_DEFS[o.kind].width) / 2 + 0.3 && footprintOf(o)[1] > start && footprintOf(o)[0] < leaves);
-            if (!laneOpenAt(track, l, start) || Math.abs(x - laneOffsetAt(track, l, r.from)) > 0.5 || busy) continue;
+            if (Math.abs(x - laneOffsetAt(track, l, r.from)) > 0.5 || busy) continue;
             const s = run(start, l);
             if (!last || s.p >= end) last = s;
           }
@@ -337,20 +339,11 @@ describe("an obvious way through, everywhere", () => {
     expect(unfairPoints([{ kind: "valla-larga", lane: 1, x: 0, span: 30, d: at, k: 0, seed: 0, flipped: false }], at - 80, at + 60, { layout: layoutAt, track, speed: speedAt })).toEqual([]);
   });
 
-  it("calm in tight bends and rings: nothing to dodge there, only ring lanes' own short tapers in a ring, the pace eases", () => {
+  it("calm in tight bends and rings: nothing to dodge there, the pace eases", () => {
     const bends = course.bends();
     let min = 1;
     for (let s = 0; s < L; s += 1) min = Math.min(min, paceAt(s));
     expect(min).toBeGreaterThanOrEqual(PACE_MIN - 1e-6);
-    for (const m of merges(track).filter((x) => !x.opens)) {
-      // A taper inside a ring is only a ring lane's own short closing (sized by sideways speed),
-      // never an approach lane's taper running on into the ring.
-      for (const st of track.stretches) {
-        if (st.section.roundabout === null || m.s1 <= st.fromS + 0.5 || m.s0 >= st.toS) continue;
-        expect(track.stretches[m.fromStretch], `taper ${m.s0.toFixed(0)}-${m.s1.toFixed(0)} in the ring ${st.fromS.toFixed(0)}`).toBe(st);
-        expect(m.s1 - m.s0).toBeLessThan(st.toS - st.fromS);
-      }
-    }
     const rings = track.stretches.filter((st) => st.section.roundabout !== null);
     let circulating = 0;
     for (let seed = 1; seed <= 8; seed++) {
