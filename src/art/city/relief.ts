@@ -67,10 +67,11 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       if (len < 1.8 || ctx.isParty(pb.index, a.x, a.z, d.x, d.z)) continue;
       const toRoad = facing(pb, a, d);
       if (toRoad < 0 || toRoad > REACH) continue;
-      // the name sign goes on a wall in the street line, square to the route (within ~25°), never on
-      // a short wall stepping out of it at an angle
-      if (len >= 2.5 && len / (1 + toRoad * 0.1) > bestScore && facing(pb, a, d, 0.9) >= 0) {
-        bestScore = len / (1 + toRoad * 0.1);
+      // the name sign prefers a wall in the street line, square to the route (within ~25°), over a
+      // wall at an angle to it (a building set at an angle keeps its name)
+      const score = (len / (1 + toRoad * 0.1)) * (facing(pb, a, d, 0.9) >= 0 ? 1 : 0.3);
+      if (len >= 2.5 && score > bestScore) {
+        bestScore = score;
         bestEdge = i;
       }
       const ux = (d.x - a.x) / len;
