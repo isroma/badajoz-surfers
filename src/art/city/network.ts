@@ -23,6 +23,8 @@ import { SURF, SURF_DY, junctionRadius, junctionRingAt, partitionOf } from "./ju
 
 /** Streets within this distance of a junction's circle are drawn in full (they carry on its arms). */
 const HANDOVER = 40;
+/** A street leaves a junction's circle at the junction's height and eases to its own over this distance (m). */
+export const JUNCTION_EASE = 15;
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const NEAR = 50;
@@ -233,10 +235,11 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     let y = Math.max((f.h - 0.005) * (1 - k) + ter * k, ter + 0.1);
     if (st.bridge) y = Math.max(y, f.h);
     // next to a roundabout's junction: a full street (it carries on the junction's arm) that
-    // starts at the junction's own height at its circle and eases to its own over 15 m
+    // starts at the junction's own height at its circle and eases to its own over JUNCTION_EASE m
+    // (the terrain is lowered under it there: ground.ts)
     const jr = junctionRingAt(ctx, x, z, HANDOVER);
     if (jr) {
-      const t = Math.max(0, Math.min(1, (Math.hypot(x - jr.rb.cx, z - jr.rb.cz) - junctionRadius(jr.rb)) / 15));
+      const t = Math.max(0, Math.min(1, (Math.hypot(x - jr.rb.cx, z - jr.rb.cz) - junctionRadius(jr.rb)) / JUNCTION_EASE));
       const yj = partitionOf(ctx, jr).height(x, z) - 0.04;
       y = yj * (1 - t * t * (3 - 2 * t)) + y * (t * t * (3 - 2 * t));
     }

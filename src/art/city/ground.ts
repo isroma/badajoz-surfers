@@ -8,7 +8,7 @@ import type { CityArea } from "../../city/data";
 import { Acc } from "./acc";
 import { PAL } from "../palette";
 import { groundMaterial, terrainMaterial, waterMaterial } from "./cmats";
-import { widthOf } from "./network";
+import { JUNCTION_EASE, widthOf } from "./network";
 import { ringsOf } from "./roundabouts";
 import { junctionRadius } from "./junctions";
 import type { CityCtx } from "./context";
@@ -179,12 +179,17 @@ export function buildGround(ctx: CityCtx): GroundLayer {
     for (let i = 0; i < nx * nz; i++) if (under[i] && kind[i] !== 2) H[i] = H[i]! - 0.3;
     for (const ring of ringsOf(ctx)) {
       const r = { cx: ring.rb.cx, cz: ring.rb.cz, y: Math.min(ring.y, ...ring.samples.map((q) => q[1])) };
+      // the junction's disk, and the streets leaving it: they start at the junction's height and
+      // ease to their own over JUNCTION_EASE m (network.ts), so the terrain under them goes down too
       const R = junctionRadius(ring.rb) + STEP * 0.5;
-      const ix0 = Math.max(0, Math.floor((r.cx - R - x0) / STEP));
-      const iz0 = Math.max(0, Math.floor((r.cz - R - z0) / STEP));
-      for (let iz = iz0; iz <= Math.min(nz - 1, iz0 + Math.ceil((2 * R) / STEP) + 1); iz++) {
-        for (let ix = ix0; ix <= Math.min(nx - 1, ix0 + Math.ceil((2 * R) / STEP) + 1); ix++) {
-          if (Math.hypot(x0 + ix * STEP - r.cx, z0 + iz * STEP - r.cz) <= R) H[iz * nx + ix] = Math.min(H[iz * nx + ix]!, r.y - 0.4);
+      const RS = R + JUNCTION_EASE;
+      const ix0 = Math.max(0, Math.floor((r.cx - RS - x0) / STEP));
+      const iz0 = Math.max(0, Math.floor((r.cz - RS - z0) / STEP));
+      for (let iz = iz0; iz <= Math.min(nz - 1, iz0 + Math.ceil((2 * RS) / STEP) + 1); iz++) {
+        for (let ix = ix0; ix <= Math.min(nx - 1, ix0 + Math.ceil((2 * RS) / STEP) + 1); ix++) {
+          const i = iz * nx + ix;
+          const d = Math.hypot(x0 + ix * STEP - r.cx, z0 + iz * STEP - r.cz);
+          if (d <= R || (d <= RS && under[i] && kind[i] !== 2)) H[i] = Math.min(H[i]!, r.y - 0.4);
         }
       }
     }
