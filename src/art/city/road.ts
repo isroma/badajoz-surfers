@@ -775,7 +775,8 @@ const HEDGE = PAL.trees[2];
  * Make the runnable surface unmistakable (docs/design.md): runnable sidewalk / median /
  * pedestrian lanes in the path colour (where the engine's lanes really are, blending across
  * boundaries); carriageway not covered by any lane in the "off" road tint; hedges on medians the
- * runner cannot use.
+ * runner cannot use. The edges of the runnable area and the lines between path lanes are the
+ * borders module's (borders.ts).
  */
 function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: boolean, ss: number[], planted: boolean, bridge: boolean): void {
   const lanes = lay.offsets.map((o, i) => ({ from: o - lay.widths[i]! / 2, to: o + lay.widths[i]! / 2, kind: lay.kinds[i] as string, flow: lay.flow[i]! }));

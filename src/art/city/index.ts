@@ -20,6 +20,7 @@ import { buildGround, type GroundLayer } from "./ground";
 import { buildRoadChunk, type EdgeSample } from "./road";
 import { animateSigns, prewarmReliefText } from "./relief";
 import { buildGuides, prewarmGuideText } from "./guides";
+import { buildBorders, prewarmBorders } from "./borders";
 import { allCityMaterials, lightPoolMaterial, setPoolsAllowed } from "./cmats";
 import { CLOTH, COOLLIT, FAR, GLASS, GLOW, NET, PAINT, SOLID, WARMLIT } from "../materials";
 import { U, clearChunkMask, setChunkMasked } from "./shared";
@@ -163,6 +164,7 @@ export function createCity(city: CityData, track: Track): CityInternals {
       edgesOf.set(i, road.edges);
       if (ground) buildChunkDressing(ctx, bag, ts, i, s0, s1, road.edges, ground, "road");
       buildGuides(ctx, bag, ts, s0, s1);
+      buildBorders(ctx, bag, ts, s0, s1);
       bag.build(g);
       // the road pass (surfaces, kerbs, lamps) casts no shadows: half the shadow-pass draw calls
       for (const c of g.children) c.castShadow = false;
@@ -325,6 +327,7 @@ export function createCity(city: CityData, track: Track): CityInternals {
       prewarmReliefText(ctx);
       prewarmDressingText(ctx);
       prewarmGuideText();
+      prewarmBorders();
       for (const i of wanted(0, AHEAD, BEHIND)) {
         if (!chunks.has(i)) buildChunk(i, "road");
       }
