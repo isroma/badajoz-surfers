@@ -122,7 +122,7 @@ Flat, minimal, confident. The receipt ("La cuenta") on the game-over screen is t
 - **Shape:** radius 12 for cards, 999 for chips and buttons, 44 px minimum control height, 8-point spacing.
 - **Logo:** "Badajoz Surfers" as a flat wordmark: ink or white letters with a single sun-yellow element (the acorn), subtitle "Escapa tras hacer un simpa" in a small label.
 - **Icons:** one stroke weight, single colour, no emoji.
-- **HUD:** score top right, zone and street top left, letters top centre, minimap bottom left. Nothing else is permanent. Toasts are one line, one at a time, and never cover the runner.
+- **HUD:** score top right, zone and street top left, letters top centre, minimap bottom left. Nothing else is permanent. Toasts are one line, one at a time, and never cover the runner. Hazards (oncoming traffic) are announced by the horn and a red line on the top edge only, never by a text notice (issue #47).
 - **Motion:** 150 ms for hovers, 200–250 ms slide or fade for panels, no bouncing.
 - **Copy:** Spanish from Spain, tú, short. Numbers in Spanish format.
 

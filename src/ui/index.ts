@@ -538,13 +538,13 @@ export function createShell(root: HTMLElement): ShellWithCity {
         break;
       }
       case "horn": {
-        // One honk per oncoming vehicle is plenty; a queue of them would be noise.
+        // One honk per oncoming vehicle is plenty; a queue of them would be noise. Sound and the
+        // red line on the top edge only: no notice over the play area (issue #47).
         const now = performance.now();
         if (now - lastHorn > 1400) {
           lastHorn = now;
           audio.play("horn");
           hud.horn();
-          fx.urgent({ title: "¡Cuidado! Viene de frente", variant: "danger", key: "horn", duration: 1300 });
         }
         break;
       }
