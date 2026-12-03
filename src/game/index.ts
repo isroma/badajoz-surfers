@@ -504,6 +504,7 @@ class Game implements GameApi {
         const v = f.kind === "crash" ? 0 : (this.run?.player.speed ?? 0) * 0.9;
         const fw = this.space.forward(f.d, this.vB);
         this.effects.burst(f.kind, w.x, w.y, w.z, fw.x * v, fw.z * v);
+        if (f.kind === "bellota") this.world.popBellota(f.d, f.x, f.y);
         break;
       }
       case "knock":

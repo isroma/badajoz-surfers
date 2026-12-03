@@ -6,6 +6,9 @@
  *   ?view=citystats               build every chunk, render it from the chase cam: draw calls, triangles, build ms
  *   ?view=cityleak                tour the whole lap twice, compare renderer.info.memory to the baseline
  *   ?view=citycheck               nothing solid in the runnable surface (buildings below 4.6 m)
+ *   &style=<name>                 an art-style prototype of issue #46 (src/art/styles): current|plano|toon|maqueta|pintado
+ *       &place=bridge|sinforiano|plaza-alta  the proposal's three places (from track.marks; overrides s)
+ *       &cam=close                 a close view of the runner and a vehicle  &shot=1 no label (screenshots)
  */
 import * as THREE from "three";
 import { art } from "./art";
@@ -13,6 +16,7 @@ import { createCity, configureRenderer, type CityInternals } from "./art/city";
 import { checkRunnableClear, CHUNK } from "./art/city/context";
 import { createTrack, loadCity, type Track } from "./city";
 import type { Atmosphere } from "./contracts";
+import { createStyleSession, isPlace, placeS, stageActors, type StagedActors, type StyleSession } from "./art/styles";
 
 interface Env {
   renderer: THREE.WebGLRenderer;
@@ -22,6 +26,7 @@ interface Env {
   params: URLSearchParams;
   updaters: ((dt: number, t: number) => void)[];
   controls: { target: THREE.Vector3; enabled: boolean; enableDamping: boolean; update(): void };
+  renderHook: { fn: (() => void) | null };
 }
 
 export async function showCityView(env: Env, view: string): Promise<void> {
@@ -54,7 +59,12 @@ export async function showCityView(env: Env, view: string): Promise<void> {
   const fog = new THREE.Fog(0xffffff, 100, 900);
   scene.fog = fog;
   let sunDir = new THREE.Vector3(0.5, 1, 0.4).normalize();
-  const apply = (a: Atmosphere): void => {
+  const lap = Number(params.get("lap") ?? "1");
+  const styleName = params.get("style");
+  const style: StyleSession | null = styleName ? createStyleSession(styleName, renderer, scene, camera, sun) : null;
+  if (styleName && !style) label.textContent = `unknown style ${styleName}`;
+  const apply = (a0: Atmosphere): void => {
+    const a = style ? style.atmosphere(a0, lap % 2 === 0) : a0;
     fog.color.setHex(a.fogColor);
     fog.near = a.fogNear;
     fog.far = a.fogFar;
@@ -67,7 +77,7 @@ export async function showCityView(env: Env, view: string): Promise<void> {
     hemi.intensity = a.ambientIntensity;
     sky.setColors(new THREE.Color(a.skyTop), new THREE.Color(a.skyBottom));
   };
-  const lap = Number(params.get("lap") ?? "1");
+  let staged: StagedActors | null = null;
 
   if (view === "citycheck") {
     const bad = checkRunnableClear(cs.ctx);
@@ -98,6 +108,9 @@ export async function showCityView(env: Env, view: string): Promise<void> {
       const H = Number(hOver ?? "1.7");
       camera.position.set(px, f.h + H, pz);
       env.controls.target.set(px + fx * (dist || 30), f.h + H, pz + fz * (dist || 30));
+    } else if (mode === "close" && staged) {
+      camera.position.copy(staged.close.eye);
+      env.controls.target.copy(staged.close.target);
     } else if (mode === "back") {
       const H = Number(hOver ?? "3");
       camera.position.set(px + fx * 6, f.h + H, pz + fz * 6);
@@ -114,6 +127,7 @@ export async function showCityView(env: Env, view: string): Promise<void> {
     }
     camera.lookAt(env.controls.target);
     sky.mesh.position.copy(camera.position);
+    style?.setGround(f.h);
     const tgt = new THREE.Vector3(f.x, f.h, f.z);
     sun.target.position.copy(tgt);
     sun.position.copy(tgt).addScaledVector(sunDir, 200);
@@ -121,15 +135,27 @@ export async function showCityView(env: Env, view: string): Promise<void> {
     return tgt;
   };
 
-  if (view === "citystats") return stats(env, cs, track, apply, place, ctxMs);
+  if (view === "citystats") return stats(env, cs, track, apply, place, ctxMs, style, lap);
   if (view === "cityleak") return leak(env, cs, track, apply);
 
-  let s = Number(params.get("s") ?? "300");
+  const placeName = params.get("place");
+  let s = isPlace(placeName) ? placeS(track, placeName) : Number(params.get("s") ?? "300");
   const mode = params.get("cam") ?? "chase";
   apply(cs.atmosphereAt(s, lap));
   const pre = performance.now();
   cs.preload(s, lap);
   const preMs = performance.now() - pre;
+  if (style) {
+    staged = stageActors(art, track, s);
+    scene.add(staged.root);
+    const st = style;
+    env.renderHook.fn = () => {
+      renderer.info.autoReset = false;
+      renderer.info.reset();
+      st.render(lap % 2 === 0, performance.now() / 1000);
+    };
+    if (params.get("shot") === "1") label.style.display = "none";
+  }
   place(s, mode);
   const hide = (params.get("hide") ?? "").split(",").filter(Boolean);
   if (hide.length) cs.root.traverse((o) => {
@@ -140,6 +166,7 @@ export async function showCityView(env: Env, view: string): Promise<void> {
   let frames = 0;
   let acc = 0;
   let fps = 0;
+  let shotFrames = 0;
   env.updaters.push((dt) => {
     if (fly > 0) {
       s = (s + fly * dt) % track.lapLength;
@@ -147,6 +174,11 @@ export async function showCityView(env: Env, view: string): Promise<void> {
     }
     if (fly > 0 || frames < 3) place(s, mode);
     cs.update(s, lap, camera);
+    if (style) {
+      style.restyle(scene);
+      staged?.update(dt);
+      if (++shotFrames === 24) (globalThis as { __shotReady?: boolean }).__shotReady = true;
+    }
     frames++;
     acc += dt;
     if (acc > 0.5) {
@@ -190,7 +222,7 @@ export async function showCityView(env: Env, view: string): Promise<void> {
         extra += `\nPICK ${o.parent?.name ?? ""}/${o.name} ${(o.material as THREE.Material).type} d=${hit.distance.toFixed(1)} s=${pr.s.toFixed(1)} lat=${pr.lateral.toFixed(1)} y=${(hit.point.y - track.frameAt(pr.s).h).toFixed(2)} at ${hit.point.x.toFixed(1)},${hit.point.z.toFixed(1)}` + (col ? ` col=${col.getX(ci).toFixed(2)},${col.getY(ci).toFixed(2)},${col.getZ(ci).toFixed(2)}` : "");
       }
     }
-    label.textContent = `s=${s.toFixed(0)} ${z.id} · ${track.streetNameAt(s) ?? ""}\ncalls ${info.calls} tris ${(info.triangles / 1000).toFixed(0)}k fps ${fps.toFixed(0)}\nctx ${ctxMs.toFixed(0)} ms preload ${preMs.toFixed(0)} ms chunks ${cs.stats.built}` + extra;
+    label.textContent = `${style ? `style ${style.name} · ` : ""}s=${s.toFixed(0)} ${z.id} · ${track.streetNameAt(s) ?? ""}\ncalls ${info.calls} tris ${(info.triangles / 1000).toFixed(0)}k fps ${fps.toFixed(0)}\nctx ${ctxMs.toFixed(0)} ms preload ${preMs.toFixed(0)} ms chunks ${cs.stats.built}` + extra;
   });
 }
 
@@ -218,33 +250,76 @@ function laneLines(track: Track, s: number): THREE.LineSegments {
   return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, fog: false }));
 }
 
-function stats(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere) => void, place: (s: number, m: string) => THREE.Vector3, ctxMs: number): void {
+/**
+ * Whole-lap cost from the chase camera. With &style=<name> the look's passes are counted too
+ * (shadow map, scene, composite) and each sample also reports a GPU-synced frame time (median of
+ * five renders, each ended by a 1-pixel read), plus the rows at the proposal's three places.
+ */
+function stats(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere) => void, place: (s: number, m: string) => THREE.Vector3, ctxMs: number, style: StyleSession | null = null, lap = 1): void {
   const { renderer, scene, camera, label } = env;
   const rows: string[] = [];
+  const placeRows: string[] = [];
   let worstCalls = 0, worstTris = 0, worstMs = 0, sumCalls = 0, sumTris = 0, sumMs = 0, n = 0;
+  let worstFrame = 0, sumFrame = 0;
   const step = Number(env.params.get("step") ?? String(CHUNK));
   const permStart = performance.now();
-  cs.preload(0, 1);
+  cs.preload(0, lap);
   const permMs = performance.now() - permStart;
-  for (let s = 0; s < track.lapLength; s += step) {
-    apply(cs.atmosphereAt(s, 1));
-    cs.preload(s, 1);
-    cs.update(s, 1, camera);
+  const gl = renderer.getContext();
+  const px = new Uint8Array(4);
+  const draw = (): void => {
+    if (style) style.render(lap % 2 === 0, 0);
+    else renderer.render(scene, camera);
+  };
+  const frameMs = (): number => {
+    const t: number[] = [];
+    for (let k = 0; k < 6; k++) {
+      const t0 = performance.now();
+      draw();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (k > 0) t.push(performance.now() - t0);
+    }
+    t.sort((a, b) => a - b);
+    return t[2] ?? 0;
+  };
+  renderer.info.autoReset = false;
+  const samples: number[] = [];
+  for (let s = 0; s < track.lapLength; s += step) samples.push(s);
+  const marks = style ? (["bridge", "sinforiano", "plaza-alta"] as const).map((p) => placeS(track, p)) : [];
+  for (const s of [...samples, ...marks]) {
+    const isMark = marks.includes(s);
+    apply(cs.atmosphereAt(s, lap));
+    cs.preload(s, lap);
+    cs.update(s, lap, camera);
     place(s, "chase");
+    style?.restyle(scene);
     const ms = cs.stats.buildMs.get(Math.floor(s / CHUNK)) ?? 0;
     renderer.info.reset();
-    renderer.render(scene, camera);
+    draw();
     const calls = renderer.info.render.calls;
     const tris = renderer.info.render.triangles;
+    const fm = style ? frameMs() : 0;
+    if (isMark) {
+      placeRows.push(`PLACE ${String(Math.round(s)).padStart(5)} ${track.zoneAt(s).id.padEnd(16)} calls ${String(calls).padStart(4)} tris ${String(Math.round(tris / 1000)).padStart(4)}k frame ${fm.toFixed(1)} ms`);
+      continue;
+    }
+    worstFrame = Math.max(worstFrame, fm);
+    sumFrame += fm;
     worstCalls = Math.max(worstCalls, calls);
     worstTris = Math.max(worstTris, tris);
     worstMs = Math.max(worstMs, ms);
     sumCalls += calls; sumTris += tris; sumMs += ms; n++;
-    rows.push(`${String(s).padStart(5)} ${track.zoneAt(s).id.padEnd(16)} calls ${String(calls).padStart(4)} tris ${String(Math.round(tris / 1000)).padStart(4)}k build ${ms.toFixed(1).padStart(6)} ms`);
+    rows.push(`${String(s).padStart(5)} ${track.zoneAt(s).id.padEnd(16)} calls ${String(calls).padStart(4)} tris ${String(Math.round(tris / 1000)).padStart(4)}k build ${ms.toFixed(1).padStart(6)} ms` + (style ? ` frame ${fm.toFixed(1)} ms` : ""));
   }
+  renderer.info.autoReset = true;
+  const head = style
+    ? `style ${style.name}: post passes ${style.postPasses}, shadow map ${style.shadows ? "yes" : "no"}, programs ${renderer.info.programs?.length ?? 0}, gpu ${gpuName(gl)}\nFRAME worst ${worstFrame.toFixed(1)} ms avg ${(sumFrame / Math.max(1, n)).toFixed(1)} ms (${renderer.domElement.width}x${renderer.domElement.height})\n`
+    + (placeRows.length ? placeRows.join("\n") + "\n" : "")
+    : "";
   label.style.fontSize = "10px";
-  label.textContent = `context ${ctxMs.toFixed(0)} ms, permanent ${permMs.toFixed(0)} ms\nWORST calls ${worstCalls} tris ${(worstTris / 1000).toFixed(0)}k build ${worstMs.toFixed(1)} ms · AVG calls ${(sumCalls / n).toFixed(0)} tris ${(sumTris / n / 1000).toFixed(0)}k build ${(sumMs / n).toFixed(1)} ms\n` + rows.join("\n");
+  label.textContent = head + `context ${ctxMs.toFixed(0)} ms, permanent ${permMs.toFixed(0)} ms\nWORST calls ${worstCalls} tris ${(worstTris / 1000).toFixed(0)}k build ${worstMs.toFixed(1)} ms · AVG calls ${(sumCalls / n).toFixed(0)} tris ${(sumTris / n / 1000).toFixed(0)}k build ${(sumMs / n).toFixed(1)} ms\n` + rows.join("\n");
   (globalThis as { __cityStats?: string }).__cityStats = label.textContent;
+  (globalThis as { __shotReady?: boolean }).__shotReady = true;
 }
 
 function leak(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere) => void): void {
@@ -270,4 +345,10 @@ function leak(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere) 
   const end = renderer.info.memory;
   const ok = end.geometries <= base.geometries;
   label.textContent = `leak test (2 laps)\nbaseline geometries ${base.geometries} textures ${base.textures}\npeak geometries ${peak.geometries} textures ${peak.textures}\nend geometries ${end.geometries} textures ${end.textures}\n${ok ? "OK: back to baseline" : "LEAK"}`;
+}
+
+/** The GPU the frame times were measured on (when the browser exposes it). */
+function gpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  const ext = gl.getExtension("WEBGL_debug_renderer_info");
+  return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "unknown";
 }
