@@ -19,7 +19,7 @@ describe("city art: every junction's ground is one planar partition", () => {
     const { buildContext, CHUNK } = await import("./context");
     const { Bag, TS } = await import("./bag");
     const { buildRoadChunk } = await import("./road");
-    const { ringsOf, partitionOf, SURF, SURF_DY, SURF_NAME } = await import("./junctions");
+    const { ringsOf, partitionOf, atRadius, SURF, SURF_DY, SURF_NAME } = await import("./junctions");
     const { laneOffsetAt, merges } = await import("../../game/lanes");
     const { SURFACE_COLOUR } = await import("./cmats");
     const city = validateCity(JSON.parse(readFileSync("public/data/city.json", "utf8")));
@@ -33,10 +33,10 @@ describe("city art: every junction's ground is one planar partition", () => {
     const bad: string[] = [];
     // the street network's ground (it takes over from the junction at the domain circle on the arms)
     const { buildGround } = await import("./ground");
-    const { buildNetwork } = await import("./network");
+    const { buildNetwork, widthOf } = await import("./network");
     const net = buildNetwork(ctx, buildGround(ctx));
     net.updateMatrixWorld(true);
-    const netTris: { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3 }[] = [];
+    const netTris: { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3; flat: boolean }[] = [];
     net.traverse((m) => {
       // (the network's roads and casings are decals over the terrain: only its paint is left out)
       if (!(m instanceof THREE.Mesh) || m.name === "net-paint") return;
@@ -47,8 +47,9 @@ describe("city art: every junction's ground is one planar partition", () => {
       for (let t = 0; t < n; t++) {
         const v = [0, 1, 2].map((q) => new THREE.Vector3().fromBufferAttribute(pos, idx ? idx.getX(t * 3 + q) : t * 3 + q).applyMatrix4(m.matrixWorld)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
         const nrm = new THREE.Vector3().subVectors(v[1], v[0]).cross(new THREE.Vector3().subVectors(v[2], v[0])).normalize();
-        if (Math.abs(nrm.y) < 0.95) continue;
-        netTris.push({ a: v[0], b: v[1], c: v[2] });
+        // (ground faces; a ramp between two streets at different heights counts as ground too)
+        if (Math.abs(nrm.y) < 0.3) continue;
+        netTris.push({ a: v[0], b: v[1], c: v[2], flat: Math.abs(nrm.y) >= 0.95 });
       }
     });
 
@@ -307,7 +308,7 @@ describe("city art: every junction's ground is one planar partition", () => {
 
       // --- 5. the perimeter: no strip of terrain between the junction's ground and the route's or
       // the network's ground beyond the circle (where the ground goes on, it goes on at the circle) ---
-      const near = [...routeTris, ...netTris.filter((t) => Math.hypot(t.a.x - rb.cx, t.a.z - rb.cz) < R + 12)];
+      const near = [...routeTris, ...netTris.filter((t) => t.flat && Math.hypot(t.a.x - rb.cx, t.a.z - rb.cz) < R + 12)];
       const outsideAt = (x: number, z: number, y: number | null): boolean => near.some((t) => {
         const d = (t.b.z - t.c.z) * (t.a.x - t.c.x) + (t.c.x - t.b.x) * (t.a.z - t.c.z);
         if (Math.abs(d) < 1e-12) return false;
@@ -337,6 +338,68 @@ describe("city art: every junction's ground is one planar partition", () => {
         }
       }
       if (band * per > 1) bad.push(`${id}: ${(band * per).toFixed(1)} m of terrain showing in a strip just outside the circle (${fb})`);
+
+      // --- 6. split arms beyond the circle: no terrain between the two carriageways while they run
+      // as a pair (the Universidad wedge, issue #44): from the circle out to 20 m beyond it, every
+      // point between their kerbs is covered by the network's ground, until the ways part ---
+      const armTris = netTris.filter((t) => Math.hypot(t.a.x - rb.cx, t.a.z - rb.cz) < R + 30);
+      const netAt = (x: number, z: number): boolean => armTris.some((t) => {
+        const d = (t.b.z - t.c.z) * (t.a.x - t.c.x) + (t.c.x - t.b.x) * (t.a.z - t.c.z);
+        if (Math.abs(d) < 1e-12) return false;
+        const l1 = ((t.b.z - t.c.z) * (x - t.c.x) + (t.c.x - t.b.x) * (z - t.c.z)) / d;
+        const l2 = ((t.c.z - t.a.z) * (x - t.c.x) + (t.a.x - t.c.x) * (z - t.c.z)) / d;
+        return l1 >= -1e-4 && l2 >= -1e-4 && 1 - l1 - l2 >= -1e-4;
+      });
+      for (const arm of rb.arms) {
+        if (!arm.splitter || arm.onRoute !== null || arm.osmWays.length < 2) continue;
+        const stA = city.streets.find((s) => s.osmWay === arm.osmWays[0]);
+        const stB = city.streets.find((s) => s.osmWay === arm.osmWays[1]);
+        if (!stA || !stB || stA.onRoute || stB.onRoute) continue;
+        const hA = widthOf(stA).road / 2, hB = widthOf(stB).road / 2;
+        const A: { x: number; z: number }[] = [];
+        for (let i = 0; i + 1 < stA.pts.length; i += 2) A.push({ x: stA.pts[i]!, z: stA.pts[i + 1]! });
+        // (from the ring outwards: atRadius walks the line from its first point)
+        if (Math.hypot(A[0]!.x - rb.cx, A[0]!.z - rb.cz) > Math.hypot(A[A.length - 1]!.x - rb.cx, A[A.length - 1]!.z - rb.cz)) A.reverse();
+        let prevGap = Infinity;
+        let holes = 0;
+        let fh = "";
+        for (let d = R + 0.5; d <= R + 20; d += 0.5) {
+          const p = atRadius(A, rb.cx, rb.cz, d);
+          if (!p) break;
+          // the nearest point of B (not one of its ends: past them the pair is over)
+          let best = { x: 0, z: 0, d: Infinity, end: false };
+          for (let i = 0; i + 3 < stB.pts.length; i += 2) {
+            const ax = stB.pts[i]!, az = stB.pts[i + 1]!, bx = stB.pts[i + 2]!, bz = stB.pts[i + 3]!;
+            const dx = bx - ax, dz = bz - az;
+            const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.z - az) * dz) / (dx * dx + dz * dz || 1)));
+            const dd = Math.hypot(p.x - ax - dx * t, p.z - az - dz * t);
+            if (dd < best.d) best = { x: ax + dx * t, z: az + dz * t, d: dd, end: (i === 0 && t <= 0) || (i + 4 >= stB.pts.length && t >= 1) };
+          }
+          if (best.end) break;
+          const gap = best.d - hA - hB;
+          if (gap > 12 && gap >= prevGap) break;
+          prevGap = gap;
+          if (gap < 0.3) continue;
+          const nx = (best.x - p.x) / best.d, nz = (best.z - p.z) / best.d;
+          // (another carriageway running between them, a service road beside a main one: not a
+          // median; the network leaves those pairs alone)
+          const mx = p.x + nx * (hA + gap / 2), mz = p.z + nz * (hA + gap / 2);
+          if (city.streets.some((o) => o !== stA && o !== stB && !o.onRoute && !widthOf(o).ped && Array.from({ length: o.pts.length / 2 - 1 }, (_, i) => i * 2).some((i) => {
+            const ax = o.pts[i]!, az = o.pts[i + 1]!, dx = o.pts[i + 2]! - ax, dz = o.pts[i + 3]! - az;
+            const t = Math.max(0, Math.min(1, ((mx - ax) * dx + (mz - az) * dz) / (dx * dx + dz * dz || 1)));
+            return Math.hypot(mx - ax - dx * t, mz - az - dz * t) < widthOf(o).road / 2;
+          }))) continue;
+          for (let l = hA + 0.15; l < hA + gap - 0.1; l += 0.5) {
+            const x = p.x + nx * l, z = p.z + nz * l;
+            if (Math.hypot(x - rb.cx, z - rb.cz) < R + 0.3) continue;
+            if (!netAt(x, z)) {
+              holes++;
+              fh ||= `${x.toFixed(1)},${z.toFixed(1)} (${(d - R).toFixed(1)} m beyond the circle, gap ${gap.toFixed(1)} m)`;
+            }
+          }
+        }
+        if (holes * 0.25 > 0.5) bad.push(`${id}: ${(holes * 0.25).toFixed(1)} m² of terrain between the two ways of ${arm.name} beyond the circle (${fh})`);
+      }
     }
     expect(bad.slice(0, 60)).toEqual([]);
   }, 600_000);
