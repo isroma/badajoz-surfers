@@ -127,7 +127,9 @@ function classify(b: CityBuilding, zone: ZoneId, s: number, area: number, plazaA
   const am = t["amenity"] ?? (poiCat?.startsWith("amenity:") ? poiCat.slice(8) : "");
   const name = (t["name"] ?? "").toLowerCase();
   if (plazaAlta) return "plazaAlta";
-  if (t["historic"] || /^torre |^muralla|^baluarte/.test(name)) return "stone";
+  // monuments (gates, walls, towers) are bare stone; a listed building (historic=building, such as
+  // the old Hospital Provincial) is a building with windows and takes its typology from the rest
+  if ((t["historic"] && t["historic"] !== "building") || /^torre |^muralla|^baluarte/.test(name)) return "stone";
   if (["school", "college", "university", "kindergarten"].includes(tag) || ["school", "college", "university", "kindergarten"].includes(am) || /colegio|instituto|escuela|universidad|facultad/.test(name)) return "school";
   if (["church", "cathedral", "chapel", "monastery"].includes(tag) || am === "place_of_worship" || /iglesia|parroquia|ermita|capilla|convento/.test(name)) return "church";
   if (tag === "hospital" || am === "hospital" || am === "clinic" || /hospital|clínica|centro de salud/.test(name)) return "hospital";
