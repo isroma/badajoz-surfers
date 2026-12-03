@@ -748,6 +748,9 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     // (beyond the domain circle too: the mesh is clipped to the circle exactly afterwards)
     if (fRunRoad.at(x, z) <= 0) return SURF.ROAD;
     if (d < rb.rInner) return SURF.ISLAND;
+    // the ground under a path lane is what it really is: a carriageway stays asphalt where a
+    // pavement lane blends across it (issue #47; the borders carry "runnable" there)
+    if ((fC.at(x, z) <= 0 || d < rb.rOuter) && oGreen.at(x, z) > 0 && oHard.at(x, z) > 0) return SURF.ROAD;
     if (fRun.at(x, z) <= 0) return SURF.RUN;
     if (oGreen.at(x, z) <= 0) return SURF.GREEN;
     if (oHard.at(x, z) <= 0) return SURF.HARD;
