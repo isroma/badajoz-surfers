@@ -38,6 +38,8 @@ export const PAL = {
   grass: 0x9dc46a,
   water: 0x5f9fcb,
   stone: 0xd9bf8a,
+  /** Granite ashlar: the piers, imposts and arch rims of Plaza Alta's arcades and the Arco del Peso. */
+  granite: 0xc9c2b2,
   sun: 0xffc53d,
   amber: 0xf59e0b,
   danger: 0xe5484d,

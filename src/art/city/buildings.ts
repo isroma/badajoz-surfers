@@ -137,7 +137,7 @@ export function newFacadeAccs(): FacadeAccs {
  * Walls of one ring: ground band (+ baked dark base), window band, parapet. The foot of each wall
  * is the drawn surface in front of it (feet: one per vertex, ctx.surfaceAt), or yFrom when given.
  */
-function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: BuildingStyle, ring: P2[], feet: readonly number[], yFrom: number | null, yTo: number, parapet: number): void {
+function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: BuildingStyle, ring: P2[], feet: readonly number[], yFrom: number | null, yTo: number, parapet: number, own: ReadonlySet<number> = new Set()): void {
   const A = new THREE.Vector3();
   const B = new THREE.Vector3();
   const C = new THREE.Vector3();
@@ -164,6 +164,14 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
     };
     const gTop = Math.min(st.Gf, yTo);
     const simple = pb.src.dist > 12;
+    // (a face the caller draws itself, such as one pierced by an arch, keeps only its parapet)
+    if (own.has(i)) {
+      if (parapet > 0) {
+        const pc = st.accentKind === "albero" ? st.accent : st.wall.clone().multiplyScalar(0.97);
+        q(accs.flat, yTo, yTo, yTo + parapet, yTo + parapet, pc, pc);
+      }
+      continue;
+    }
     // far from the route (only seen across the skyline): one quad for the base and no parapet
     const far = pb.src.dist > 60;
     // below the street (hides slopes) and the ground floor with its darker base band
@@ -292,19 +300,139 @@ function extras(acc: Acc, pb: PreparedBuilding, st: BuildingStyle, ring: P2[]): 
   }
 }
 
+/** Where a face of an arch's upper footprint is open: the stretch of edge `edge` (metres t0..t1
+ *  along it) that no pier stands under. */
+interface Opening {
+  edge: number;
+  t0: number;
+  t1: number;
+}
+
+function passageOpenings(upper: P2[], piers: P2[][]): Opening[] {
+  const out: Opening[] = [];
+  for (let i = 0; i < upper.length; i++) {
+    const a = upper[i]!;
+    const d = upper[(i + 1) % upper.length]!;
+    const len = Math.hypot(d.x - a.x, d.z - a.z);
+    if (len < 2) continue;
+    const ux = (d.x - a.x) / len;
+    const uz = (d.z - a.z) / len;
+    // the stretch of this edge each pier stands on (its vertices on the edge's line)
+    const spans: [number, number][] = [];
+    for (const r of piers) {
+      const on = r.filter((p) => Math.abs((p.x - a.x) * uz - (p.z - a.z) * ux) < 0.4).map((p) => (p.x - a.x) * ux + (p.z - a.z) * uz);
+      if (on.length >= 2) spans.push([Math.max(0, Math.min(...on)), Math.min(len, Math.max(...on))]);
+    }
+    if (spans.length < 2) continue;
+    spans.sort((p, q) => p[0] - q[0]);
+    let best: Opening | null = null;
+    for (let k = 0; k + 1 < spans.length; k++) {
+      const t0 = spans[k]![1];
+      const t1 = spans[k + 1]![0];
+      if (t1 - t0 > 1.5 && (!best || t1 - t0 > best.t1 - best.t0)) best = { edge: i, t0, t1 };
+    }
+    if (best) out.push(best);
+  }
+  return out;
+}
+
+/**
+ * The arch of a passage: both open faces with a round arch cut out of them and a granite rim, the
+ * vault joining them (whitewash in shade), and a granite impost round the top of every pier.
+ */
+function passageArch(acc: Acc, upper: P2[], piers: P2[][], openings: Opening[], spring: number, yTo: number, st: BuildingStyle): void {
+  const N = 12;
+  const granite = c(PAL.granite);
+  const impost = granite.clone().multiplyScalar(0.86);
+  const vault = c(PAL.whitewash).multiplyScalar(0.72);
+  const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+  /** Points of the arch of opening o at k = 0..N (from t0 to t1), `grow` m outside the intrados. */
+  const curve = (o: Opening, grow: number, out = 0): THREE.Vector3[] => {
+    const a = upper[o.edge]!;
+    const d = upper[(o.edge + 1) % upper.length]!;
+    const len = Math.hypot(d.x - a.x, d.z - a.z);
+    const ux = (d.x - a.x) / len;
+    const uz = (d.z - a.z) / len;
+    const half = (o.t1 - o.t0) / 2;
+    const mid = (o.t0 + o.t1) / 2;
+    // a semicircle where the building is tall enough, else a lower (elliptical) arch
+    const rise = Math.min(half, yTo - spring - 0.9);
+    return Array.from({ length: N + 1 }, (_, k) => {
+      const th = Math.PI * (1 - k / N);
+      const along = mid + Math.cos(th) * (half + grow);
+      const y = spring + Math.sin(th) * (rise + grow);
+      return V(a.x + ux * along - uz * out, y, a.z + uz * along + ux * out);
+    });
+  };
+  for (const o of openings) {
+    const a = upper[o.edge]!;
+    const d = upper[(o.edge + 1) % upper.length]!;
+    const len = Math.hypot(d.x - a.x, d.z - a.z);
+    const ux = (d.x - a.x) / len;
+    const uz = (d.z - a.z) / len;
+    const P = (t: number, y: number): THREE.Vector3 => V(a.x + ux * t, y, a.z + uz * t);
+    // the face round the arch (outward = (-uz, ux), the order the walls use)
+    const face = (t0: number, t1: number, y0a: number, y0b: number): void => acc.quad(P(t0, y0a), P(t1, y0b), P(t1, yTo), P(t0, yTo), [0, 0], [0, 0], [0, 0], [0, 0], st.wall, st.wall, st.wall, st.wall);
+    face(0, o.t0, spring, spring);
+    face(o.t1, len, spring, spring);
+    const intra = curve(o, 0);
+    const rim = curve(o, 0.45, 0.03);
+    const intraOut = curve(o, 0, 0.03);
+    for (let k = 0; k < N; k++) {
+      const p = intra[k]!;
+      const q = intra[k + 1]!;
+      acc.quad(p, q, V(q.x, yTo, q.z), V(p.x, yTo, p.z), [0, 0], [0, 0], [0, 0], [0, 0], st.wall, st.wall, st.wall, st.wall);
+      // the granite rim (voussoirs), a little proud of the face
+      acc.quad(intraOut[k]!, intraOut[k + 1]!, rim[k + 1]!, rim[k]!, [0, 0], [0, 0], [0, 0], [0, 0], granite, granite, granite, granite);
+    }
+  }
+  // the vault between the two faces: pair each opening with the facing one (nearest ends together)
+  if (openings.length === 2) {
+    const A = curve(openings[0]!, 0);
+    let B = curve(openings[1]!, 0);
+    if (A[0]!.distanceTo(B[0]!) > A[0]!.distanceTo(B[N]!)) B = [...B].reverse();
+    const axis = A[0]!.clone().add(A[N]!).add(B[0]!).add(B[N]!).multiplyScalar(0.25);
+    for (let k = 0; k < N; k++) {
+      const p0 = A[k]!;
+      const p1 = A[k + 1]!;
+      const q0 = B[k]!;
+      const q1 = B[k + 1]!;
+      // facing the passage's axis (the walk under it)
+      const n = new THREE.Vector3().subVectors(p1, p0).cross(new THREE.Vector3().subVectors(q0, p0));
+      const toAxis = new THREE.Vector3(axis.x - p0.x, axis.y - p0.y, axis.z - p0.z);
+      if (n.dot(toAxis) > 0) acc.quad(p0, p1, q1, q0, [0, 0], [0, 0], [0, 0], [0, 0], vault);
+      else acc.quad(p0, q0, q1, p1, [0, 0], [0, 0], [0, 0], [0, 0], vault);
+    }
+  }
+  // the impost: a granite band round the top of every pier, a little proud
+  for (const r of piers) {
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i]!;
+      const d = r[(i + 1) % r.length]!;
+      const len = Math.hypot(d.x - a.x, d.z - a.z);
+      if (len < 0.2) continue;
+      const nx = (-(d.z - a.z) / len) * 0.06;
+      const nz = ((d.x - a.x) / len) * 0.06;
+      acc.quad(V(a.x + nx, spring - 0.35, a.z + nz), V(d.x + nx, spring - 0.35, d.z + nz), V(d.x + nx, spring, d.z + nz), V(a.x + nx, spring, a.z + nz), [0, 0], [0, 0], [0, 0], [0, 0], impost);
+    }
+  }
+}
+
 /** Extrude one prepared building into the accumulators. */
 export function emitBuilding(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding): void {
   const st = styleOf(pb);
   const roofY = pb.top;
   const rings = [pb.ring, ...pb.extra];
   if (pb.upperRing) {
-    // an arch over the street: piers below the clearance, the building above it
+    // an arch over the street (the Arco del Peso out of Plaza Alta): granite piers up to the
+    // springing at the clearance, a round arch with a granite rim in both faces, a whitewashed
+    // vault between them, and the building above
     const arch = Math.min(roofY - 1.5, pb.G + CLEARANCE);
-    for (const r of rings) walls(accs, ctx, pb, { ...st, floors: 0, Gf: arch }, r, wallFeet(ctx, r), null, arch, 0);
-    walls(accs, ctx, pb, { ...st, Gf: arch }, pb.upperRing, [], arch, roofY, st.parapet);
-    roofFlat(accs.flat, pb.upperRing, arch, st.wall.clone().multiplyScalar(0.7), true);
-    if (st.flat) roofFlat(accs.flat, pb.upperRing, roofY, st.roof);
-    else roofFlat(accs.flat, pb.upperRing, roofY, st.roof);
+    for (const r of rings) walls(accs, ctx, pb, { ...st, floors: 0, Gf: arch, ground: c(PAL.granite) }, r, wallFeet(ctx, r), null, arch, 0);
+    const openings = passageOpenings(pb.upperRing, rings);
+    walls(accs, ctx, pb, { ...st, Gf: arch }, pb.upperRing, [], arch, roofY, st.parapet, new Set(openings.map((o) => o.edge)));
+    passageArch(accs.flat, pb.upperRing, rings, openings, arch, roofY, st);
+    roofFlat(accs.flat, pb.upperRing, roofY, st.roof);
     return;
   }
   for (const r of rings) {
