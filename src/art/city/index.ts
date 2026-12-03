@@ -20,6 +20,7 @@ import { buildRoadChunk, type EdgeSample } from "./road";
 import { animateSigns, prewarmReliefText } from "./relief";
 import { buildGuides, prewarmGuideText } from "./guides";
 import { allCityMaterials, lightPoolMaterial, setPoolsAllowed } from "./cmats";
+import { CLOTH, COOLLIT, FAR, GLASS, GLOW, NET, PAINT, SOLID, WARMLIT } from "../materials";
 import { U, clearChunkMask, setChunkMasked } from "./shared";
 import type { Track } from "./track";
 import { buildNetwork } from "./network";
@@ -329,8 +330,27 @@ export function createCity(city: CityData, track: Track): CityInternals {
       const parent = root.parent;
       const tmp = new THREE.Scene();
       if (!scene) tmp.add(root);
+      // one tiny mesh per shared material the chunks may use (parked cars' paint and glass, cloth,
+      // floodlit landmarks…), so a chunk streamed in mid-run never meets an uncompiled program
+      const staging = new THREE.Group();
+      const tri = new THREE.BufferGeometry();
+      tri.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, -5, 0.01, 0, -5, 0, 0.01, -5], 3));
+      tri.setAttribute("normal", new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+      tri.setAttribute("color", new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
+      tri.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+      for (const m of new Set<THREE.Material>([...allCityMaterials(), SOLID, FAR, GLOW, GLASS, PAINT, CLOTH, NET, WARMLIT, COOLLIT])) {
+        const mesh = new THREE.Mesh(tri, m);
+        mesh.frustumCulled = false;
+        staging.add(mesh);
+      }
+      camera.updateMatrixWorld(true);
+      staging.applyMatrix4(camera.matrixWorld);
+      (scene ?? tmp).add(staging);
       root.updateMatrixWorld(true);
+      staging.updateMatrixWorld(true);
       await renderer.compileAsync(scene ?? tmp, camera);
+      staging.removeFromParent();
+      tri.dispose();
       for (const m of allCityMaterials()) {
         const map = (m as THREE.MeshBasicMaterial).map;
         if (map) renderer.initTexture(map);

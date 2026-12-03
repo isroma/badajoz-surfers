@@ -8,24 +8,22 @@ import type { PickupKind, PickupMesh } from "../contracts";
 import { Builder, T, xf } from "./geom";
 import { glowTexture, letterMat, sparkleTexture } from "./text";
 import { storkIcon } from "./characters/stork";
+import { withRim } from "./toon/shading";
 
-const GOLD = new THREE.MeshPhongMaterial({
+/** The bellota: toon gold with a warm glow of its own and the rim, so it reads by day and by night. */
+const GOLD = withRim(new THREE.MeshLambertMaterial({
   vertexColors: true,
-  shininess: 90,
-  specular: 0xfff1b0,
   emissive: 0xb07400,
-  emissiveIntensity: 1,
+  emissiveIntensity: 0.85,
   flatShading: true,
-});
+}));
 
-const ITEM = new THREE.MeshPhongMaterial({
+const ITEM = withRim(new THREE.MeshLambertMaterial({
   vertexColors: true,
-  shininess: 60,
-  specular: 0x666666,
   emissive: 0x222222,
   side: THREE.DoubleSide,
   flatShading: true,
-});
+}));
 
 const HALO_COLOURS: Record<Exclude<PickupKind, "bellota">, number> = {
   iman: 0xff4d4d,

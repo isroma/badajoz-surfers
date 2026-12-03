@@ -3,20 +3,22 @@
  *   ?view=city&s=<m>&lap=<n>      chase camera at track position s, looking along the route
  *       &cam=chase|eye|aerial|map|back  &debug=1 lane lines  &fly=<m/s> run along the route
  *       &h=<m> camera height override  &look=<deg> turn the camera  &dist=<m> look distance
- *   ?view=citystats               build every chunk, render it from the chase cam: draw calls, triangles, build ms
+ *       &place=bridge|sinforiano|plaza-alta  the art-style proposal's three places (from track.marks; overrides s)
+ *       &actors=1 the runner and a vehicle on the route (always with &place or &cam=close)
+ *       &cam=close a close view of the runner and the vehicle  &shot=1 no label (screenshots)
+ *   ?view=citystats               build every chunk, render it from the chase cam through the toon pipeline:
+ *                                 draw calls, triangles, passes, GPU-synced frame time, build ms
+ *                                 (&quality=0-3 as the game's levels: pixel ratio, city detail, outlines)
  *   ?view=cityleak                tour the whole lap twice, compare renderer.info.memory to the baseline
  *   ?view=citycheck               nothing solid in the runnable surface (buildings below 4.6 m)
- *   &style=<name>                 an art-style prototype of issue #46 (src/art/styles): current|plano|toon|maqueta|pintado
- *       &place=bridge|sinforiano|plaza-alta  the proposal's three places (from track.marks; overrides s)
- *       &cam=close                 a close view of the runner and a vehicle  &shot=1 no label (screenshots)
  */
 import * as THREE from "three";
 import { art } from "./art";
 import { createCity, configureRenderer, type CityInternals } from "./art/city";
 import { checkRunnableClear, CHUNK } from "./art/city/context";
 import { createTrack, loadCity, type Track } from "./city";
-import type { Atmosphere } from "./contracts";
-import { createStyleSession, isPlace, placeS, stageActors, type StagedActors, type StyleSession } from "./art/styles";
+import type { Atmosphere, RenderPipeline } from "./contracts";
+import { isPlace, placeS, stageActors, type StagedActors } from "./gallery-places";
 
 interface Env {
   renderer: THREE.WebGLRenderer;
@@ -26,7 +28,7 @@ interface Env {
   params: URLSearchParams;
   updaters: ((dt: number, t: number) => void)[];
   controls: { target: THREE.Vector3; enabled: boolean; enableDamping: boolean; update(): void };
-  renderHook: { fn: (() => void) | null };
+  pipeline: RenderPipeline;
 }
 
 export async function showCityView(env: Env, view: string): Promise<void> {
@@ -45,26 +47,18 @@ export async function showCityView(env: Env, view: string): Promise<void> {
   const ctxMs = performance.now() - t0;
   scene.add(cs.root);
 
+  // the same lights as the game's world (src/game/world.ts): sun, hemisphere, camera-side fill
   const sun = new THREE.DirectionalLight(0xffffff, 3);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  const sc = sun.shadow.camera;
-  sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 400;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.04;
   const hemi = new THREE.HemisphereLight(0xffffff, 0x777777, 1);
-  scene.add(sun, sun.target, hemi);
+  const fill = new THREE.DirectionalLight(0xdfe8ff, 0);
+  scene.add(sun, sun.target, hemi, fill, fill.target);
   const sky = art.createSkyDome();
   scene.add(sky.mesh);
   const fog = new THREE.Fog(0xffffff, 100, 900);
   scene.fog = fog;
   let sunDir = new THREE.Vector3(0.5, 1, 0.4).normalize();
   const lap = Number(params.get("lap") ?? "1");
-  const styleName = params.get("style");
-  const style: StyleSession | null = styleName ? createStyleSession(styleName, renderer, scene, camera, sun) : null;
-  if (styleName && !style) label.textContent = `unknown style ${styleName}`;
-  const apply = (a0: Atmosphere): void => {
-    const a = style ? style.atmosphere(a0, lap % 2 === 0) : a0;
+  const apply = (a: Atmosphere): void => {
     fog.color.setHex(a.fogColor);
     fog.near = a.fogNear;
     fog.far = a.fogFar;
@@ -75,6 +69,8 @@ export async function showCityView(env: Env, view: string): Promise<void> {
     hemi.color.setHex(a.ambientColor);
     hemi.groundColor.setHex(a.ambientColor).multiplyScalar(0.45);
     hemi.intensity = a.ambientIntensity;
+    const light = a.sunIntensity * 0.35 + a.ambientIntensity;
+    fill.intensity = Math.max(0, Math.min(1.2, (1.6 - light) * 1.1));
     sky.setColors(new THREE.Color(a.skyTop), new THREE.Color(a.skyBottom));
   };
   let staged: StagedActors | null = null;
@@ -127,15 +123,17 @@ export async function showCityView(env: Env, view: string): Promise<void> {
     }
     camera.lookAt(env.controls.target);
     sky.mesh.position.copy(camera.position);
-    style?.setGround(f.h);
     const tgt = new THREE.Vector3(f.x, f.h, f.z);
     sun.target.position.copy(tgt);
     sun.position.copy(tgt).addScaledVector(sunDir, 200);
     sun.target.updateMatrixWorld();
+    fill.target.position.copy(tgt);
+    fill.position.copy(camera.position).add(new THREE.Vector3(0, 6, 0));
+    fill.target.updateMatrixWorld();
     return tgt;
   };
 
-  if (view === "citystats") return stats(env, cs, track, apply, place, ctxMs, style, lap);
+  if (view === "citystats") return stats(env, cs, track, apply, place, ctxMs, lap);
   if (view === "cityleak") return leak(env, cs, track, apply);
 
   const placeName = params.get("place");
@@ -145,17 +143,11 @@ export async function showCityView(env: Env, view: string): Promise<void> {
   const pre = performance.now();
   cs.preload(s, lap);
   const preMs = performance.now() - pre;
-  if (style) {
+  if (isPlace(placeName) || mode === "close" || params.get("actors") === "1") {
     staged = stageActors(art, track, s);
     scene.add(staged.root);
-    const st = style;
-    env.renderHook.fn = () => {
-      renderer.info.autoReset = false;
-      renderer.info.reset();
-      st.render(lap % 2 === 0, performance.now() / 1000);
-    };
-    if (params.get("shot") === "1") label.style.display = "none";
   }
+  if (params.get("shot") === "1") label.style.display = "none";
   place(s, mode);
   const hide = (params.get("hide") ?? "").split(",").filter(Boolean);
   if (hide.length) cs.root.traverse((o) => {
@@ -174,11 +166,8 @@ export async function showCityView(env: Env, view: string): Promise<void> {
     }
     if (fly > 0 || frames < 3) place(s, mode);
     cs.update(s, lap, camera);
-    if (style) {
-      style.restyle(scene);
-      staged?.update(dt);
-      if (++shotFrames === 24) (globalThis as { __shotReady?: boolean }).__shotReady = true;
-    }
+    staged?.update(dt);
+    if (++shotFrames === 24) (globalThis as { __shotReady?: boolean }).__shotReady = true;
     frames++;
     acc += dt;
     if (acc > 0.5) {
@@ -222,7 +211,7 @@ export async function showCityView(env: Env, view: string): Promise<void> {
         extra += `\nPICK ${o.parent?.name ?? ""}/${o.name} ${(o.material as THREE.Material).type} d=${hit.distance.toFixed(1)} s=${pr.s.toFixed(1)} lat=${pr.lateral.toFixed(1)} y=${(hit.point.y - track.frameAt(pr.s).h).toFixed(2)} at ${hit.point.x.toFixed(1)},${hit.point.z.toFixed(1)}` + (col ? ` col=${col.getX(ci).toFixed(2)},${col.getY(ci).toFixed(2)},${col.getZ(ci).toFixed(2)}` : "");
       }
     }
-    label.textContent = `${style ? `style ${style.name} · ` : ""}s=${s.toFixed(0)} ${z.id} · ${track.streetNameAt(s) ?? ""}\ncalls ${info.calls} tris ${(info.triangles / 1000).toFixed(0)}k fps ${fps.toFixed(0)}\nctx ${ctxMs.toFixed(0)} ms preload ${preMs.toFixed(0)} ms chunks ${cs.stats.built}` + extra;
+    label.textContent = `s=${s.toFixed(0)} ${z.id} · ${track.streetNameAt(s) ?? ""}\ncalls ${info.calls} tris ${(info.triangles / 1000).toFixed(0)}k fps ${fps.toFixed(0)}\nctx ${ctxMs.toFixed(0)} ms preload ${preMs.toFixed(0)} ms chunks ${cs.stats.built}` + extra;
   });
 }
 
@@ -251,12 +240,20 @@ function laneLines(track: Track, s: number): THREE.LineSegments {
 }
 
 /**
- * Whole-lap cost from the chase camera. With &style=<name> the look's passes are counted too
- * (shadow map, scene, composite) and each sample also reports a GPU-synced frame time (median of
- * five renders, each ended by a 1-pixel read), plus the rows at the proposal's three places.
+ * Whole-lap cost from the chase camera, through the toon pipeline (scene pass + outline pass, both
+ * counted), at the game's quality level from &quality= (pixel ratio, city detail, outlines). Each
+ * sample also reports a GPU-synced frame time (median of five renders, each ended by a 1-pixel
+ * read), plus the rows at the art-style proposal's three places.
  */
-function stats(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere) => void, place: (s: number, m: string) => THREE.Vector3, ctxMs: number, style: StyleSession | null = null, lap = 1): void {
-  const { renderer, scene, camera, label } = env;
+function stats(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere) => void, place: (s: number, m: string) => THREE.Vector3, ctxMs: number, lap = 1): void {
+  const { renderer, scene, camera, label, pipeline } = env;
+  const q = Math.max(0, Math.min(3, Math.round(Number(env.params.get("quality") ?? "0")))) as 0 | 1 | 2 | 3;
+  // as src/game/index.ts pixelRatioFor
+  const dpr = window.devicePixelRatio || 1;
+  renderer.setPixelRatio([Math.min(dpr, 1.5), Math.min(dpr, 1.25), 1, 0.85][q] ?? 1);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  cs.setQuality(q);
+  pipeline.setQuality(q);
   const rows: string[] = [];
   const placeRows: string[] = [];
   let worstCalls = 0, worstTris = 0, worstMs = 0, sumCalls = 0, sumTris = 0, sumMs = 0, n = 0;
@@ -268,8 +265,8 @@ function stats(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere)
   const gl = renderer.getContext();
   const px = new Uint8Array(4);
   const draw = (): void => {
-    if (style) style.render(lap % 2 === 0, 0);
-    else renderer.render(scene, camera);
+    renderer.info.reset();
+    pipeline.render(scene, camera);
   };
   const frameMs = (): number => {
     const t: number[] = [];
@@ -285,20 +282,18 @@ function stats(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere)
   renderer.info.autoReset = false;
   const samples: number[] = [];
   for (let s = 0; s < track.lapLength; s += step) samples.push(s);
-  const marks = style ? (["bridge", "sinforiano", "plaza-alta"] as const).map((p) => placeS(track, p)) : [];
+  const marks = (["bridge", "sinforiano", "plaza-alta"] as const).map((p) => placeS(track, p));
   for (const s of [...samples, ...marks]) {
     const isMark = marks.includes(s);
     apply(cs.atmosphereAt(s, lap));
     cs.preload(s, lap);
     cs.update(s, lap, camera);
     place(s, "chase");
-    style?.restyle(scene);
     const ms = cs.stats.buildMs.get(Math.floor(s / CHUNK)) ?? 0;
-    renderer.info.reset();
     draw();
     const calls = renderer.info.render.calls;
     const tris = renderer.info.render.triangles;
-    const fm = style ? frameMs() : 0;
+    const fm = frameMs();
     if (isMark) {
       placeRows.push(`PLACE ${String(Math.round(s)).padStart(5)} ${track.zoneAt(s).id.padEnd(16)} calls ${String(calls).padStart(4)} tris ${String(Math.round(tris / 1000)).padStart(4)}k frame ${fm.toFixed(1)} ms`);
       continue;
@@ -309,13 +304,12 @@ function stats(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere)
     worstTris = Math.max(worstTris, tris);
     worstMs = Math.max(worstMs, ms);
     sumCalls += calls; sumTris += tris; sumMs += ms; n++;
-    rows.push(`${String(s).padStart(5)} ${track.zoneAt(s).id.padEnd(16)} calls ${String(calls).padStart(4)} tris ${String(Math.round(tris / 1000)).padStart(4)}k build ${ms.toFixed(1).padStart(6)} ms` + (style ? ` frame ${fm.toFixed(1)} ms` : ""));
+    rows.push(`${String(s).padStart(5)} ${track.zoneAt(s).id.padEnd(16)} calls ${String(calls).padStart(4)} tris ${String(Math.round(tris / 1000)).padStart(4)}k build ${ms.toFixed(1).padStart(6)} ms frame ${fm.toFixed(1)} ms`);
   }
   renderer.info.autoReset = true;
-  const head = style
-    ? `style ${style.name}: post passes ${style.postPasses}, shadow map ${style.shadows ? "yes" : "no"}, programs ${renderer.info.programs?.length ?? 0}, gpu ${gpuName(gl)}\nFRAME worst ${worstFrame.toFixed(1)} ms avg ${(sumFrame / Math.max(1, n)).toFixed(1)} ms (${renderer.domElement.width}x${renderer.domElement.height})\n`
-    + (placeRows.length ? placeRows.join("\n") + "\n" : "")
-    : "";
+  const outlines = q < 3;
+  const head = `toon, quality ${q}: full-screen passes 1 (${outlines ? "outlines" : "copy only, outlines off"}), shadow map no, programs ${renderer.info.programs?.length ?? 0}, gpu ${gpuName(gl)}\nFRAME worst ${worstFrame.toFixed(1)} ms avg ${(sumFrame / Math.max(1, n)).toFixed(1)} ms (${renderer.domElement.width}x${renderer.domElement.height})\n`
+    + placeRows.join("\n") + "\n";
   label.style.fontSize = "10px";
   label.textContent = head + `context ${ctxMs.toFixed(0)} ms, permanent ${permMs.toFixed(0)} ms\nWORST calls ${worstCalls} tris ${(worstTris / 1000).toFixed(0)}k build ${worstMs.toFixed(1)} ms · AVG calls ${(sumCalls / n).toFixed(0)} tris ${(sumTris / n / 1000).toFixed(0)}k build ${(sumMs / n).toFixed(1)} ms\n` + rows.join("\n");
   (globalThis as { __cityStats?: string }).__cityStats = label.textContent;

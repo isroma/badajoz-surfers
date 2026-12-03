@@ -56,16 +56,22 @@ void main() {
   float sunUp = smoothstep(-0.05, 0.08, sunDir.y);
   col += sunCol * (pow(sd, 6.0) * 0.18 + pow(sd, 60.0) * 0.5) * day * sunUp;
   col += sunCol * smoothstep(0.99955, 0.9998, sd) * 6.0 * day * sunUp;
-  // clouds: fbm on a plane, drifting
+  // toon clouds: fbm on a plane, drifting, cut out with a crisp edge and drawn in two tones (a
+  // lit top towards the sun, a cool underside), like the cel-shaded city below them
   if (d.y > 0.01) {
     vec2 uv = d.xz / (d.y + 0.08) * 1.6 + vec2(time * 0.006, time * 0.002);
     float n = fbm(uv);
-    float cov = smoothstep(0.62 - clouds * 0.25, 0.9, n);
+    float th = 0.74 - clouds * 0.2;
+    float aa = fwidth(n) * 0.8 + 0.002;
+    float cov = smoothstep(th - aa, th + aa, n);
+    vec2 toSun = normalize(sunDir.xz + vec2(1e-4)) * 0.06;
+    float m = fbm(uv - toSun);
+    float core = smoothstep(th + 0.05 - aa, th + 0.05 + aa, m);
     float edge = smoothstep(0.0, 0.16, d.y);
-    float lit = 0.75 + 0.35 * pow(sd, 3.0);
-    vec3 cc = mix(bottom * 1.1, vec3(1.0), 0.65) * lit * mix(1.0, 0.28, night) + sunCol * 0.12 * day;
-    cc *= 0.82 + 0.25 * fbm(uv * 3.1 + 4.0);
-    col = mix(col, cc, cov * edge * 0.85);
+    // by night the clouds are a step lighter than the sky, lit by the moon and the city's glow
+    vec3 under = mix(mix(bottom, vec3(0.8, 0.83, 0.93), 0.55), mix(top, bottom, 0.6) * 1.25, night);
+    vec3 lit = mix(vec3(1.0) + sunCol * 0.08, bottom * 1.6 + vec3(0.02, 0.02, 0.03), night);
+    col = mix(col, mix(under, lit, core), cov * edge * mix(0.95, 0.8, night));
   }
   if (night > 0.0) {
     vec3 cell = floor(d * 300.0);

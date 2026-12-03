@@ -9,8 +9,8 @@
 import * as THREE from "three";
 import { PAL } from "../palette";
 import type { Bag, TS } from "./bag";
-import { flatMaterial, paintMaterial, signMaterial, signSlot } from "./cmats";
-import type { CityCtx } from "./context";
+import { flatMaterial, glowMaterial, paintMaterial, signMaterial, signSlot } from "./cmats";
+import { CLEARANCE, type CityCtx } from "./context";
 import { mergeEdgeAt, mergesIn } from "./merges";
 import { inRingFootprint, onAnyCarriageway } from "./roundabouts";
 import { junctionRingAt } from "./junctions";
@@ -198,18 +198,20 @@ export function buildGuides(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: numb
       if (inRingFootprint(ctx, A.x, A.z) || inRingFootprint(ctx, B.x, B.z)) continue; // the ring object owns that ground
       fencePanel(bag, A, B, Math.round(s / FENCE_PANEL));
     }
-    // the arrow boards: on the closed side, just beyond the lane's full-width outer edge, pointing
-    // to the lane that continues
+    // the arrow boards: a post just outside the closing lane's full-width outer edge and the board
+    // cantilevered over the closing lane above the clearance, pointing to the lane that continues:
+    // it stands in the runner's line of sight (from 80 m in the chase camera) and fits the
+    // narrowest street, where the closed side has no room for a board beside the lane
     for (const back of [4, FENCE_WARN]) {
       const sb = m.s0 - back;
       if (!inChunk(sb)) continue;
       const lay = ctx.wideLayout(sb);
-      const lat = m.edgeFull + m.side * 1.45;
-      // never inside a runnable lane at that point (the closing lane is still full width there)
-      if (lay.offsets.some((o, k) => Math.abs(lat - o) < (lay.widths[k] ?? 0) / 2 + 1.25)) continue;
+      const lat = m.edgeFull + m.side * 0.35;
+      // the post is never inside a runnable lane, nor on a carriageway
+      if (lay.offsets.some((o, k) => Math.abs(lat - o) < (lay.widths[k] ?? 0) / 2 + 0.15)) continue;
       const p = ts.p(sb, lat, yBase);
-      if (inRingFootprint(ctx, p.x, p.z)) continue;
-      arrowBoard(bag, ts, sb, p, -m.side as 1 | -1, back === 4 ? 1 : 0.85);
+      if (inRingFootprint(ctx, p.x, p.z) || onAnyCarriageway(ctx, p.x, p.z, 0.3)) continue;
+      arrowBoard(bag, ts, sb, p, -m.side as 1 | -1, back === 4 ? 1 : 0.9, m.side);
     }
     // merge arrows in road lanes, pointing to the lane that continues
     if (road) {
@@ -284,23 +286,32 @@ export function arrowBoardDraw(dir: 1 | -1): (ctx: CanvasRenderingContext2D, w: 
   };
 }
 
-/** A red-and-white arrow board (panel direccional) at p, facing the approaching runner. */
-function arrowBoard(bag: Bag, ts: TS, s: number, p: THREE.Vector3, dir: 1 | -1, scale: number): void {
+/**
+ * A red-and-white arrow board (panel direccional) on a post at p, facing the approaching runner,
+ * the board cantilevered towards the lanes (`out`: the side the post stands on, +1 right) with its
+ * bottom above the clearance. Drawn larger than a real one (1.95 x 0.95 m) so a closure reads
+ * from 80 m; a dark frame, two amber lamps that glow.
+ */
+function arrowBoard(bag: Bag, ts: TS, s: number, p: THREE.Vector3, dir: 1 | -1, scale: number, out: 1 | -1): void {
   const f = ts.f(s);
   const ry = Math.atan2(-f.tx, -f.tz); // +Z faces the approaching runner
   const b = bag.props;
   const m = flatMaterial();
-  const W = 2.4 * scale;
-  const H = 1.0 * scale;
-  const yc = 1.3 + H / 2;
+  const W = 3.4 * scale;
+  const H = 1.45 * scale;
+  const bottom = CLEARANCE + 0.15;
+  const yc = bottom + H / 2;
+  // facing the runner (+Z), the runner's right is -X in this frame
+  const cx = out * (W / 2 - 0.2);
   b.push(new THREE.Matrix4().makeRotationY(ry).setPosition(p.x, p.y, p.z));
-  for (const x of [-W * 0.35, W * 0.35]) {
-    b.box(x, 0.65, 0, 0.08, 1.3, 0.08, PAL.white, m);
-    b.box(x, 0.04, 0, 0.5, 0.08, 0.5, PAL.white, m);
-  }
-  b.box(0, yc, -0.04, W + 0.08, H + 0.08, 0.05, PAL.white, m);
+  b.box(0, (yc + H / 2) / 2, -0.12, 0.14, yc + H / 2, 0.14, PAL.white, m);
+  b.box(0, 0.04, -0.12, 0.6, 0.08, 0.6, PAL.white, m);
+  // the dark backing frame (the board's ink) and the unlit-bright panel on it
+  b.box(-cx, yc, -0.05, W + 0.16, H + 0.16, 0.06, PAL.ink, m);
   const uv = signSlot(`arrow-board-${dir}`, arrowBoardDraw(dir));
-  b.quad(new THREE.Matrix4().makeScale(W, H, 1).setPosition(0, yc, 0), 0xffffff, signMaterial(true), uv);
+  b.quad(new THREE.Matrix4().makeScale(W, H, 1).setPosition(-cx, yc, 0), 0xffffff, signMaterial(true), uv);
+  // the two amber warning lamps on top, glowing (brighter at night)
+  for (const x of [-W * 0.42, W * 0.42]) b.box(-cx + x, yc + H / 2 + 0.16, 0, 0.26, 0.26, 0.14, PAL.amber, glowMaterial());
   b.pop();
 }
 

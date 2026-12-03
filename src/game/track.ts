@@ -13,6 +13,7 @@ import { OBSTACLE_DEFS, POWERUPS, type PowerupKind, type TutorialAction, type Zo
 import { PASSAGE_PICKUP_Y, getCourse, tableAt, inPassage, inRange, mapLane, underArch, type Course } from "./course";
 import { centreLane, laneOffset, laneOffsetAt, laneOpenAt, laneShownAt, layoutAt, merges, nearestLane, nextOffsetChange, type LaneLayout, type LayoutFn } from "./lanes";
 import {
+  FINALE_RUN_UP,
   PATTERNS,
   PatternBuilder,
   patternWeights,
@@ -30,13 +31,14 @@ import {
   FLIGHT_DESCENT_TIME,
   FLIGHT_MIN_DISTANCE,
   FLIGHT_SPEED_FACTOR,
+  PATTERN_BREATH,
+  PATTERN_JITTER,
   START_SPEED,
-  EARLY_GAP,
   WELCOME_GAP,
-  WELCOME_RAMP,
   WELCOME_UNTIL,
   difficultyAt,
   reactionWindow,
+  rowGapTime,
   speedAt,
   zoneAt,
   type ZoneSpan,
@@ -111,9 +113,6 @@ export function mergeClosures(course: Course): readonly Closure[] {
 }
 
 const ROW_SLACK = 2;
-
-/** Lap 1: no bellotas lure the runner into pavement clutter before this distance. */
-const NO_LURE_UNTIL = 2000;
 
 /** Lap 1's set piece at the Puente Real pylon. */
 const PYLON_SET_PIECE: PatternName = "oncoming";
@@ -212,11 +211,10 @@ function finaleRoom(span: ZoneSpan): { finaleLength: number; before: number } {
   const difficulty = difficultyAt(span.end);
   const reaction = reactionWindow(difficulty);
   const rows = difficulty > 0.3 ? 4 : 3;
-  // Row gap as in patterns.rowGap(+0.12 s lane change), plus the lap-1 breather of the finale.
-  const extra = 0.12 + (span.lap === 1 ? 0.25 : 0);
-  // (the welcoming first kilometre spaces the rows WELCOME_GAP s apart)
-  const rowTime = Math.max(reaction + 0.35 + extra + 0.25 * (1 - difficulty), span.lap === 1 && span.start < WELCOME_RAMP ? EARLY_GAP + 0.1 : 0);
-  const finaleLength = rows * (5.4 + v * rowTime) + v * (span.lap === 1 ? 0.65 : 0.4) + 1;
+  // Row gap as in patterns.rowGap, at the easiest the finale may be (some way before the zone
+  // end); the warm-up spaces the rows WELCOME_GAP s apart.
+  const rowTime = Math.max(rowGapTime(difficultyAt(Math.max(span.start, span.end - 600)), true), span.lap === 1 && span.start < WELCOME_UNTIL ? WELCOME_GAP + 0.1 : 0);
+  const finaleLength = rows * (5.4 + v * rowTime) + v * (FINALE_RUN_UP + 0.05) + 1;
   return { finaleLength, before: v * (reaction + 1.1 + 0.35 * (1 - difficulty)) + 4 };
 }
 
@@ -556,9 +554,6 @@ export class TrackGenerator {
     if (inPassage(course, w0, w1)) return true;
     // Calm in tight bends: nothing to dodge, jump or roll where the road curves harder than
     // CALM_CURVATURE (rings, old-town corners): only bellota trails along the lanes.
-    // Lap 1's first roundabout is a clean bellota arc.
-    const marks = course.track.marks;
-    if (f0 < course.lapLength && f1 > marks.firstRoundaboutEntry - 5 && f0 < marks.firstRoundaboutExit + 5) return true;
     // Nothing just after a layout boundary (a ring entry, a street change: the lanes blend there).
     for (const t of course.track.transitions) {
       for (let k = Math.floor(f0 / course.lapLength) - 1; k <= Math.floor(f1 / course.lapLength) + 1; k++) {
@@ -600,24 +595,21 @@ export class TrackGenerator {
   }
 
   /**
-   * The welcoming first kilometre of a run (lap 1, before WELCOME_UNTIL): nothing in a road lane
-   * that needs a jump or a roll (low clutter only on the pavements, no street-wide barriers or
-   * banners), no oncoming vehicles, rows at least WELCOME_GAP s apart, and two neighbouring
+   * The warm-up of a fresh run (lap 1, before WELCOME_UNTIL): nothing in a road lane that needs
+   * a jump or a roll (low clutter only on the pavements, no street-wide barriers or banners), no
+   * oncoming vehicles on our side, rows at least WELCOME_GAP s apart, and two neighbouring
    * passable lanes everywhere. Patterns over it are refused otherwise.
    */
   private unwelcoming(b: PatternBuilder): boolean {
     if (this.tutorial.length > 0 && b.start < this.tutorialEnd) return false;
     let from = Infinity;
     let to = -Infinity;
-    let warm = false;
     for (const o of b.obstacles) {
       const [a, c] = footprintOf(o);
-      if (a >= WELCOME_RAMP) continue;
+      if (a >= WELCOME_UNTIL) continue;
       from = Math.min(from, a);
       to = Math.max(to, c);
-      if (a >= WELCOME_UNTIL) continue;
-      // The warm-up: dodges only in the road lanes, nothing across the street.
-      warm = true;
+      // Dodges only in the road lanes, nothing across the street.
       if (OBSTACLE_DEFS[o.kind].lanes === 3) return true;
       if (o.k > 0 && !this.quietOncoming(o, b)) return true;
       if (PLAIN_JUMP.has(o.kind) || PLAIN_ROLL.has(o.kind)) {
@@ -627,7 +619,7 @@ export class TrackGenerator {
       }
     }
     if (!Number.isFinite(from)) return false;
-    const room = (from < WELCOME_UNTIL ? WELCOME_GAP : EARLY_GAP) * speedAt(from);
+    const room = WELCOME_GAP * speedAt(from);
     const near: Omit<ObstacleSpawn, "id">[] = [...b.obstacles];
     for (const o of this.obstacles) {
       if (o.d < from - room - 20 || o.d > to + room + 20) continue;
@@ -637,10 +629,9 @@ export class TrackGenerator {
     const spans = near.map((o) => footprintOf(o)).sort((x, y) => x[0] - y[0]);
     for (let i = 1; i < spans.length; i++) {
       const gap = spans[i]![0] - Math.max(...spans.slice(0, i).map((x) => x[1]));
-      const need = (spans[i]![0] < WELCOME_UNTIL ? WELCOME_GAP : EARLY_GAP) * speedAt(spans[i]![0]);
-      if (spans[i]![0] < WELCOME_RAMP && gap > ROW_SLACK && gap < need) return true;
+      const need = WELCOME_GAP * speedAt(spans[i]![0]);
+      if (spans[i]![0] < WELCOME_UNTIL && gap > ROW_SLACK && gap < need) return true;
     }
-    if (!warm) return false;
     const course = this.course();
     return narrowPoints(near, from - 2, Math.min(WELCOME_UNTIL, to + 2), { layout: this.layoutFn, track: course?.track ?? null, speed: speedAt }, 1).length > 0;
   }
@@ -843,14 +834,13 @@ export class TrackGenerator {
     // Ordinary patterns leave room for the finale at the end of the zone (it starts at the light).
     // (ordinary patterns stop a pattern gap before the light, longer in the welcoming opening, so
     // the finale starts at its light and ends before the lane tapers)
-    const finaleSlack = (ctx.lap === 1 && this.cursor < WELCOME_RAMP ? 2.5 : 1.5) * ctx.v;
+    const finaleSlack = (ctx.lap === 1 && this.cursor < WELCOME_UNTIL ? 2.5 : 1.5) * ctx.v;
     let normalLimit = finalePending ? Math.min(ctx.lightAt - finaleSlack, limit) : limit;
     for (const f of this.flights) if (f.clearFrom > this.cursor) normalLimit = Math.min(normalLimit, f.clearFrom - 2);
     // Oncoming traffic reaches far ahead: none just before the finale.
     const finaleSoon = finalePending && normalLimit - this.cursor < 90;
     // A pending roof route needs its lanes free of oncoming traffic: hold the traffic back.
-    // (lap 1: the roof route waits until past the middle of the zone, once the run has warmed up)
-    const roofFrom = ctx.lap === 1 ? 0.5 : 0.25;
+    const roofFrom = 0.25;
     const roofPending = !easy && ROOF_ZONES.has(ctx.zone) && this.roofSerial !== span.serial && ctx.zoneT > roofFrom - 0.1;
     const trafficLanes = ctx.layout.flow.some((f) => f === 1);
     // Oncoming walls too, just before the roof route is due (its lanes must stay clear ahead).
@@ -861,11 +851,7 @@ export class TrackGenerator {
       if (def.movers && (finaleSoon || roofPending)) return false;
       if (def.traffic && !trafficLanes) return false;
       if (easy && !def.easy) return false;
-      if (def.movers && tutorial && this.cursor < 250) return false;
-      // The first stretch of the first lap: single obstacles and simple pairs only.
-      if (tutorial && this.cursor < 360 && (name === "slalom" || name === "carHop" || name === "fullBarrier")) return false;
-      // First 1.5 km of a run: no barriers across the whole street (a forced jump).
-      if (ctx.lap === 1 && this.cursor < 1500 && name === "fullBarrier") return false;
+      if (def.movers && tutorial && this.cursor < WELCOME_UNTIL) return false;
       return true;
     });
     const pylon = this.pylonDue(easy, ctx.lap);
@@ -986,13 +972,11 @@ export class TrackGenerator {
     for (const p of b.pickups) begin = Math.min(begin, p.d);
     this.fillGap(this.contentEnd, begin, NaN, b.obstacles);
     const prevEnd = this.contentEnd;
-    this.contentEnd = Math.max(this.contentEnd, b.end);
     const vEnd = speedAt(b.end);
-    let gap = vEnd * (ctx.reaction + 0.15 + b.tail + 0.35 * (1 - ctx.difficulty)) + this.rng.range(0, vEnd * 0.45);
+    // The breathing room between patterns shrinks to a third as the difficulty grows.
+    const loose = 1 - (2 / 3) * ctx.difficulty;
+    let gap = vEnd * (ctx.reaction + 0.15 + b.tail + PATTERN_BREATH * loose) + this.rng.range(0, vEnd * PATTERN_JITTER * loose);
     if (easy) gap *= 1.7;
-    else if (ctx.zone === "puente-real" && ctx.lap === 1) gap *= 1.25;
-    // Lap 1: breathing room easing back to normal density between WELCOME_UNTIL and WELCOME_RAMP.
-    if (ctx.lap === 1 && b.end < WELCOME_RAMP) gap *= 1 + 0.4 * Math.min(1, (WELCOME_RAMP - b.end) / (WELCOME_RAMP - WELCOME_UNTIL));
 
     const obstacles = b.obstacles
       .map((o): ObstacleSpawn => ({ ...o, id: this.nextId++ }))
@@ -1013,12 +997,10 @@ export class TrackGenerator {
     const first = obstacles[0];
     if (last && first && first.d < last.d) this.obstacles.sort((a, c) => a.d - c.d);
 
-    // The welcoming first kilometres (to WELCOME_RAMP): no bellotas leading into clutter on the
-    // pavements (it is there to run past; a lure into a late jump is not welcoming).
+    // The warm-up: no bellotas leading into clutter (it is there to run past).
     const lure = (p: Omit<PickupSpawn, "id">): boolean =>
-      ctx.lap === 1 && p.d < NO_LURE_UNTIL &&
-      b.obstacles.some((o) => (PLAIN_JUMP.has(o.kind) || PLAIN_ROLL.has(o.kind)) && Math.abs(o.x - p.x) < 1 && p.d > o.d - WELCOME_GAP * ctx.v && p.d < o.d + 3 &&
-        (p.d < WELCOME_UNTIL || !b.isRoad(o.lane)));
+      ctx.lap === 1 && p.d < WELCOME_UNTIL &&
+      b.obstacles.some((o) => (PLAIN_JUMP.has(o.kind) || PLAIN_ROLL.has(o.kind)) && Math.abs(o.x - p.x) < 1 && p.d > o.d - WELCOME_GAP * ctx.v && p.d < o.d + 3);
     // On the real line of a lane the runner can be in there (lanes blend, open and taper).
     const onLine = (p: Omit<PickupSpawn, "id">): Omit<PickupSpawn, "id"> | null => {
       const track = this.course()?.track;
@@ -1122,7 +1104,12 @@ export class TrackGenerator {
       if (x0 - reach > 45) this.fillGap(reach - 8, x0, NaN, b.obstacles);
       reach = Math.max(reach, x1);
     }
-    if (b.end - reach > 45) this.fillGap(reach - 8, b.end, NaN, b.obstacles);
+    if (b.end - reach > 45) {
+      this.fillGap(reach - 8, b.end, NaN, b.obstacles);
+      reach = b.end;
+    }
+    // (only as far as what was really placed: a pattern thinned to nothing leaves the gap open)
+    this.contentEnd = Math.max(prevEnd, reach);
     const lastPickup = this.pickups[this.pickups.length - 1];
     for (const p of pickups) this.pickups.push(p);
     if (lastPickup && pickups[0] && pickups[0].d < lastPickup.d) this.pickups.sort((a, c) => a.d - c.d);

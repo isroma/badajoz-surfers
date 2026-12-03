@@ -126,12 +126,23 @@ export function brokenCarExtras(b: Builder, colour: number): void {
   b.push(xf(0, 0.92, -0.95, 1, 1, 1, 0.45, 0, 0));
   b.box(0, 0.0, -0.55, 1.6, 0.04, 1.1, colour, PAINT);
   b.pop();
-  // warning triangle (V-16 era aside) standing 0.4 m behind the rear bumper, inside the box
+  // warning triangle (V-16 era aside) standing 0.4 m behind the rear bumper, inside the box: a
+  // red rim round a white face, drawn a little large so it reads from the chase camera
   b.push(xf(0, 0, 2.05, 1, 1, 1, 0, 0, 0));
-  b.tri([-0.22, 0.03, 0], [0.22, 0.03, 0], [0, 0.42, 0], 0xd62828, SOLID);
-  b.tri([0.22, 0.03, 0], [-0.22, 0.03, 0], [0, 0.42, 0], 0xd62828, SOLID);
-  b.box(0, 0.015, 0, 0.3, 0.03, 0.12, 0x333333, SOLID);
+  for (const z of [0.012, -0.012]) {
+    const f = z > 0 ? 1 : -1;
+    const tri = (w: number, y0: number, y1: number, c: number, dz: number): void => {
+      const a: [number, number, number] = [-w * f, y0, z + dz * f];
+      const bb: [number, number, number] = [w * f, y0, z + dz * f];
+      b.tri(a, bb, [0, y1, z + dz * f], c, SOLID);
+    };
+    tri(0.3, 0.04, 0.58, 0xd62828, 0);
+    tri(0.17, 0.12, 0.42, 0xffffff, 0.006);
+  }
+  b.box(0, 0.015, 0, 0.36, 0.03, 0.14, 0x333333, SOLID);
   b.pop();
+  // hazard lights on: amber at the four corners, larger than the indicators so they read lit
+  for (const z of [-2.16, 2.16]) for (const x of [-0.8, 0.8]) b.box(x, 0.68, z, 0.2, 0.12, 0.06, 0xffa51f, SOLID);
 }
 
 const MOTO_COLOURS = [0xd62828, 0x2a9d8f, 0xf4a261, 0x3a86ff, 0xe9c46a, 0xffffff, 0x6a4c93];

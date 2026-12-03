@@ -13,6 +13,7 @@ import {
   type GameState,
   type HudSnapshot,
   type PowerupKind,
+  type RenderPipeline,
   type ZoneId,
 } from "../contracts";
 import { art } from "../art";
@@ -31,7 +32,8 @@ import { Input, type Command } from "./input";
 import type { PlayerAction } from "./player";
 import { Loop } from "./loop";
 import { COUNTDOWN_TIME, Run, type RunFx } from "./run";
-import { LAP_LENGTH, TICK, zoneAt } from "./tuning";
+import { forcedRows } from "./fairness";
+import { LAP_LENGTH, TICK, difficultyAt, reactionWindow, rowGapTime, setDifficultyOverride, speedAt, zoneAt } from "./tuning";
 import { World } from "./world";
 
 export interface GameDebug {
@@ -143,6 +145,8 @@ class Game implements GameApi {
   private readonly space: TrackSpace;
   /** Lap to start runs on (?lap=2: a night lap for testing). */
   private startLap = 1;
+  /** A fixed difficulty for the whole run (?difficulty=<0..1>), or null for the curve. */
+  private difficultyOverride: number | null = null;
   /** Debug start at a distance (?s=<m>). */
   private startS: number | null = null;
   private readonly vA = new THREE.Vector3();
@@ -167,7 +171,8 @@ class Game implements GameApi {
     canvas.addEventListener("webglcontextrestored", () => {
       this.contextLost = false;
     });
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    // No canvas antialiasing: the art's pipeline renders the scene into its own multisampled target.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -181,6 +186,7 @@ class Game implements GameApi {
     try {
       art.configureRenderer?.(this.renderer, this.world.scene);
       this.renderer.shadowMap.enabled = false;
+      this.pipeline = art.createPipeline?.(this.renderer) ?? null;
     } catch (error) {
       console.error("Badajoz Surfers: configureRenderer failed", error);
     }
@@ -234,6 +240,9 @@ class Game implements GameApi {
     })();
   }
 
+  /** The art's frame render path (scene pass + outline pass); null renders the scene directly. */
+  private pipeline: RenderPipeline | null = null;
+
   /** Inputs (start, confirm, lanes) are ignored until `ready` resolved: nothing starts under the loading screen. */
   private isReady = false;
   private readyAt = Infinity;
@@ -262,6 +271,7 @@ class Game implements GameApi {
     this.renderer.setPixelRatio(this.pixelRatioFor(level));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.world.setQuality(level);
+    this.pipeline?.setQuality(level);
   }
 
   /** One real frame for the governor: decisions only while playing, from 2 s after `ready`. */
@@ -426,7 +436,7 @@ class Game implements GameApi {
   private newRun(): void {
     this.world.setOutfit(this.options.outfit?.());
     this.lastRun = null;
-    window.__simpaDebugRun = this.botOn || this.invincible || this.speedOverride !== null || this.startZone !== null || this.startS !== null || this.startLap > 1;
+    window.__simpaDebugRun = this.botOn || this.invincible || this.speedOverride !== null || this.startZone !== null || this.startS !== null || this.startLap > 1 || this.difficultyOverride !== null;
     const seed = this.fixedSeed ?? (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
     const run = new Run({
       seed,
@@ -814,7 +824,9 @@ class Game implements GameApi {
     world.updateEnvironment(this.cam.camera, this.focus, this.space.forward(p, this.vC));
     const lines = run && run.phase === "running" && !frozen ? (patinete ? 1 : Math.max(0, Math.min(1, (speed - 17) / 12))) : 0;
     this.effects.update(frozen ? 0 : animDt, lines, speed);
-    if (!this.contextLost) this.renderer.render(world.scene, this.cam.camera);
+    if (this.contextLost) return;
+    if (this.pipeline) this.pipeline.render(world.scene, this.cam.camera);
+    else this.renderer.render(world.scene, this.cam.camera);
   }
 
   private readonly street = { left: 0, right: 0, passage: false };
@@ -961,11 +973,31 @@ class Game implements GameApi {
               powerups: run?.powerups.map((x) => x.kind), score: Math.round(run?.score ?? 0),
             }
           : null,
+        difficulty: s && run ? this.difficultyStats(run, s.p) : null,
       };
     },
   };
 
-  /** Apply URL parameters (?autostart=1&bot=1&invincible=1&zone=<id>&seed=<n>). */
+  /**
+   * The difficulty curve where the runner is (debug stats): the 0..1 value, the planned speed,
+   * the row gap in seconds (after an action on the line), and forced rows (no empty lane: a jump,
+   * a roll or a roof) per km over the next 600 m generated.
+   */
+  private difficultyStats(run: Run, p: number): Record<string, number | boolean> {
+    const d = difficultyAt(p);
+    const ahead = 600;
+    const rows = forcedRows(run.gen.obstacles, p, p + ahead, { layout: run.layoutFn, track: getCourse()?.track ?? null, speed: speedAt });
+    return {
+      value: Number(d.toFixed(3)),
+      overridden: this.difficultyOverride !== null,
+      plannedSpeed: Number(speedAt(p).toFixed(2)),
+      rowGapS: Number(rowGapTime(d, true).toFixed(2)),
+      reactionS: Number(reactionWindow(d).toFixed(2)),
+      forcedPerKm: Number(((rows.length * 1000) / ahead).toFixed(1)),
+    };
+  }
+
+  /** Apply URL parameters (?autostart=1&bot=1&invincible=1&zone=<id>&seed=<n>&difficulty=<0..1>). */
   applyParams(params: URLSearchParams): void {
     if (params.get("bot") === "1") this.debug.setBot(true);
     if (params.get("invincible") === "1") this.debug.setInvincible(true);
@@ -977,6 +1009,11 @@ class Game implements GameApi {
     if (at !== null && Number.isFinite(Number(at)) && Number(at) >= 0) this.startS = Number(at);
     const lap = params.get("lap");
     if (lap !== null && Number(lap) >= 1) this.startLap = Math.floor(Number(lap));
+    const difficulty = params.get("difficulty");
+    if (difficulty !== null && difficulty !== "" && Number.isFinite(Number(difficulty))) {
+      this.difficultyOverride = Math.min(1, Math.max(0, Number(difficulty)));
+      setDifficultyOverride(this.difficultyOverride);
+    }
     const quality = params.get("quality");
     if (quality !== null && /^[0-3]$/.test(quality)) {
       this.qualityPinned = true;
