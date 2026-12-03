@@ -193,7 +193,8 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
   const plazaAltaFp = lm.get("plaza-alta")?.footprint?.[0];
 
   const buildings: PreparedBuilding[] = [];
-  // party wall detection: index all edges
+  // party wall detection: index the edges of every building that is drawn (a footprint replaced by a
+  // landmark model leaves its neighbours' walls open)
   const edgeGrid = new Grid<{ b: number; ax: number; az: number; bx: number; bz: number }>(20);
   const rings = city.buildings.map((b) => {
     let p = ringPoints(b.ring);
@@ -201,6 +202,7 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
     return p;
   });
   rings.forEach((p, bi) => {
+    if (excluded.has(city.buildings[bi]!.id)) return;
     for (let i = 0; i < p.length; i++) {
       const a = p[i]!;
       const c = p[(i + 1) % p.length]!;
@@ -213,18 +215,22 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
     track.frameAt(pr.s, fr);
     return fr.h + 0.14;
   };
-  /** Edge a→d of building bi lies on another building's edge (a party wall / medianera). */
+  /**
+   * Edge a→d of building bi lies along other buildings' edges for its whole length (a party wall /
+   * medianera). A wall that only touches a small annex somewhere along it is a façade: it keeps its
+   * windows and ground floor (the part behind the annex is hidden by the annex itself).
+   */
   const isParty = (bi: number, ax: number, az: number, dx: number, dz: number): boolean => {
     const len = Math.hypot(dx - ax, dz - az);
     if (len < 1.0) return true;
-    for (const t of [0.25, 0.5, 0.75]) {
+    return [0.25, 0.5, 0.75].every((t) => {
       const mx = ax + (dx - ax) * t;
       const mz = az + (dz - az) * t;
       for (const e of edgeGrid.query(mx - 1, mz - 1, mx + 1, mz + 1)) {
         if (e.b !== bi && distToSeg(mx, mz, e.ax, e.az, e.bx, e.bz) < 0.6) return true;
       }
-    }
-    return false;
+      return false;
+    });
   };
 
   city.buildings.forEach((b, bi) => {
