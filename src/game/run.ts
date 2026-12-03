@@ -45,6 +45,10 @@ import {
   difficultyAt,
   reactionWindow,
   PATINETE_SPEED_FACTOR,
+  ROLL_HEIGHT,
+  RUNNER_HALF_DEPTH,
+  RUNNER_HALF_WIDTH,
+  STAND_HEIGHT,
   SHIELD_INVULNERABLE_TIME,
   STUMBLE_SLOWDOWN,
   lapAt,
@@ -111,6 +115,26 @@ export const SCORE = {
   /** Per lap of the zone just completed. */
   zone: 250,
 } as const;
+
+/**
+ * How far a pickup's centre may be outside the runner's body (this tick's box, swept forward from
+ * the last tick) and still be collected, in metres. A bellota (about 0.2 m round, bobbing 0.07 m)
+ * must touch the body: a trail in the next lane, or an arc the runner does not jump into, stays
+ * put. Power-ups and letters keep a roomier reach (their halos are bigger).
+ */
+const PICKUP_MARGIN = {
+  bellota: { side: 0.3, below: 0.3, above: 0.3, depth: 0.3 },
+  other: { side: 0.75, below: 0.4, above: 0.55, depth: 0.6 },
+} as const;
+
+/** Is a pickup of `kind` centred at (`x`, `y`, `d`) within the runner's reach this tick? Pure. */
+export function reachesPickup(s: PlayerState, kind: PickupKind, x: number, y: number, d: number): boolean {
+  const m = kind === "bellota" ? PICKUP_MARGIN.bellota : PICKUP_MARGIN.other;
+  const top = s.y + (s.roll > 0 ? ROLL_HEIGHT : STAND_HEIGHT);
+  if (Math.abs(x - s.x) > RUNNER_HALF_WIDTH + m.side) return false;
+  if (d < s.pp - RUNNER_HALF_DEPTH - m.depth || d > s.p + RUNNER_HALF_DEPTH + m.depth) return false;
+  return y >= s.y - m.below && y <= top + m.above;
+}
 
 /** Simulation time scale while a tutorial prompt waits for its action (classic slow-mo). */
 export const TUTORIAL_SLOWMO = 0.6;
@@ -443,7 +467,8 @@ export class Run {
     if (ev.landed) cfg.emit({ type: "land" });
     if (ev.rolled) {
       this.rolls++;
-      cfg.emit({ type: "roll" });
+      if (this.active("patinete")) cfg.emit({ type: "roll", crouch: true });
+      else cfg.emit({ type: "roll" });
     }
     if (ev.laneChanged) cfg.emit({ type: "lane" });
     if (ev.edgeBump) cfg.fx({ type: "bump", dir: ev.bumpDir });
@@ -763,7 +788,8 @@ export class Run {
     const s = this.player;
     const list = this.gen.pickups;
     const magnet = this.active("iman") !== undefined;
-    const reach = magnet ? MAGNET_RADIUS : 1.2;
+    // Bellotas already flying to the runner keep flying when the imán runs out.
+    const reach = magnet || this.magnet.size > 0 ? MAGNET_RADIUS : 1.2;
     // Binary search for the first pickup with d >= p - reach - 2.
     let lo = 0;
     let hi = list.length;
@@ -775,7 +801,6 @@ export class Run {
       else hi = mid;
     }
     const feet = s.y;
-    const head = feet + (s.roll > 0 ? 1.3 : 2.3);
     for (let i = lo; i < list.length; i++) {
       const pk = list[i];
       if (!pk) break;
@@ -788,8 +813,9 @@ export class Run {
         this.missLetter(pk.id);
         continue;
       }
-      if (magnet && pk.kind === "bellota") {
-        const pulled = this.magnet.get(pk.id);
+      // The world draws a pulled bellota where the pull left it, so it is collected there too.
+      const pulled = pk.kind === "bellota" ? this.magnet.get(pk.id) : undefined;
+      if (pulled || (magnet && pk.kind === "bellota")) {
         if (pulled) {
           x = pulled.x;
           y = pulled.y;
@@ -812,10 +838,8 @@ export class Run {
         }
       }
       if (pk.kind === "letra" && this.letterFor(pk.id) < 0) continue;
-      if (Math.abs(x - s.x) > 1.05) continue;
-      if (d < s.pp - 0.8 || d > s.p + 0.8) continue;
-      if (y < feet - 0.4 || y > head) continue;
-      this.take(pk);
+      if (!reachesPickup(s, pk.kind, x, y, d)) continue;
+      this.take(pk, x, y, d);
     }
   }
 
@@ -828,13 +852,13 @@ export class Run {
     for (const [other, i] of this.letterIndex) if (i > index) this.letterIndex.set(other, i - 1);
   }
 
-  private take(pk: PickupSpawn): void {
-    const s = this.player;
+  /** Collect a pickup that is at (`x`, `y`, `d`) now (where it is drawn). */
+  private take(pk: PickupSpawn, x: number, y: number, d: number): void {
     const cfg = this.cfg;
     this.taken.add(pk.id);
     this.magnet.delete(pk.id);
     const mult = this.multiplier;
-    cfg.fx({ type: "burst", kind: pk.kind, x: s.x, y: s.y + 1, d: s.p + 0.4 });
+    cfg.fx({ type: "burst", kind: pk.kind, x, y, d });
     switch (pk.kind) {
       case "bellota":
         this.bellotas++;

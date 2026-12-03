@@ -362,7 +362,8 @@ export type GameEvent =
   | { type: "hint"; action: TutorialAction | "done" | "complete" }
   | { type: "jump"; super: boolean }
   | { type: "land" }
-  | { type: "roll" }
+  /** A roll started; `crouch`: on the patinete it is a crouch on the deck (no somersault, no roll sound). */
+  | { type: "roll"; crouch?: boolean }
   | { type: "lane" }
   | { type: "pickup"; kind: PickupKind; letterIndex?: number }
   | { type: "powerup-start"; kind: PowerupKind; duration: number }
