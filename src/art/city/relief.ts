@@ -14,7 +14,6 @@ import { styleOf } from "./buildings";
 import { drawLabel, flatMaterial, glowMaterial, shopGlassUv, signMaterial, signSlot, windowsMaterial } from "./cmats";
 import { CLEARANCE, plausibleName, type CityCtx, type PreparedBuilding } from "./context";
 import { hash01 } from "./shared";
-import { newFrame } from "./track";
 import { onAnyCarriageway } from "./roundabouts";
 
 /** Awning canvas: real shop colours (green, bottle green, almagra, albero, cream stripe). */
@@ -22,7 +21,10 @@ const AWNINGS = [0x2f7a4f, 0x1f5a45, PAL.almagra, PAL.albero, 0x3e6fa8];
 /** Shop-front frames: painted wood and aluminium, dark and calm so the glass reads. */
 const SHOP_FRAMES = [0x2f4a3a, PAL.darkGrey, 0x5a3a2a, 0x2c3a52, 0xe9e4da];
 /** Typologies with shops on the ground floor. */
-const SHOPS = new Set(["render", "brick", "modern", "hotel", "casco"]);
+const SHOPS = new Set(["render", "brick", "modern", "hotel", "casco", "retail"]);
+/** Façades this far from the route's centre line (m) get their ground floor, signs and accents:
+ *  the far side of a dual carriageway is in view all the time. */
+const REACH = 45;
 
 function poiLook(cat: string): { bg: string; fg: string; kind: "pharmacy" | "bank" | "bar" | "shop" } {
   if (cat === "amenity:pharmacy") return { bg: "#2f9e5b", fg: "#ffffff", kind: "pharmacy" };
@@ -38,25 +40,15 @@ export function textQuad(bag: Bag, key: string, draw: (ctx: CanvasRenderingConte
 }
 
 export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s1: number, part: 0 | 1 | null = null): void {
-  const overRunnable = (x: number, z: number, nearS: number): boolean => {
-    const pr = ctx.track.project(x, z, nearS);
-    const lay = ctx.wideLayout(pr.s);
-    return pr.lateral > lay.left - 0.2 && pr.lateral < lay.right + 0.2;
-  };
+  const over = (x: number, z: number, nearS: number): boolean => overRunnable(ctx, x, z, nearS);
   const p = bag.props;
   const m = flatMaterial();
   const facing = (pb: PreparedBuilding, a: { x: number; z: number }, d: { x: number; z: number }): number => {
     const len = Math.hypot(d.x - a.x, d.z - a.z);
-    const nx = -(d.z - a.z) / len;
-    const nz = (d.x - a.x) / len;
-    const mx = (a.x + d.x) / 2;
-    const mz = (a.z + d.z) / 2;
-    const pr = ctx.track.project(mx + nx * 3, mz + nz * 3, pb.src.s);
-    const fr = ctx.track.frameAt(pr.s);
-    return (fr.x - mx) * nx + (fr.z - mz) * nz;
+    return toRoute(ctx, (a.x + d.x) / 2, (a.z + d.z) / 2, -(d.z - a.z) / len, (d.x - a.x) / len, pb.src.s);
   };
   for (const pb of ctx.buildings) {
-    if (pb.chunk !== chunk || pb.src.dist > 30 || pb.upperRing) continue;
+    if (pb.chunk !== chunk || pb.src.dist > REACH || pb.upperRing) continue;
     if (part !== null && pb.index % 2 !== part) continue;
     const st = styleOf(pb);
     const ring = pb.ring;
@@ -67,10 +59,10 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       const a = ring[i]!;
       const d = ring[(i + 1) % ring.length]!;
       const len = Math.hypot(d.x - a.x, d.z - a.z);
-      if (len < 2.5 || ctx.isParty(pb.index, a.x, a.z, d.x, d.z)) continue;
+      if (len < 1.8 || ctx.isParty(pb.index, a.x, a.z, d.x, d.z)) continue;
       const toRoad = facing(pb, a, d);
-      if (toRoad < 2) continue;
-      if (len / (1 + toRoad * 0.1) > bestScore) {
+      if (toRoad < 0 || toRoad > REACH) continue;
+      if (len >= 2.5 && len / (1 + toRoad * 0.1) > bestScore) {
         bestScore = len / (1 + toRoad * 0.1);
         bestEdge = i;
       }
@@ -117,57 +109,48 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
           acc.quad(V(dx - dw, 0.15, 0.09), V(dx + dw, 0.15, 0.09), V(dx + dw, 1.95, 0.09), V(dx - dw, 1.95, 0.09), [0, 0], [0, 0], [0, 0], [0, 0], door, door, door, door, nn);
         }
       }
-      // close façades (narrow old-town streets): doors and barred windows on the ground floor, so a
-      // wall a metre from the camera never reads as one blank plane
-      if (pb.typ !== "plazaAlta" && pb.typ !== "church" && pb.top - g > 2.8 && len > 1.8 && facing(pb, a, d) < 9) {
+      // the ground floor of every façade facing the route: shop fronts on the blocks along the wider
+      // streets, doors and barred windows everywhere else (narrow old-town streets, sheds, schools,
+      // churches), so no wall beside the route reads as one blank plane, by day or at night
+      const band = st.Gf - g;
+      if (pb.typ !== "plazaAlta" && pb.typ !== "stone" && pb.top - g > 2.8) {
         const bays = Math.max(1, Math.round(len / 3.2));
         const bw = len / bays;
         const acc = bag.acc(m);
+        // the glass comes from the window sheet: dark with a reflection by day, lit warm at night
+        const glassAcc = bag.acc(windowsMaterial());
+        const [gu0, gv0, gu1, gv1] = shopGlassUv();
+        const white = new THREE.Color(1, 1, 1);
         const nn = new THREE.Vector3(nx, 0, nz);
-        const door = new THREE.Color(0x5a3f2c);
+        const shopTop = Math.min(band - 0.25, 3.3);
+        const shop = SHOPS.has(pb.typ) && toRoad >= 9 && len > 3 && shopTop > 2.4;
+        const frame = new THREE.Color(SHOP_FRAMES[Math.floor(hash01(pb.index, 21) * SHOP_FRAMES.length)] ?? PAL.darkGrey);
+        const door = new THREE.Color(shop ? 0x4a3a30 : 0x5a3f2c);
         const win = new THREE.Color(0x46505a);
         const sill = new THREE.Color(PAL.white);
         for (let k = 0; k < bays; k++) {
-          const cx = a.x + ux * (k + 0.5) * bw + nx * 0.03;
-          const cz = a.z + uz * (k + 0.5) * bw + nz * 0.03;
-          const V = (du: number, y: number): THREE.Vector3 => new THREE.Vector3(cx + ux * du, g + y, cz + uz * du);
-          const q = (u0: number, u1: number, y0: number, y1: number, c: THREE.Color): void => acc.quad(V(u0, y0), V(u1, y0), V(u1, y1), V(u0, y1), [0, 0], [0, 0], [0, 0], [0, 0], c, c, c, c, nn);
-          if (hash01(pb.index * 17 + k, 5) < 0.4) q(-0.55, 0.55, 0.02, 2.4, door);
-          else {
-            q(-0.6, 0.6, 1.1, 2.3, win);
-            q(-0.7, 0.7, 1.0, 1.1, sill);
-          }
-        }
-      }
-      // shop fronts on the ground floor of blocks along the wider streets: framed shop windows
-      // with dark glass and a reflection, a door here and there, a frame in the shop's colour
-      if (SHOPS.has(pb.typ) && st.floors > 0 && toRoad >= 9 && toRoad < 40 && len > 3) {
-        const bays = Math.max(1, Math.round(len / 3.2));
-        const bw = len / bays;
-        const acc = bag.acc(m);
-        const nn = new THREE.Vector3(nx, 0, nz);
-        const top = Math.min(st.Gf - g - 0.25, 3.3);
-        if (top > 2.4) {
-          const frame = new THREE.Color(SHOP_FRAMES[Math.floor(hash01(pb.index, 21) * SHOP_FRAMES.length)] ?? PAL.darkGrey);
-          // the glass comes from the window sheet: dark with a reflection by day, lit warm at night
-          const glassAcc = bag.acc(windowsMaterial());
-          const [gu0, gv0, gu1, gv1] = shopGlassUv();
-          const white = new THREE.Color(1, 1, 1);
-          const door = new THREE.Color(0x4a3a30);
-          for (let k = 0; k < bays; k++) {
-            const along = (k + 0.5) * bw;
-            const V = (du: number, y: number, off: number): THREE.Vector3 => new THREE.Vector3(a.x + ux * (along + du) + nx * off, g + y, a.z + uz * (along + du) + nz * off);
-            const q = (u0: number, u1: number, y0: number, y1: number, off: number, c: THREE.Color): void => acc.quad(V(u0, y0, off), V(u1, y0, off), V(u1, y1, off), V(u0, y1, off), [0, 0], [0, 0], [0, 0], [0, 0], c, c, c, c, nn);
+          const along = (k + 0.5) * bw;
+          const V = (du: number, y: number, off: number): THREE.Vector3 => new THREE.Vector3(a.x + ux * (along + du) + nx * off, g + y, a.z + uz * (along + du) + nz * off);
+          const q = (u0: number, u1: number, y0: number, y1: number, off: number, c: THREE.Color): void => acc.quad(V(u0, y0, off), V(u1, y0, off), V(u1, y1, off), V(u0, y1, off), [0, 0], [0, 0], [0, 0], [0, 0], c, c, c, c, nn);
+          const glass = (u0: number, u1: number, y0: number, y1: number, off: number): void => glassAcc.quad(V(u0, y0, off), V(u1, y0, off), V(u1, y1, off), V(u0, y1, off), [gu0, gv0], [gu1, gv0], [gu1, gv1], [gu0, gv1], white, white, white, white, nn);
+          if (shop) {
+            // a framed shop window with dark glass and a reflection, a door here and there
             const hw = bw / 2 - 0.25;
-            q(-hw, hw, 0.25, top, 0.03, frame);
-            if (hash01(pb.index * 29 + k, 13) < 0.3) q(-0.5, 0.5, 0.0, top - 0.55, 0.05, door);
-            else {
-              const y0 = 0.45;
-              const y1 = top - 0.55;
-              const u0 = -hw + 0.12;
-              const u1 = hw - 0.12;
-              glassAcc.quad(V(u0, y0, 0.05), V(u1, y0, 0.05), V(u1, y1, 0.05), V(u0, y1, 0.05), [gu0, gv0], [gu1, gv0], [gu1, gv1], [gu0, gv1], white, white, white, white, nn);
-            }
+            q(-hw, hw, 0.25, shopTop, 0.03, frame);
+            if (hash01(pb.index * 29 + k, 13) < 0.3) q(-0.5, 0.5, 0.0, shopTop - 0.55, 0.05, door);
+            else glass(-hw + 0.12, hw - 0.12, 0.45, shopTop - 0.55, 0.05);
+          } else if (hash01(pb.index * 17 + k, 5) < 0.4) q(-0.55, 0.55, 0.02, 2.4, 0.03, door);
+          else {
+            // a barred window; one in three lit at night (the window sheet's warm cell)
+            if (hash01(pb.index * 37 + k, 9) < 0.33) glass(-0.6, 0.6, 1.1, 2.3, 0.03);
+            else q(-0.6, 0.6, 1.1, 2.3, 0.03, win);
+            q(-0.7, 0.7, 1.0, 1.1, 0.04, sill);
+          }
+          // a ground floor much taller than a storey (the low end of a street on a slope): a row of
+          // mezzanine windows above, so the band is not one blank strip
+          if (band > 5.2) {
+            q(-0.55, 0.55, band - 2.0, band - 0.8, 0.03, win);
+            q(-0.65, 0.65, band - 2.1, band - 2.0, 0.04, sill);
           }
         }
       }
@@ -175,7 +158,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       if (st.accentKind === "balconies" && st.floors > 0) {
         for (let fl = 0; fl < Math.min(st.floors, 8); fl++) {
           const y = st.Gf + fl * ((pb.top - st.Gf) / Math.max(1, st.floors));
-          if (y - g < CLEARANCE + 0.5 && [-0.5, -0.25, 0, 0.25, 0.5].some((t) => overRunnable(mx + ux * len * t + nx * 1.6, mz + uz * len * t + nz * 1.6, pb.src.s))) continue;
+          if (y - g < CLEARANCE + 0.5 && [-0.5, -0.25, 0, 0.25, 0.5].some((t) => over(mx + ux * len * t + nx * 1.6, mz + uz * len * t + nz * 1.6, pb.src.s))) continue;
           p.push(new THREE.Matrix4().makeRotationY(ry).setPosition(mx, y, mz));
           p.box(0, 0.06, 0.45, len - 1.2, 0.14, 0.9, 0xfcf8f1, m);
           p.box(0, 0.6, 0.88, len - 1.2, 0.9, 0.04, PAL.darkGrey, m);
@@ -183,15 +166,20 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
         }
       }
       // awnings over the ground floor (shops)
-      if ((st.accentKind === "awnings" || pb.typ === "brick") && st.floors > 0 && !overRunnable(mx + nx * 1.5, mz + nz * 1.5, pb.src.s)) {
+      if ((st.accentKind === "awnings" || pb.typ === "brick") && st.floors > 0 && !over(mx + nx * 1.5, mz + nz * 1.5, pb.src.s)) {
         const bays = Math.max(1, Math.round(len / 3.2));
         const bw = len / bays;
         const col = AWNINGS[Math.floor(hash01(pb.index, 3) * AWNINGS.length)]!;
         for (let k = 0; k < bays; k++) {
           if (hash01(pb.index * 31 + k, 17) > 0.45) continue;
           const t = (k + 0.5) * bw - len / 2;
-          // every bay's awning (1.3 m deep) must clear the runnable surface, not just the middle one
-          if ([-0.5, 0, 0.5].some((e) => overRunnable(mx + ux * (t + e * bw) + nx * 1.3, mz + uz * (t + e * bw) + nz * 1.3, pb.src.s))) continue;
+          // every bay's awning (1.3 m deep) must clear the runnable surface and every street, not just
+          // the middle one
+          if ([-0.5, 0, 0.5].some((e) => {
+            const x = mx + ux * (t + e * bw) + nx * 1.3;
+            const z = mz + uz * (t + e * bw) + nz * 1.3;
+            return over(x, z, pb.src.s) || onAnyCarriageway(ctx, x, z, 0.3);
+          })) continue;
           p.push(new THREE.Matrix4().makeRotationY(ry).setPosition(mx + ux * t, g, mz + uz * t));
           p.add(T.box, xf(0, 2.85, 0.6, bw - 0.4, 0.06, 1.3, 0.35, 0, 0), col, m);
           p.pop();
@@ -207,7 +195,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
         const d = ring[(i + 1) % ring.length]!;
         if (Math.hypot(d.x - a.x, d.z - a.z) < 16) continue;
         const toRoad = facing(pb, a, d);
-        if (toRoad > 2 && toRoad < best) {
+        if (toRoad > 0 && toRoad < best) {
           best = toRoad;
           bestEdge = i;
         }
@@ -231,7 +219,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       const look = nameLook(pb, pb.name);
       p.push(new THREE.Matrix4().makeRotationY(Math.atan2(nx, nz)).setPosition(mx, 0, mz));
       if (pb.typ !== "theatre") textQuad(bag, `bname-${pb.typ}-${pb.name}`, look, 0, y, 0.02, w); // the theatre names itself on the frieze
-      if (pb.typ === "school" && !overRunnable(mx + nx * 3, mz + nz * 3, pb.src.s) && ![-0.45, 0, 0.45].some((t) => onAnyCarriageway(ctx, mx + nx * 3 + (d.x - a.x) * t, mz + nz * 3 + (d.z - a.z) * t, 0.3))) {
+      if (pb.typ === "school" && !over(mx + nx * 3, mz + nz * 3, pb.src.s) && ![-0.45, 0, 0.45].some((t) => onAnyCarriageway(ctx, mx + nx * 3 + (d.x - a.x) * t, mz + nz * 3 + (d.z - a.z) * t, 0.3))) {
         // the school yard wall with railings in front
         p.box(0, g + 0.5, 3, len, 1.0, 0.3, PAL.buildings[2], m);
         p.box(0, g + 1.5, 3, len, 1.0, 0.05, PAL.darkGrey, m);
@@ -240,7 +228,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       if (pb.typ === "theatre") {
         // classical portico (as deep as the pavement allows): columns, frieze with the name, pediment
         let dp = 2.8;
-        while (dp > 0.6 && overRunnable(mx + nx * (dp + 0.3), mz + nz * (dp + 0.3), pb.src.s)) dp -= 0.4;
+        while (dp > 0.6 && over(mx + nx * (dp + 0.3), mz + nz * (dp + 0.3), pb.src.s)) dp -= 0.4;
         const pw = Math.min(len - 1, 14);
         const H = Math.min(9, Math.max(6, pb.top - g - 2));
         // slide the portico along the façade to the part not hidden by the templete in front
@@ -269,45 +257,74 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
 
   if (part === 0) return; // the businesses go with the second half
   // the real businesses on the nearest facade facing the route
-  const f = newFrame();
   for (const poi of ctx.city.pois) {
-    if (poi.s < s0 || poi.s >= s1 || poi.dist > 35 || !plausibleName(poi.name)) continue;
-    let best: { x: number; z: number; ry: number; g: number; d: number } | null = null;
-    for (const pb of ctx.buildingGrid.query(poi.x - 25, poi.z - 25, poi.x + 25, poi.z + 25)) {
-      const r = pb.ring;
-      for (let i = 0; i < r.length; i++) {
-        const a = r[i]!;
-        const d = r[(i + 1) % r.length]!;
-        const len = Math.hypot(d.x - a.x, d.z - a.z);
-        if (len < 3) continue;
-        const ux = (d.x - a.x) / len;
-        const uz = (d.z - a.z) / len;
-        const t = Math.max(1.6, Math.min(len - 1.6, (poi.x - a.x) * ux + (poi.z - a.z) * uz));
-        const px = a.x + ux * t;
-        const pz = a.z + uz * t;
-        const dist = Math.hypot(poi.x - px, poi.z - pz);
-        const nx = -uz;
-        const nz = ux;
-        const pr = ctx.track.project(px, pz, poi.s);
-        ctx.track.frameAt(pr.s, f);
-        const toRoad = (f.x - px) * nx + (f.z - pz) * nz;
-        if (toRoad < 2 || Math.abs(pr.lateral) > 30) continue;
-        if (!best || dist < best.d) best = { x: px + nx * 0.06, z: pz + nz * 0.06, ry: Math.atan2(nx, nz), g: ctx.baseAt(pb, px, pz), d: dist };
-      }
-    }
-    if (!best) continue;
-    poiSign(ctx, bag, poi, best, overRunnable);
+    if (poi.s < s0 || poi.s >= s1 || poi.dist > REACH || !plausibleName(poi.name)) continue;
+    const at = poiFacade(ctx, poi);
+    if (at) poiSign(ctx, bag, poi, at);
   }
 }
 
-function poiSign(ctx: CityCtx, bag: Bag, poi: CityPoi, at: { x: number; z: number; ry: number; g: number }, overRunnable: (x: number, z: number, s: number) => boolean): void {
+/** Where a business shows on its building: the nearest façade facing the route (its foot, facing out). */
+export interface FacadeSpot {
+  x: number;
+  z: number;
+  /** Rotation about Y that turns +Z into the façade's outward normal. */
+  ry: number;
+  /** Base of the wall there (ctx.baseAt). */
+  g: number;
+  pb: PreparedBuilding;
+}
+
+export function poiFacade(ctx: CityCtx, poi: CityPoi): FacadeSpot | null {
+  let best: FacadeSpot | null = null;
+  let bestD = Infinity;
+  for (const pb of ctx.buildingGrid.query(poi.x - 25, poi.z - 25, poi.x + 25, poi.z + 25)) {
+    const r = pb.ring;
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i]!;
+      const d = r[(i + 1) % r.length]!;
+      const len = Math.hypot(d.x - a.x, d.z - a.z);
+      if (len < 3) continue;
+      const ux = (d.x - a.x) / len;
+      const uz = (d.z - a.z) / len;
+      const t = Math.max(1.6, Math.min(len - 1.6, (poi.x - a.x) * ux + (poi.z - a.z) * uz));
+      const px = a.x + ux * t;
+      const pz = a.z + uz * t;
+      const dist = Math.hypot(poi.x - px, poi.z - pz);
+      const nx = -uz;
+      const nz = ux;
+      const toRoad = toRoute(ctx, px, pz, nx, nz, poi.s);
+      if (toRoad < 0 || toRoad > REACH || dist >= bestD) continue;
+      bestD = dist;
+      best = { x: px + nx * 0.06, z: pz + nz * 0.06, ry: Math.atan2(nx, nz), g: ctx.baseAt(pb, px, pz), pb };
+    }
+  }
+  return best;
+}
+
+/** Distance from a façade point to the route's centre line when the façade (normal n) faces the
+ *  route, its normal within ~70° of the way to the route; else -1. */
+function toRoute(ctx: CityCtx, x: number, z: number, nx: number, nz: number, nearS: number): number {
+  const fr = ctx.track.frameAt(ctx.track.project(x, z, nearS).s);
+  const dist = Math.hypot(fr.x - x, fr.z - z);
+  return dist > 0.01 && ((fr.x - x) * nx + (fr.z - z) * nz) / dist > 0.35 ? dist : -1;
+}
+
+/** Over the runnable surface (with a 0.2 m margin, widened across stretch boundaries). */
+export function overRunnable(ctx: CityCtx, x: number, z: number, nearS: number): boolean {
+  const pr = ctx.track.project(x, z, nearS);
+  const lay = ctx.wideLayout(pr.s);
+  return pr.lateral > lay.left - 0.2 && pr.lateral < lay.right + 0.2;
+}
+
+function poiSign(ctx: CityCtx, bag: Bag, poi: CityPoi, at: FacadeSpot): void {
   const p = bag.props;
   const m = flatMaterial();
   const look = poiLook(poi.category);
   const w = Math.min(4.2, 1.4 + poi.name.length * 0.22);
   p.push(new THREE.Matrix4().makeRotationY(at.ry).setPosition(at.x, at.g, at.z));
   textQuad(bag, `poi-${poi.category}-${poi.name}`, poiDraw(poi), 0, 3.25, 0.05, w, look.kind === "bar" || look.kind === "pharmacy");
-  if (look.kind === "pharmacy" && !overRunnable(at.x + Math.sin(at.ry) * 1.2, at.z + Math.cos(at.ry) * 1.2, poi.s)) {
+  if (look.kind === "pharmacy" && !overRunnable(ctx, at.x + Math.sin(at.ry) * 1.2, at.z + Math.cos(at.ry) * 1.2, poi.s)) {
     // the green cross on a bracket
     p.box(0, 3.9, 0.5, 0.06, 0.06, 1.0, PAL.darkGrey, m);
     p.box(0, 3.45, 1.0, 0.1, 0.8, 0.26, 0x2fd35a, glowMaterial());
@@ -357,9 +374,9 @@ function poiDraw(poi: CityPoi): (ctx: CanvasRenderingContext2D, w: number, h: nu
 /** Draw every facade text of the lap into the text atlas, straight from the data (prewarm). */
 export function prewarmReliefText(ctx: CityCtx): void {
   for (const pb of ctx.buildings) {
-    if (!pb.name || pb.src.dist > 30) continue;
+    if (!pb.name || pb.src.dist > REACH) continue;
     signSlot(`bname-${pb.typ}-${pb.name}`, nameLook(pb, pb.name));
     if (pb.typ === "theatre") signSlot(`frieze-${pb.name}`, drawLabel(pb.name.toUpperCase(), "#fcf8f1", "#1f2328", { serif: true }));
   }
-  for (const poi of ctx.city.pois) if (poi.dist <= 35 && plausibleName(poi.name)) signSlot(`poi-${poi.category}-${poi.name}`, poiDraw(poi));
+  for (const poi of ctx.city.pois) if (poi.dist <= REACH && plausibleName(poi.name)) signSlot(`poi-${poi.category}-${poi.name}`, poiDraw(poi));
 }
