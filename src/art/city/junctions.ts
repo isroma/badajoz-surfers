@@ -624,9 +624,16 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
   for (const w of ways) {
     if (!armOf(w)) continue;
     let prev: { x: number; z: number; h: number } | null = null;
+    let last: { x: number; z: number; ux: number; uz: number } | null = null;
     for (let d = Math.max(1, rb.r - 2); d <= R + MARGIN; d += 1) {
-      const q = atRadius(w.pts, cx, cz, d);
-      if (!q) break;
+      let q = atRadius(w.pts, cx, cz, d);
+      if (!q) {
+        // a short OSM way: the street goes on (the network draws it beyond the domain), straight on
+        if (!last) break;
+        q = { x: last.x + last.ux, z: last.z + last.uz, ux: last.ux, uz: last.uz };
+        if (Math.hypot(q.x - cx, q.z - cz) <= Math.hypot(last.x - cx, last.z - cz)) break;
+      }
+      last = q;
       const cur = { x: q.x, z: q.z, h: armHalfWidth(rb, w, d) };
       if (prev) armSegs.push({ ax: prev.x, az: prev.z, bx: cur.x, bz: cur.z, ha: prev.h, hb: cur.h });
       prev = cur;
@@ -708,12 +715,12 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     ePave.v[k] = Math.max(fPave.v[k]!, above, -fGreen.v[k]!, -fHard.v[k]!, -fSplit.v[k]!, rb.rOuter - d, -fPed.v[k]!, -fC.v[k]!);
   }
   const oGreen = opened(eGreen, 0.4);
-  const oHard = opened(eHard, 0.4);
+  const oHard = opened(eHard, 0.6);
   const oPave = opened(ePave, 0.5);
 
   // ---- labels ----
   const fields = [fRunRoad, fRun, oGreen, oHard, fPed, fC, fPave, oPave];
-  const labelAt = (x: number, z: number): Surface => {
+  const labelField = (x: number, z: number): Surface => {
     const d = Math.hypot(x - cx, z - cz);
     // (beyond the domain circle too: the mesh is clipped to the circle exactly afterwards)
     if (fRunRoad.at(x, z) <= 0) return SURF.ROAD;
@@ -738,6 +745,62 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     return true;
   };
 
+  // ---- last guard against slivers: raised pieces under 1.5 m² become the surface round them ----
+  const raster = new Uint8Array(gn * gn);
+  for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) raster[iz * gn + ix] = labelField(gx0 + ix * H, gz0 + iz * H);
+  const override = new Uint8Array(gn * gn).fill(255);
+  {
+    const seen = new Uint8Array(gn * gn);
+    for (let k0 = 0; k0 < gn * gn; k0++) {
+      const L0 = raster[k0]!;
+      if (seen[k0] || !isRaised(L0) || L0 === SURF.ISLAND) continue;
+      const cells: number[] = [];
+      const stack = [k0];
+      seen[k0] = 1;
+      const around = new Map<number, number>();
+      while (stack.length) {
+        const k = stack.pop()!;
+        cells.push(k);
+        const i = k % gn, j = (k / gn) | 0;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const a = i + di, b = j + dj;
+          if (a < 0 || b < 0 || a >= gn || b >= gn) continue;
+          const kk = b * gn + a;
+          if (raster[kk] !== L0) {
+            around.set(raster[kk]!, (around.get(raster[kk]!) ?? 0) + 1);
+            continue;
+          }
+          if (seen[kk]) continue;
+          seen[kk] = 1;
+          stack.push(kk);
+        }
+      }
+      if (cells.length * H * H >= 1.5) continue;
+      let to = SURF.ROAD as number;
+      let best = -1;
+      for (const [l, c] of around) if (c > best && l !== SURF.NONE) { best = c; to = l; }
+      for (const k of cells) {
+        const i = k % gn, j = (k / gn) | 0;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          const a = i + di, b = j + dj;
+          if (a >= 0 && b >= 0 && a < gn && b < gn) override[b * gn + a] = to;
+        }
+      }
+    }
+  }
+  const labelAt = (x: number, z: number): Surface => {
+    const l = labelField(x, z);
+    if (!isRaised(l)) return l;
+    const o = override[Math.round((z - gz0) / H) * gn + Math.round((x - gx0) / H)];
+    return o !== undefined && o !== 255 ? (o as Surface) : l;
+  };
+  /** A 4 m cell with an overridden piece in it is never uniform. */
+  const overridden = (x: number, z: number, r: number): boolean => {
+    for (let iz = Math.max(0, Math.floor((z - r - gz0) / H)); iz <= Math.min(gn - 1, Math.ceil((z + r - gz0) / H)); iz++)
+      for (let ix = Math.max(0, Math.floor((x - r - gx0) / H)); ix <= Math.min(gn - 1, Math.ceil((x + r - gx0) / H)); ix++) if (override[iz * gn + ix] !== 255) return true;
+    return false;
+  };
+
   // ---- mesh: multi-label marching triangles ----
   const out: number[][] = Array.from({ length: 8 }, () => []);
   const segs: number[] = [];
@@ -753,7 +816,7 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     const x = mx0 + (i + 0.5) * MAC;
     const z = mz0 + (j + 0.5) * MAC;
     if (Math.hypot(x - cx, z - cz) - MAC * 0.75 > R) continue; // (cells the circle cuts are subdivided: uniform() checks it)
-    macro[j * mn + i] = uniform(x, z, MAC * 0.72) ? labelAt(x, z) : -1;
+    macro[j * mn + i] = uniform(x, z, MAC * 0.72) && !overridden(x, z, MAC * 0.6) ? labelAt(x, z) : -1;
   }
   const isSub = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < mn && j < mn && macro[j * mn + i] === -1;
   /** Where segment a→b crosses the domain circle (a inside, b outside). */
@@ -925,8 +988,7 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
 
   // ---- the label raster kept for queries (props, tests) ----
   const RN = gn;
-  const raster = new Uint8Array(RN * RN);
-  for (let iz = 0; iz < RN; iz++) for (let ix = 0; ix < RN; ix++) raster[iz * RN + ix] = labelAt(gx0 + ix * H, gz0 + iz * H);
+  for (let k = 0; k < raster.length; k++) if (override[k] !== 255 && isRaised(raster[k]!)) raster[k] = override[k]!;
   const label = (x: number, z: number): Surface => {
     if (Math.hypot(x - cx, z - cz) >= R) return SURF.NONE;
     const ix = Math.round((x - gx0) / H);
@@ -940,7 +1002,7 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     tris: out.map((a) => new Float32Array(a)),
     segs: new Float32Array(segs),
     label, height, medians, splitterNoses, ways,
-    fieldsAt: (x: number, z: number) => ({ runRoad: fRunRoad.at(x, z), run: fRun.at(x, z), green: fGreen.at(x, z), oGreen: oGreen.at(x, z), hard: fHard.at(x, z), split: fSplit.at(x, z), oHard: oHard.at(x, z), ped: fPed.at(x, z), C: fC.at(x, z), pave: fPave.at(x, z), oPave: oPave.at(x, z), exact: labelAt(x, z) }),
+    fieldsAt: (x: number, z: number) => ({ runRoad: fRunRoad.at(x, z), run: fRun.at(x, z), green: fGreen.at(x, z), oGreen: oGreen.at(x, z), hard: fHard.at(x, z), split: fSplit.at(x, z), oHard: oHard.at(x, z), ped: fPed.at(x, z), C: fC.at(x, z), pave: fPave.at(x, z), oPave: oPave.at(x, z), exact: labelAt(x, z), field: labelField(x, z) }),
     ms: performance.now() - t0,
   };
 }

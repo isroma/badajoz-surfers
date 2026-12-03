@@ -116,7 +116,8 @@ describe("city art: every junction's ground is one planar partition", () => {
           const d = Math.hypot(x0 + i * S - rb.cx, z0 + j * S - rb.cz);
           minD = Math.min(minD, d);
           if (d > R - 0.6) touchesCircle = true;
-          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          // (8-neighbour: a corner of a face drawn by the marching triangles may be thinner than the lattice)
+          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
             const a = i + di, b = j + dj;
             if (a < 0 || b < 0 || a >= n || b >= n || !inside(a, b)) continue;
             const kk = b * n + a;
