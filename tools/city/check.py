@@ -112,8 +112,8 @@ def main() -> None:
           f"{len(secs)} sections tile [0, lap]")
     check(all(x["width"] > 0 for x in secs), "every section has a width")
     duals = [x for x in secs if x["dual"]]
-    check(all(x["opposite"] and x["opposite"]["offset"] < 0 and x["opposite"]["lanes"] for x in duals),
-          f"{len(duals)} dual sections: opposite carriageway on the left with a lane count")
+    check(all(x["opposite"] and x["opposite"]["offset"] > 0 and x["opposite"]["lanes"] for x in duals),
+          f"{len(duals)} dual sections: opposite carriageway on the right with a lane count")
     check(all(x["medianKind"] for x in duals if x["toS"] - x["fromS"] >= 20), "every dual section ≥ 20 m has a medianKind")
     for x in duals:
         print(f"      dual {x['fromS']:7.0f}–{x['toS']:7.0f} {x['name'] or '':32s} offset {x['opposite']['offset']:6.1f} "
@@ -126,7 +126,7 @@ def main() -> None:
     for z in zs:
         print(f"      {z['id']:16s} {z['fromS']:7.0f}–{z['toS']:7.0f}  {z['length']:6.0f} m")
 
-    # roundabouts: anticlockwise (left turns: cross < 0 in x-east/z-south) and radius
+    # roundabouts: clockwise, against the ring traffic (issue #40), and radius
     rings = [x for x in secs if x["roundabout"]]
     for x in rings:
         mm = (s >= x["fromS"]) & (s < x["toS"])
@@ -134,11 +134,11 @@ def main() -> None:
         if len(idx) < 5:
             continue
         rb = x["roundabout"]
-        # angle round the ring's centre, measured on the map (north up): anticlockwise = increasing
+        # angle round the ring's centre, measured on the map (north up): clockwise = decreasing
         ang = np.unwrap(np.arctan2(-(P[idx, 1] - rb["cz"]), P[idx, 0] - rb["cx"]))
         sweep = math.degrees(ang[-1] - ang[0])
         dist = np.hypot(P[idx, 0] - rb["cx"], P[idx, 1] - rb["cz"])
-        check(sweep > 0, f"roundabout {x['name'] or '(unnamed)'} at s={x['fromS']:.0f}: r={rb['r']} m (route at {dist.min():.1f}–{dist.max():.1f} m from centre), anticlockwise sweep {sweep:.0f}°")
+        check(sweep < 0, f"roundabout {x['name'] or '(unnamed)'} at s={x['fromS']:.0f}: r={rb['r']} m (route at {dist.min():.1f}–{dist.max():.1f} m from centre), clockwise sweep {sweep:.0f}°")
 
     # --- buildings
     B = c["buildings"]

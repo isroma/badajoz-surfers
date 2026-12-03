@@ -131,10 +131,16 @@ export interface CitySection {
   /** "tag-per-direction": a two-way road tagged lanes=1, counted as one lane each way (lanes = 2). */
   lanesSource: "tag" | "tag-per-direction" | "default" | "pedestrian";
   oneway: boolean;
-  /** True when we run on one carriageway of a dual road; `opposite` describes the other one. */
+  /** Direction of the traffic on our way relative to the runner: −1 coming towards the runner (every
+   *  dual carriageway and ring: the runner runs against the traffic, issue #40), +1 the runner's
+   *  way (single one-way streets the lap follows with the traffic), 0 two-way or pedestrian. */
+  traffic: -1 | 0 | 1;
+  /** True when we run on one carriageway of a dual road; `opposite` describes the other one (its
+   *  traffic runs the runner's way). */
   dual: boolean;
   opposite: {
-    /** Median centre-to-centre lateral offset over the section (negative = to the left). */
+    /** Median centre-to-centre lateral offset over the section (positive: the other carriageway is
+     *  on the runner's right). */
     offset: number;
     lanes: number;
     lanesSource: "tag" | "default";
