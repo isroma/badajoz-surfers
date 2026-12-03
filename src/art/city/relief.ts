@@ -233,8 +233,12 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       if (pb.typ !== "theatre") textQuad(bag, `bname-${pb.typ}-${pb.name}`, look, 0, y, 0.02, w); // the theatre names itself on the frieze
       if (pb.typ === "school" && !over(mx + nx * 3, mz + nz * 3, pb.src.s) && ![-0.45, 0, 0.45].some((t) => onAnyCarriageway(ctx, mx + nx * 3 + (d.x - a.x) * t, mz + nz * 3 + (d.z - a.z) * t, 0.3))) {
         // the school yard wall with railings in front
+        // (a low wall, then a railing of bars between a top and a bottom rail, posts every 2.5 m)
         p.box(0, g + 0.5, 3, len, 1.0, 0.3, PAL.buildings[2], m);
-        p.box(0, g + 1.5, 3, len, 1.0, 0.05, PAL.darkGrey, m);
+        p.box(0, g + 1.06, 3, len, 0.06, 0.06, PAL.darkGrey, m);
+        p.box(0, g + 1.97, 3, len, 0.06, 0.06, PAL.darkGrey, m);
+        for (let x = -len / 2 + 0.2; x < len / 2 - 0.1; x += 2.5) p.box(x, g + 1.5, 3, 0.07, 1.0, 0.07, PAL.darkGrey, m);
+        for (let x = -len / 2 + 0.2; x < len / 2 - 0.1; x += 0.22) p.quad(new THREE.Matrix4().makeScale(0.035, 0.88, 1).setPosition(x, g + 1.5, 3.03), PAL.darkGrey, m);
       }
       if (pb.typ === "hospital") p.box(len / 2 - 1.2, y + 1.6, 0.08, 1.2, 0.35, 0.05, 0x2f9e5b, m);
       if (pb.typ === "theatre") {
