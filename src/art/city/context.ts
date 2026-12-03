@@ -11,6 +11,8 @@ import { hash01 } from "./shared";
 export const CHUNK = 50;
 /** Arches and passages: nothing solid below this over the runnable surface. */
 export const CLEARANCE = 4.8;
+/** Thickness of a city wall's curtain as drawn (m). */
+export const CURTAIN = 2.4;
 
 export type Typology = "brick" | "render" | "casco" | "modern" | "shed" | "stone" | "plazaAlta" | "school" | "church" | "hospital" | "theatre" | "hotel" | "public" | "retail";
 
@@ -195,6 +197,16 @@ export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
       const inFp = l.footprint?.some((f) => pointInFlat(c.x, c.z, f)) ?? false;
       if (inFp || Math.hypot(c.x - l.x, c.z - l.z) < (id === "torre-siglo-xxi" ? 22 : 6)) excluded.add(b.id);
     }
+  }
+  // a mapped city wall whose OSM way is also tagged as a building, and is no thicker than the
+  // curtain drawn for it (mean width 2·area/perimeter), is the wall itself: it is drawn once, as
+  // the wall (a bastion's platform, much wider, stays a building)
+  const wallIds = new Set((lm.get("murallas")?.walls ?? []).map((w) => w.osm));
+  for (const b of city.buildings) {
+    if (!wallIds.has(b.id)) continue;
+    const p = ringPoints(b.ring);
+    const perim = p.reduce((sum, q, i) => sum + Math.hypot(p[(i + 1) % p.length]!.x - q.x, p[(i + 1) % p.length]!.z - q.z), 0);
+    if ((2 * Math.abs(signedArea(p))) / perim <= CURTAIN) excluded.add(b.id);
   }
   const plazaAltaFp = lm.get("plaza-alta")?.footprint?.[0];
 
