@@ -13,6 +13,7 @@ import { flatMaterial, glowMaterial, paintMaterial, signMaterial, signSlot } fro
 import { CLEARANCE, type CityCtx } from "./context";
 import { mergeEdgeAt, mergesIn } from "./merges";
 import { inRingFootprint, onAnyCarriageway } from "./roundabouts";
+import { junctionRingAt } from "./junctions";
 import { laneOffsetAt } from "../../game/lanes";
 import { KERB } from "./road";
 
@@ -167,6 +168,8 @@ export function buildGuides(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: numb
     const prc = tr.project(cx, cz, j.s);
     const lc = ctx.wideLayout(prc.s);
     if (prc.lateral > lc.left - 2 && prc.lateral < lc.right + 2) continue;
+    // inside a roundabout's junction the junction closes its own arms (roundabouts.ts)
+    if (junctionRingAt(ctx, cx, cz, 2)) continue;
     const half = Math.max(2.5, ((j.lanes ?? 2) * 3.2) / 2 + 1);
     const ends = [[cx - dz * half, cz + dx * half], [cx + dz * half, cz - dx * half]] as const;
     if (ends.some(([x, z]) => {

@@ -150,19 +150,13 @@ export function buildLandmarks(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     if (l?.footprint?.[0]) part(id, (bag) => simpleBridge(bag, ctx, cwRing(l.footprint![0]!), id === "puente-universidad" ? 1.3 : Math.max(-1.9, ctx.waterLevel + 8)));
   }
   // roundabouts: each ring one coherent object from city.roundabouts (roundabouts.ts), per tile
-  const inSpan = (x: number, z: number): boolean => {
-    const pr = ctx.track.project(x, z);
-    if (Math.abs(pr.lateral) > 40) return false;
-    const sp = ctx.routeSpan(pr.s);
-    return pr.lateral > sp.lo - 0.3 && pr.lateral < sp.hi + 0.3;
-  };
   const rGroups = new Map<string, Ring[]>();
   for (const r of ringsOf(ctx)) {
     const k = `${Math.floor(r.rb.cx / 600)},${Math.floor(r.rb.cz / 600)}`;
     rGroups.set(k, [...(rGroups.get(k) ?? []), r]);
   }
   for (const [k, list] of rGroups) part(`roundabouts-${k}`, (bag) => {
-    for (const r of list) buildRoundabout(ctx, bag, r, inSpan);
+    for (const r of list) buildRoundabout(ctx, bag, r);
   });
   part("bar-el-puente", (bag, fac, top) => {
     barElPuente(ctx, bag, fac, top, ts);
