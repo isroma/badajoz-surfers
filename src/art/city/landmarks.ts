@@ -1020,22 +1020,28 @@ function storkNest(bag: Bag, x: number, y: number, z: number): void {
 }
 
 /**
- * "Bar El Puente": the bar the runner flees from without paying, on the right just before s = 0
- * (by the Avenida de Elvas roundabout exit), with its terrace and the abandoned table.
+ * "Bar El Puente": the bar the runner flees from without paying, just before s = 0 on the side the
+ * data puts it (the kerb side of the runner's carriageway: the left, since it runs against the
+ * traffic), with its terrace and the abandoned table.
  */
-function barElPuente(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, ts: TS): void {
-  // at the bar's site from the data (just behind the start, right-hand side, on land)
+function barElPuente(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, tsIn: TS): void {
+  // at the bar's site from the data (just behind the start, on land). Laterals below are measured
+  // outwards from the route on the bar's side; `ts` is wrapped so they land on that side.
   const site = ctx.track.marks.barSite;
   const L = ctx.track.lapLength;
   const sc = ((site.sLap % L) + L) % L;
   const s0 = sc - 7;
   const s1 = Math.min(L - 0.5, sc + 7);
   const lay = ctx.track.layoutAt(sc);
-  let edge = lay.right;
-  for (const w of lay.sidewalks) edge = Math.max(edge, w.to);
-  for (const c of lay.carriageways) edge = Math.max(edge, c.to);
+  const sd = site.lateral < 0 ? -1 : 1;
+  const out = (l: number): number => sd * l;
+  let edge = out(sd > 0 ? lay.right : lay.left);
+  for (const w of lay.sidewalks) edge = Math.max(edge, out(sd > 0 ? w.to : w.from));
+  for (const c of lay.carriageways) edge = Math.max(edge, out(sd > 0 ? c.to : c.from));
+  const tsBar = { p: (s: number, l: number, y: number) => tsIn.p(s, sd * l, y), f: (s: number) => tsIn.f(s) };
+  const ts = tsBar;
   const t0 = edge + 0.4;
-  const b0 = Math.max(edge + 5, site.lateral - 3.5);
+  const b0 = Math.max(edge + 5, Math.abs(site.lateral) - 3.5);
   const t1 = b0 - 0.6;
   const b1 = b0 + 7;
   const p = bag.props;
@@ -1048,7 +1054,9 @@ function barElPuente(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, ts: TS): void {
     const B = ts.p(s, b1, 0.135);
     const C = ts.p(s + 2, b1, 0.135);
     const D = ts.p(s + 2, edge, 0.135);
-    patio.quad(A, B, C, D, [0, 0], [1, 0], [1, 1], [0, 1], pc, pc, pc, pc, new THREE.Vector3(0, 1, 0));
+    // (mirrored on the left: keep the winding facing up)
+    if (sd > 0) patio.quad(A, B, C, D, [0, 0], [1, 0], [1, 1], [0, 1], pc, pc, pc, pc, new THREE.Vector3(0, 1, 0));
+    else patio.quad(A, D, C, B, [0, 0], [0, 1], [1, 1], [1, 0], pc, pc, pc, pc, new THREE.Vector3(0, 1, 0));
   }
   // the terrace sits on a stone platform whose retaining walls go down to the real ground on the
   // three sides away from the pavement (the ground drops there: no floating slab)
@@ -1082,7 +1090,7 @@ function barElPuente(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, ts: TS): void {
   extrude(fac, top, r, y0 - 2, y0 + 3.8, FT.glassShop, new THREE.Color(0xffffff));
   const f = ts.f((s0 + s1) / 2);
   const face = ts.p((s0 + s1) / 2, b0, 0);
-  const ry = Math.atan2(-f.nx, -f.nz); // local +Z looks back at the road
+  const ry = Math.atan2(-sd * f.nx, -sd * f.nz); // local +Z looks back at the road
   p.push(xf(face.x, y0, face.z, 1, 1, 1, 0, ry, 0));
   const w = s1 - s0;
   p.box(0, 3.55, 0.3, w + 0.4, 0.5, 0.6, 0xf4f1ea, m);
@@ -1155,13 +1163,14 @@ function barElPuente(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, ts: TS): void {
   }
 }
 
-/** The blue "Puente Real" sign at the bridge head (just before the deck), on two posts to the right. */
+/** The blue "Puente Real" sign at the bridge head (just before the deck), on two posts on the kerb
+ *  side (the left: the other carriageway is on the right). */
 export function startSign(ctx: CityCtx, bag: Bag, ts: TS): void {
   const s = Math.max(2, ctx.track.marks.bridgeDeckStart - 8);
   const lay = ctx.track.layoutAt(s);
-  let edge = lay.right;
-  for (const w of lay.sidewalks) edge = Math.max(edge, w.to);
-  const q = ts.p(s, Math.max(edge, ctx.wideLayout(s).right) + 3.0, 0.13);
+  let edge = lay.left;
+  for (const w of lay.sidewalks) edge = Math.min(edge, w.from);
+  const q = ts.p(s, Math.min(edge, ctx.wideLayout(s).left) - 3.0, 0.13);
   const f = ts.f(s);
   const ry = Math.atan2(-f.tx, -f.tz);
   const p = bag.props;
