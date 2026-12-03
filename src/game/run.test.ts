@@ -92,7 +92,8 @@ describe("run", () => {
     ticks(run, 0.3);
     expect(events.some((e) => e.type === "stumble")).toBe(true);
     expect(run.player.lane).toBe(1);
-    expect(run.chaser.value).toBeGreaterThan(0.8);
+    // He is still catching up (out of frame), but a second stumble already catches you.
+    expect(run.chaser.close).toBe(true);
     put(run, "bus", 1, run.player.p - 2);
     run.push("right");
     ticks(run, 2);

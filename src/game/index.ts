@@ -764,7 +764,10 @@ class Game implements GameApi {
       this.space.place(waiter.root, wz, wx, wy, 0, 0);
       world.placeBlob("waiter", wz, wx, 0, wy);
       this.waiterZ = -wz;
-      waiter.update(animDt, this.waiterAnim(run), Math.max(speed, run.phase === "ending" ? 7 : 0));
+      // His own ground speed (the runner's plus how fast he closes in or drops back), so his stride
+      // matches how he moves on screen.
+      const waiterSpeed = run.phase === "running" ? Math.max(0, speed + run.chaser.closing) : speed;
+      waiter.update(animDt, this.waiterAnim(run), Math.max(waiterSpeed, run.phase === "ending" ? 7 : 0));
       waiter.root.visible = gap < 40;
 
       if (s.grounded || py < this.groundY) this.groundY = py;
