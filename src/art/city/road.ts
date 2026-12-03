@@ -413,6 +413,12 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
       }
       for (let i = 1; i < med.length; i++) med[i] = Math.min(med[i]!, med[i - 1]! + 0.5);
       for (let i = med.length - 2; i >= 0; i--) med[i] = Math.min(med[i]!, med[i + 1]! + 0.5);
+      // at a junction's circle the edge is the unsmoothed one: the junction paves the same span
+      // inside its domain (junctions.ts), so the two meet without a gap or a cliff
+      for (let i = 0; i < med.length; i++) {
+        const q = ts.p(ss[i]!, side * raw[i]!, 0);
+        if (junctionRingAt(ctx, q.x, q.z, 6)) med[i] = raw[i]!;
+      }
       return med;
     };
     const oR = smooth(1);

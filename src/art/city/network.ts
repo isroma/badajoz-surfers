@@ -19,7 +19,10 @@ import { Grid, pointInFlat } from "./geo";
 import type { GroundLayer } from "./ground";
 import { newFrame } from "./track";
 import { ARM_LEN, clipOutsideJunctions, ringsOf } from "./roundabouts";
-import { junctionRingAt } from "./junctions";
+import { junctionRadius, junctionRingAt, partitionOf } from "./junctions";
+
+/** Streets within this distance of a junction's circle are drawn in full (they carry on its arms). */
+const HANDOVER = 40;
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const NEAR = 50;
@@ -210,7 +213,15 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
       // never under the terrain (it would poke through the street in a saw-tooth near the route)
       let y = Math.max((f.h - 0.005) * (1 - k) + ter * k, ter + 0.1);
       if (st.bridge) y = Math.max(y, f.h);
-      return { y, near: Math.abs(pr.lateral) < NEAR };
+      // next to a roundabout's junction: a full street (it carries on the junction's arm) that
+      // starts at the junction's own height at its circle and eases to its own over 15 m
+      const jr = junctionRingAt(ctx, p.x, p.z, HANDOVER);
+      if (jr) {
+        const t = Math.max(0, Math.min(1, (Math.hypot(p.x - jr.rb.cx, p.z - jr.rb.cz) - junctionRadius(jr.rb)) / 15));
+        const yj = partitionOf(ctx, jr).height(p.x, p.z) - 0.04;
+        y = yj * (1 - t * t * (3 - 2 * t)) + y * (t * t * (3 - 2 * t));
+      }
+      return { y, near: Math.abs(pr.lateral) < NEAR || jr !== null };
     });
     let along = 0;
     for (let i = 0; i + 1 < pts.length; i++) {
