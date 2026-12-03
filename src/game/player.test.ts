@@ -104,4 +104,41 @@ describe("player physics", () => {
     expect(ev.rolled).toBe(false);
     expect(s.roll).toBe(0);
   });
+
+  /** Count the events of `seconds` of running with `action` pressed on the given ticks. */
+  function count(s: PlayerState, seconds: number, pressed: (i: number) => PlayerAction | null): { rolled: number; jumped: number; laneChanged: number } {
+    const ev = createEvents();
+    const n = { rolled: 0, jumped: 0, laneChanged: 0 };
+    for (let i = 0; i < Math.round(seconds / TICK); i++) {
+      s.speed = 12;
+      const a = pressed(i);
+      stepPlayer(s, a ? [a] : [], TICK, empty, ev);
+      if (ev.rolled) n.rolled++;
+      if (ev.jumped) n.jumped++;
+      if (ev.laneChanged) n.laneChanged++;
+    }
+    return n;
+  }
+
+  it("spamming roll during a roll is one roll event", () => {
+    const s = createPlayer();
+    // Pressed every 4 ticks for less than a roll: one roll that keeps going.
+    const n = count(s, ROLL_TIME * 0.9, (i) => (i % 4 === 0 ? "roll" : null));
+    expect(n.rolled).toBe(1);
+    expect(s.roll).toBeGreaterThan(0);
+  });
+
+  it("spamming roll in the air fast-falls into one roll on landing", () => {
+    const s = createPlayer();
+    const n = count(s, 0.8, (i) => (i === 0 ? "jump" : i > 5 && i % 3 === 0 ? "roll" : null));
+    expect(n.jumped).toBe(1);
+    expect(n.rolled).toBe(1);
+  });
+
+  it("spamming jump in the air is one jump; pushing past the edge of the road is no lane change", () => {
+    const s = createPlayer(0, 2);
+    const n = count(s, 0.5, (i) => (i % 3 === 0 ? "jump" : i === 1 || i === 20 ? "right" : null));
+    expect(n.jumped).toBe(1);
+    expect(n.laneChanged).toBe(0);
+  });
 });
