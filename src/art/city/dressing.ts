@@ -440,7 +440,8 @@ export function buildChunkDressing(ctx: CityCtx, bag: Bag, ts: TS, chunk: number
     // façade (terrace tables) follows the same placement rule and keeps clear of the tree trunks
     guard = (x, z) => placementBlocked(ctx, ground, x, z) !== null;
     try {
-      buildRelief(ctx, bag, chunk, s0, s1, pass === "relief" ? 0 : 1, (x, z) => blockedAt(x, z) || nearTree(ctx, ground, x, z, 1.6));
+      const tree = (x: number, z: number): boolean => nearTree(ctx, ground, x, z, 1.6);
+      buildRelief(ctx, bag, chunk, s0, s1, pass === "relief" ? 0 : 1, (x, z) => blockedAt(x, z) || tree(x, z), tree);
     } finally {
       guard = null;
     }

@@ -4,7 +4,10 @@
 import { describe, expect, it } from "vitest";
 import { OBSTACLE_DEFS } from "../contracts";
 import { PACE_MIN, tableAt } from "./course";
-import { PLAIN_JUMP, PLAIN_ROLL, forcedRows, narrowPoints, unfairPoints } from "./fairness";
+import { HEADROOM, PLAIN_JUMP, PLAIN_ROLL, ROOF_LANDING, forcedRows, narrowPoints, roofOnlyRows, roofRoutes, unfairPoints } from "./fairness";
+import { createPlayer, type PlayerAction, type PlayerState } from "./player";
+import { simulate } from "./solver";
+import { BoxSet } from "./collision";
 import { laneOffsetAt, laneOpenAt, layoutAt, merges, nearestLane } from "./lanes";
 import { sweep, footprintOf } from "./traffic";
 import { CALM_CURVATURE, TrackGenerator } from "./track";
@@ -156,7 +159,7 @@ describe("an obvious way through, everywhere", () => {
     expect(cut).toBeGreaterThan(0);
   }, 120_000);
 
-  it("every stopped bus (#42) leaves another lane plainly passable all along it, or has a ramp onto its roof", () => {
+  it("every stopped bus (#42) leaves another lane plainly passable or on a roof route all along it, or has a ramp onto its roof", () => {
     const bad: string[] = [];
     let stopped = 0;
     let roofs = 0;
@@ -165,6 +168,7 @@ describe("an obvious way through, everywhere", () => {
       const gen = new TrackGenerator(seed * 977);
       gen.generateUntil(L + 300);
       const all = gen.obstacles;
+      const routes = roofRoutes(all);
       const bits = (x: number, d: number): number => {
         let b = 0;
         for (const o of all) {
@@ -191,7 +195,7 @@ describe("an obvious way through, everywhere", () => {
             const x = laneOffsetAt(track, l, d);
             if (Math.abs(x - bus.x) < 0.3 || !laneOpenAt(track, l, d)) continue;
             const b = bits(x, d);
-            open = (b & 4) === 0 && b !== 3;
+            open = ((b & 4) === 0 && b !== 3) || routes.some((r) => Math.abs(r.x - x) < 0.5 && d >= r.from - 0.2 && d <= r.to + 0.2);
           }
           if (!open) {
             bad.push(`seed ${seed}: bus at ${bus.d.toFixed(0)} (${bus.role ?? "driving"}) blocks every lane at ${d.toFixed(0)}`);
@@ -223,6 +227,103 @@ describe("an obvious way through, everywhere", () => {
     }
     // "Typical": nine runs in ten.
     expect(short.length, short.join(", ")).toBeLessThanOrEqual(seeds / 10);
+  });
+
+  it("roof-only rows (#42): none before the run's first roof route (an open lane beside it); a scripted player reaches the ramp from every lane and survives the roofs", () => {
+    const bad: string[] = [];
+    let rows = 0;
+    let starts = 0;
+    const opts = { layout: layoutAt, track, speed: speedAt };
+    for (let seed = 1; seed <= 40; seed++) {
+      const gen = new TrackGenerator(seed * 4241);
+      gen.generateUntil(2 * L + 300);
+      const found = roofOnlyRows(gen.obstacles, 0, 2 * L, opts);
+      const first = gen.placed.find((p) => p.name === "rampRoof");
+      const routes = roofRoutes(gen.obstacles);
+
+      for (const d of found) {
+        rows++;
+        if (!first || d < first.end) bad.push(`seed ${seed}: roof-only row at ${d.toFixed(0)} before the first roof route`);
+        const r = routes.find((q) => d >= q.from - 1 && d <= q.to + 1);
+        if (!r) {
+          bad.push(`seed ${seed}: roof-only row at ${d.toFixed(0)} without a roof route`);
+          continue;
+        }
+        // From every lane the runner can be in within HEADROOM s of the ramp: react (0.3 s),
+        // press towards the ramp's lane every 0.25 s until in it (jumping or rolling what is
+        // plainly jumpable or roll-under on the way, 0.2 s ahead), then just run: up the ramp,
+        // along the roofs, down to the road. As late as a human could (in the ramp's lane 0.3 s
+        // before its foot), or earlier when something is in the lane on the way.
+        const v = speedAt(r.from);
+        const target = nearestLane(layoutAt(r.from), r.x);
+        const end = r.to + ROOF_LANDING * speedAt(r.to) + 5;
+        const plain = gen.obstacles.filter((o) => (PLAIN_JUMP.has(o.kind) || PLAIN_ROLL.has(o.kind)) && o.d > r.from - 3 * v && o.d < r.from);
+        const run = (start: number, l: number): PlayerState => {
+          const s = createPlayer(start, l, layoutAt(start));
+          const world = new BoxSet(gen.obstacles, null, 60, layoutAt);
+          let t = 0;
+          let next = 0.3;
+          while (s.p < end) {
+            const off = r.x - laneOffsetAt(track, s.lane, s.p);
+            const ahead = plain.find((o) => Math.abs(o.x - s.x) < (o.span ?? OBSTACLE_DEFS[o.kind].width) / 2 + 0.3 && footprintOf(o)[0] > s.p && footprintOf(o)[0] < s.p + 0.2 * v);
+            let action: PlayerAction | null = null;
+            if (ahead && s.grounded && s.roll <= 0 && t >= 0.3) action = PLAIN_JUMP.has(ahead.kind) ? "jump" : "roll";
+            else if (Math.abs(off) > 0.5 && t >= next) {
+              action = off < 0 ? "left" : "right";
+              next = t + 0.25;
+            }
+            if (!simulate(s, action, 1, 1 / 120, world, speedAt)) break;
+            t += 1 / 120;
+          }
+          return s;
+        };
+        for (let l = 0; l < layoutAt(r.from).offsets.length; l++) {
+          const latest = 0.3 + 0.3 * Math.abs(target - l) + 0.3;
+          if (latest > HEADROOM) bad.push(`seed ${seed}: roof-only row at ${d.toFixed(0)}: lane ${l} is too far from the ramp`);
+          let last: PlayerState | null = null;
+          for (let lead = latest; lead <= HEADROOM + 1e-6 && !(last && last.p >= end); lead += 0.1) {
+            const start = r.from - v * lead;
+            // (a lane the runner can be in then: open and settled, and nothing in it until it
+            // leaves it, or until the ramp if it is the ramp's lane: anything earlier is the
+            // previous row's business, which the fairness check covers)
+            const x = laneOffsetAt(track, l, start);
+            const leaves = l === target ? r.from : start + 0.6 * v + 1;
+            const busy = gen.obstacles.some((o) => !r.members.includes(o) && Math.abs(o.x - x) < (o.span ?? OBSTACLE_DEFS[o.kind].width) / 2 + 0.3 && footprintOf(o)[1] > start && footprintOf(o)[0] < leaves);
+            if (!laneOpenAt(track, l, start) || Math.abs(x - laneOffsetAt(track, l, r.from)) > 0.5 || busy) continue;
+            const s = run(start, l);
+            if (!last || s.p >= end) last = s;
+          }
+          if (!last) continue;
+          starts++;
+          if (last.p < end) {
+            const s = last;
+            const hit = gen.obstacles.filter((o) => Math.abs(o.x - s.x) < 1.6 && footprintOf(o)[0] < s.p + 1 && footprintOf(o)[1] > s.p - 1).map((o) => o.kind);
+            bad.push(`seed ${seed}: roof-only row at ${d.toFixed(0)}: from lane ${l} the runner hits ${hit.join("+")} at ${s.p.toFixed(1)} (from ${s.pp.toFixed(1)}, y ${s.y.toFixed(2)}, ramp ${r.from.toFixed(1)}-${r.to.toFixed(1)})`);
+          }
+        }
+      }
+      if (bad.length > 10) break;
+    }
+    expect(bad).toEqual([]);
+    // (not vacuous: a few per seed over two laps)
+    expect(rows).toBeGreaterThan(40);
+    expect(starts).toBeGreaterThan(2 * rows);
+  }, 300_000);
+
+  it("a ramp onto a bus roof is a way through on its own, entered from the ramp only (the check itself)", () => {
+    const at = track.marks.pylon - 30;
+    const lay = layoutAt(at);
+    const ramp = { kind: "camion-rampa" as const, lane: 2, x: lay.offsets[2]!, d: at, k: 0, seed: 0, flipped: false };
+    const bus = { ...ramp, kind: "bus" as const, d: at + 3.5 + 0.6 + 5.5 };
+    const walls = lay.offsets.flatMap((x, i) => (i === 2 ? [] : [0, 1].map((j) => ({ kind: "bus" as const, lane: i, x, d: at + 3 + 11.3 * j, k: 0, seed: 0, flipped: false }))));
+    const o = { layout: layoutAt, track, speed: speedAt };
+    expect(unfairPoints([...walls, ramp, bus], at - 80, at + 80, o)).toEqual([]);
+    expect(roofOnlyRows([...walls, ramp, bus], at - 80, at + 80, o).length).toBe(1);
+    // Without the ramp the bus is a wall like the others.
+    expect(unfairPoints([...walls, bus], at - 80, at + 80, o).length).toBeGreaterThan(0);
+    // Something on the roof, or nowhere to come down, and it is no way through.
+    expect(unfairPoints([...walls, ramp, bus, { ...ramp, kind: "andamio" as const, d: bus.d }], at - 80, at + 80, o).length).toBeGreaterThan(0);
+    expect(unfairPoints([...walls, ramp, bus, { ...ramp, kind: "valla" as const, d: bus.d + 7 }], at - 80, at + 80, o).length).toBeGreaterThan(0);
   });
 
   it("a wall of parked cars across every lane is caught (the check itself)", () => {

@@ -108,6 +108,41 @@ const send = (method, params = {}) => new Promise((resolve) => {
 const evaluate = async (expr) => (await send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true })).result?.result?.value;
 
 await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+
+/**
+ * TOUR=<step>: the lap audit. Opens the gallery chase camera once (LAP=<n>, FROM/TO in metres) and
+ * captures every runnable lane every <step> m as <out-dir>/s<metres>-l<lane>.jpg, lanes numbered
+ * from the left; a lanes.tsv lists them. The pairs are ignored.
+ */
+if (process.env.TOUR) {
+  const step = Number(process.env.TOUR);
+  await send("Page.navigate", { url: `${base}/gallery.html?view=city&s=0&lap=${process.env.LAP ?? 1}&shot=1${EXTRA}` });
+  for (let i = 0; i < Number(process.env.WAIT ?? 60) * 4; i++) {
+    await sleep(250);
+    if ((await evaluate("window.__shotReady === true && typeof window.__cityGo === 'function'")) === true) break;
+  }
+  const lapLength = Number(process.env.TO ?? 7950);
+  const rows = [];
+  for (let s = Number(process.env.FROM ?? 0); s < lapLength; s += step) {
+    const lanes = await evaluate(`window.__cityLanes(${s})`);
+    if (!Array.isArray(lanes)) break;
+    for (const [li, lat] of lanes.entries()) {
+      await evaluate(`window.__cityGo(${s}, ${lat})`);
+      for (let i = 0; i < 200 && (await evaluate("window.__shotReady === true")) !== true; i++) await sleep(25);
+      await evaluate(`(() => { let d = document.getElementById('tour-tag'); if (!d) { d = document.createElement('div'); d.id = 'tour-tag'; d.style.cssText = 'position:fixed;left:8px;top:8px;font:bold 26px sans-serif;color:#fff;background:#000a;padding:2px 8px;z-index:9'; document.body.append(d); } d.textContent = 's=${s} lane ${li} (${lat.toFixed(1)})'; })()`);
+      const shot = await send("Page.captureScreenshot", { format: "jpeg", quality: 80 });
+      const name = `s${String(s).padStart(4, "0")}-l${li}`;
+      writeFileSync(join(outDir, `${name}.jpg`), Buffer.from(shot.result.data, "base64"));
+      rows.push(`${s}\t${li}\t${lat.toFixed(2)}\t${name}.jpg`);
+    }
+    process.stdout.write(`s=${s} lanes ${lanes.length}\n`);
+  }
+  writeFileSync(join(outDir, "lanes.tsv"), rows.join("\n") + "\n");
+  ws.close();
+  chrome.kill();
+  process.exit(0);
+}
+
 for (const [name, query] of jobs) {
   const game = query.startsWith("game:");
   const url = game

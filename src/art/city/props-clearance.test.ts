@@ -195,6 +195,8 @@ describe("city art: props stay out of the runnable surface", () => {
     const { createTrack, validateCity } = await import("../../city");
     const { buildContext, standOnGround } = await import("./context");
     const { buildGround } = await import("./ground");
+    const { buildNetwork } = await import("./network");
+    const { drawnSurface } = await import("./surface");
     const { placementBlocked, nearTree } = await import("./dressing");
     const { poiFacade, terraceSpots, overRunnable } = await import("./relief");
     const { onAnyCarriageway } = await import("./roundabouts");
@@ -202,7 +204,7 @@ describe("city art: props stay out of the runnable surface", () => {
     const track = createTrack(city);
     const ctx = buildContext(city, track);
     const ground = buildGround(ctx);
-    standOnGround(ctx, ground.heightAt);
+    standOnGround(ctx, drawnSurface(ctx, ground.heightAt, buildNetwork(ctx, ground)));
     const blocked = (x: number, z: number): boolean => placementBlocked(ctx, ground, x, z) !== null || nearTree(ctx, ground, x, z, 1.6);
     const bad: string[] = [];
     let tables = 0;
@@ -214,10 +216,9 @@ describe("city art: props stay out of the runnable surface", () => {
       for (const t of terraceSpots(ctx, at, poi.s, blocked)) {
         tables++;
         if (/Domino/.test(poi.name)) dominos++;
-        // the drawn surface there: the route's pavement inside its span, else the terrain mesh
+        // the drawn surface there (the route's pavement, a junction, a street, a plaza or the terrain)
         const pr = track.project(t.x, t.z, poi.s);
-        const span = ctx.routeSpan(pr.s);
-        const surface = pr.lateral > span.lo && pr.lateral < span.hi ? track.frameAt(pr.s).h + 0.13 : ground.heightAt(t.x, t.z);
+        const surface = ctx.surfaceAt(t.x, t.z);
         if (Math.abs(t.y - surface) > 0.25) bad.push(`${poi.name} s=${pr.s.toFixed(0)} floats or sinks by ${(t.y - surface).toFixed(2)} m`);
         if (Math.hypot(t.x - at.x, t.z - at.z) > 3.5) bad.push(`${poi.name} s=${pr.s.toFixed(0)} away from its façade`);
         if (placementBlocked(ctx, ground, t.x, t.z) || onAnyCarriageway(ctx, t.x, t.z, 1.4) || overRunnable(ctx, t.x, t.z, poi.s) || nearTree(ctx, ground, t.x, t.z, 1.6)) bad.push(`${poi.name} s=${pr.s.toFixed(0)} blocked`);

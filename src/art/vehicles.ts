@@ -350,10 +350,16 @@ export function buildRampTruck(b: Builder, seed: number): void {
     [-hw, 0.0, half], [hw, 0.0, half], [hw, H, -half], [-hw, H, -half],
   ];
   b.hexa(deck, 0xffcf1a, SOLID, false);
-  // chevron surface (arrows point uphill, towards -Z)
+  // bold black chevrons on the yellow deck pointing uphill (towards -Z): "go up here", read from
+  // two seconds away. Flat-colour quads in the deck's plane (no texture, no extra draw call).
   const len = Math.hypot(H, L);
   b.push(xf(0, H / 2 + 0.012 * Math.cos(slope), 0.012 * Math.sin(slope), 1, 1, 1, -(Math.PI / 2 - slope), 0, 0));
-  b.sign("chevrons", 0, 0, 0, len, 0, hw * 2 - 0.12);
+  const arm = hw - 0.12;
+  for (let k = 0; k < 4; k++) {
+    // apex at y (local +y is uphill), arms down to the deck's edges
+    const y = -len / 2 + 1.9 + k * 1.75;
+    for (const sx of [-1, 1]) b.quad(xf(sx * (arm / 2 - 0.15), y - arm / 2 + 0.15, 0, 0.42, arm * Math.SQRT2, 1, 0, 0, (sx * Math.PI) / 4), 0x161616, SOLID);
+  }
   b.pop();
   // side rails along the ramp + support posts
   for (const sx of [-1, 1]) {
