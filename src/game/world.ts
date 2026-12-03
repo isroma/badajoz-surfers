@@ -34,7 +34,7 @@ import type { CityData } from "../city/data";
 import type { Track } from "../city/track";
 import type { Run } from "./run";
 import type { TrackSpace } from "./space";
-import { obstacleCentre, obstacleRate, pickupD, type ObstacleSpawn, type PickupSpawn } from "./spawns";
+import { obstacleCentre, obstacleRate, obstacleVariant, pickupD, type ObstacleSpawn, type PickupSpawn } from "./spawns";
 import { OBSTACLE_VIEW } from "./traffic";
 import { zoneAt } from "./tuning";
 
@@ -225,6 +225,19 @@ export function fadeTarget(distanceToLens: number, blocksRunner: boolean): numbe
   return Math.min(near, blocksRunner ? OCCLUDER_ALPHA : 1);
 }
 
+/** How long (s) a collected bellota pops before it is gone. */
+export const BELLOTA_POP_TIME = 0.24;
+
+/**
+ * Scale of a collected bellota at `t` (0..1 of BELLOTA_POP_TIME): swells to 1.8× in the first
+ * third, then shrinks to nothing; 0 once done. Pure.
+ */
+export function bellotaPopScale(t: number): number {
+  if (t >= 1) return 0;
+  if (t < 1 / 3) return 1 + 0.8 * (t * 3);
+  return 1.8 * (1 - (t - 1 / 3) * 1.5);
+}
+
 let glowMaterial: THREE.SpriteMaterial | null = null;
 /** One shared material per glow colour (headlights, hazard lights): created and compiled once. */
 const glowMaterials = new Map<number, THREE.SpriteMaterial>();
@@ -310,6 +323,7 @@ class BellotaBatch {
   private readonly ss: number[] = [];
   private readonly xs: number[] = [];
   private readonly ys: number[] = [];
+  private readonly scales: number[] = [];
   private n = 0;
   private static readonly CAP = 400;
 
@@ -356,12 +370,13 @@ class BellotaBatch {
     this.n = 0;
   }
 
-  add(id: number, s: number, x: number, y: number): void {
+  add(id: number, s: number, x: number, y: number, scale = 1): void {
     if (this.n >= BellotaBatch.CAP) return;
     this.ids[this.n] = id;
     this.ss[this.n] = s;
     this.xs[this.n] = x;
     this.ys[this.n] = y;
+    this.scales[this.n] = scale;
     this.n++;
   }
 
@@ -376,6 +391,7 @@ class BellotaBatch {
       const bob = Math.sin(t * 3 + phase) * 0.07;
       space.place(d, this.ss[i] ?? 0, this.xs[i] ?? 0, (this.ys[i] ?? 0) + bob, 0, 0);
       d.rotateY(t * 2.6 + phase);
+      d.scale.setScalar(this.scales[i] ?? 1);
       d.updateMatrix();
       this.m.multiplyMatrices(d.matrix, this.local);
       mesh.setMatrixAt(i, this.m);
@@ -452,6 +468,8 @@ export class World {
   private readonly pickupPool = new Map<string, PickupMesh[]>();
   private readonly obstaclePool = new Map<string, THREE.Object3D[]>();
   private readonly bellotas = new BellotaBatch(this.scene);
+  /** Collected bellotas still popping (track space, seconds since collected). */
+  private readonly pops: { s: number; x: number; y: number; age: number; p0: number | null }[] = [];
   private readonly runnerBlob: THREE.Object3D;
   private readonly waiterBlob: THREE.Object3D;
   private frame = 0;
@@ -566,7 +584,7 @@ export class World {
             const obj = this.art.createObstacle(kind, seed, moving, def.lanes === 3 ? 8 : undefined);
             obj.position.copy(ahead);
             staging.add(obj);
-            made.push({ obj, key: `${kind}|${moving ? 1 : 0}|${def.lanes === 3 ? "8.0" : ""}|${seed}` });
+            made.push({ obj, key: `${kind}|${moving ? 1 : 0}|${def.lanes === 3 ? "8.0" : ""}|${seed}|` });
           } catch {
             // a kind the art cannot build yet
           }
@@ -887,9 +905,11 @@ export class World {
     // the parked orientation (front towards -Z: you see their tail lights).
     // Pedestrians walk when they move (either way); street-wide obstacles span the street here.
     const moving = spawn.kind === "peaton" ? spawn.k !== 0 : spawn.k > 0;
-    const key = `${spawn.kind}|${moving ? 1 : 0}|${spawn.span?.toFixed(1) ?? ""}|${spawn.seed % 4}`;
+    // The broken-down / doors-open look comes from the role, never the seed (#42); it is a pool key too.
+    const variant = obstacleVariant(spawn);
+    const key = `${spawn.kind}|${moving ? 1 : 0}|${spawn.span?.toFixed(1) ?? ""}|${spawn.seed % 4}|${variant ?? ""}`;
     const pooled = this.obstaclePool.get(key)?.pop();
-    const obj = pooled ?? this.art.createObstacle(spawn.kind, spawn.seed, moving, spawn.span);
+    const obj = pooled ?? this.art.createObstacle(spawn.kind, spawn.seed, moving, spawn.span, variant);
     obj.userData["poolKey"] = key;
     obj.visible = true;
     obj.scale.set(1, 1, 1);
@@ -916,17 +936,20 @@ export class World {
         view.glows.push(g);
       }
     } else if (spawn.role === "broken") {
-      // Hazard lights at the rear (+Z for a parked car) and a warning triangle behind it.
+      // Hazard lights at the rear (+Z for a parked car) and a warning triangle behind it, unless
+      // the art's broken-down look already draws one.
       for (const sx of [-1, 1]) {
         const g = glowSprite(0xffa020);
         g.position.set(sx * (def.width / 2 - 0.15), 0.95, half + 0.1);
         obj.add(g);
         view.glows.push(g);
       }
-      const tri = warningTriangle();
-      tri.position.set(0.75, 0, half + 3);
-      obj.add(tri);
-      view.triangle = tri;
+      if (variant !== "broken") {
+        const tri = warningTriangle();
+        tri.position.set(0.75, 0, half + 3);
+        obj.add(tri);
+        view.triangle = tri;
+      }
     }
     return view;
   }
@@ -983,6 +1006,7 @@ export class World {
 
   /** Remove every obstacle and pickup mesh (new run, warp, menu). */
   clearDynamic(): void {
+    this.pops.length = 0;
     this.bellotas.begin();
     this.bellotas.end(this.space, 0);
     for (const view of this.obstacles.values()) this.dropObstacle(view);
@@ -1142,7 +1166,10 @@ export class World {
       if (run.taken.has(spawn.id) && !missed) continue;
       if (missed && !view) continue;
       const d = pickupD(spawn, p);
-      if (!view && (d > p + PICKUP_VIEW || d < p)) continue;
+      // Batched bellotas never get a view: one behind the runner must stay drawn (until it leaves
+      // the frame, below) instead of vanishing the moment the runner passes it.
+      const batched = spawn.kind === "bellota" && this.bellotas.ready(this.art);
+      if (!view && (d > p + PICKUP_VIEW || (d < p && !batched))) continue;
       let key = view?.key ?? spawn.kind;
       let letter: string | undefined;
       if (spawn.kind === "letra" && !missed) {
@@ -1167,7 +1194,7 @@ export class World {
       }
       if (pd < p - KEEP_BEHIND && !this.inFrustum(pd, px, py, 0.6)) continue;
       // Bellotas: one instanced batch (2 draw calls for all of them), no per-coin objects.
-      if (spawn.kind === "bellota" && this.bellotas.ready(this.art)) {
+      if (batched) {
         const dist = Math.hypot(px - camera.x, py - camera.y, -pd - camera.z);
         if (dist > 0.6) this.bellotas.add(spawn.id, pd, px, py);
         continue;
@@ -1194,7 +1221,27 @@ export class World {
         this.pickups.delete(id);
       }
     }
+    // Collected bellotas pop: swell, rise clear of the runner's head and shrink away, carried
+    // along with the runner (as the burst's sparks are) so the pop stays in front of the camera.
+    for (let i = this.pops.length - 1; i >= 0; i--) {
+      const pop = this.pops[i];
+      if (!pop) continue;
+      pop.age += dt;
+      const scale = bellotaPopScale(pop.age / BELLOTA_POP_TIME);
+      if (scale <= 0) {
+        this.pops.splice(i, 1);
+        continue;
+      }
+      if (pop.p0 === null) pop.p0 = p;
+      const s = pop.s + (p - pop.p0) * 0.9;
+      if (this.bellotas.ready(this.art)) this.bellotas.add(0, s, pop.x, pop.y + 1.6 * (pop.age / BELLOTA_POP_TIME), scale);
+    }
     this.bellotas.end(space, time);
+  }
+
+  /** A bellota was collected at track point (s, lateral x, height y): show its pop. */
+  popBellota(s: number, x: number, y: number): void {
+    if (this.pops.length < 32) this.pops.push({ s, x, y, age: 0, p0: null });
   }
 
   counts(): Record<string, number> {

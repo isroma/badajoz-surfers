@@ -4,12 +4,12 @@
  * Origin on the ground at the centre of the OBSTACLE_DEFS footprint; the runner sees the +Z face.
  */
 import * as THREE from "three";
-import { OBSTACLE_DEFS, type ObstacleKind } from "../contracts";
+import { OBSTACLE_DEFS, type ObstacleKind, type ObstacleVariant } from "../contracts";
 import { Builder, T, instance, xf } from "./geom";
 import { CLOTH, GLASS, GLOW, NET, PAINT, SOLID } from "./materials";
 import { signAtlas } from "./text";
 import { buildPedestrian } from "./pedestrians";
-import { ROLE_VARIANT_BIT, buildBus, buildCar, buildMoto, buildRampTruck, buildVan, wheelAt, wheelSink } from "./vehicles";
+import { buildBus, buildCar, buildMoto, buildRampTruck, buildVan, wheelAt, wheelSink } from "./vehicles";
 
 const RED = 0xd62828;
 const WHITE = 0xf7f7f2;
@@ -241,7 +241,7 @@ function buildMesa(b: Builder, seed: number): void {
   b.box(cx + 0.2, 0.7, 0, 0.04, 0.45, 0.42, brand, SOLID);
 }
 
-type Builders = (b: Builder, seed: number, lit: boolean) => void;
+type Builders = (b: Builder, seed: number, lit: boolean, look: ObstacleVariant | undefined) => void;
 
 const BUILD: Record<ObstacleKind, Builders> = {
   valla: (b) => buildValla(b),
@@ -251,10 +251,10 @@ const BUILD: Record<ObstacleKind, Builders> = {
   andamio: (b, s) => buildAndamio(b, s),
   pancarta: (b, s) => buildPancarta(b, s),
   contenedor: (b, s) => buildContenedor(b, s),
-  coche: (b, s, lit) => buildCar(b, s, lit),
+  coche: (b, s, lit, look) => buildCar(b, s, lit, look === "broken"),
   moto: (b, s, lit) => buildMoto(b, s, lit),
   furgoneta: (b, s, lit) => buildVan(b, s, lit),
-  bus: (b, s, lit) => buildBus(b, s, lit),
+  bus: (b, s, lit, look) => buildBus(b, s, lit, look === "doors-open"),
   "camion-rampa": (b, s) => buildRampTruck(b, s),
   bolardos: (b) => buildBolardos(b),
   maceta: (b, s) => buildMaceta(b, s),
@@ -343,8 +343,8 @@ function fitToBox(tpl: THREE.Group, kind: ObstacleKind): void {
   }
 }
 
-function template(kind: ObstacleKind, variant: number, moving: boolean): THREE.Group {
-  const key = `${kind}:${variant}:${moving}`;
+function template(kind: ObstacleKind, variant: number, moving: boolean, look?: ObstacleVariant): THREE.Group {
+  const key = `${kind}:${variant}:${moving}:${look ?? ""}`;
   let tpl = cache.get(key);
   if (tpl) return tpl;
   if (kind === "peaton") {
@@ -356,7 +356,7 @@ function template(kind: ObstacleKind, variant: number, moving: boolean): THREE.G
   // the flat style: one material, one draw call per obstacle (wheels merged, text plates as flat colour)
   b.remap = FLAT_REMAP();
   wheelSink.list = null;
-  BUILD[kind](b, variant, moving);
+  BUILD[kind](b, variant, moving, look);
   const wheels: { x: number; z: number; r: number; w: number }[] = [];
   tpl = b.build(true);
   // wheels as separate meshes, one per axle, origin on the axle: the engine spins "wheel*" about X
@@ -406,16 +406,17 @@ function template(kind: ObstacleKind, variant: number, moving: boolean): THREE.G
   return tpl;
 }
 
-export function createObstacle(kind: ObstacleKind, seed: number, moving = false, spanWidth?: number): THREE.Object3D {
+export function createObstacle(
+  kind: ObstacleKind, seed: number, moving = false, spanWidth?: number, variant?: ObstacleVariant,
+): THREE.Object3D {
   const def = OBSTACLE_DEFS[kind];
   const isMoving = moving && (def.vehicle || kind === "peaton");
   // any 32-bit (or odd) seed folds into a small fixed set of variants: caches stay bounded
   const n = VARIANTS[kind];
   const safe = Number.isFinite(seed) ? Math.floor(Math.abs(seed)) : 0;
-  // the role bit (vehicles.ts ROLE_VARIANT_BIT) survives the folding: bus doors open, car broken down
-  const roleBit = (kind === "coche" || kind === "bus") && (safe & ROLE_VARIANT_BIT) !== 0 ? ROLE_VARIANT_BIT : 0;
-  const variant = (safe % n) | roleBit;
-  const tpl = template(kind, variant, isMoving);
+  // the stopped look is explicit (never read from the seed) and never shown on a moving vehicle
+  const look = !isMoving && ((kind === "coche" && variant === "broken") || (kind === "bus" && variant === "doors-open")) ? variant : undefined;
+  const tpl = template(kind, safe % n, isMoving, look);
   const inner = instance(tpl);
   // moving vehicles drive towards the runner: turn them so the front faces +Z
   if (isMoving && def.vehicle) inner.rotation.y = Math.PI;

@@ -476,7 +476,7 @@ export function createShell(root: HTMLElement): ShellWithCity {
         break;
       case "roll":
         run.stats.rolls++;
-        audio.play("roll");
+        if (!e.crouch) audio.play("roll");
         break;
       case "lane":
         audio.play("lane");

@@ -51,12 +51,7 @@ const CAR_COLOURS = [0xffffff, 0xffffff, 0xe5484d, 0x3e7bd6, 0xf2b632, 0x3a3f4b,
 
 export type CarShape = "hatch" | "sedan" | "suv";
 
-/** Seed bit that selects the "broken down / at the stop" variants (bonnet up, bus doors open). */
-export const ROLE_VARIANT_BIT = 64;
-
-export function buildCar(b: Builder, seedIn: number, lit: boolean): void {
-  const broken = (seedIn & ROLE_VARIANT_BIT) !== 0;
-  const seed = seedIn & ~ROLE_VARIANT_BIT;
+export function buildCar(b: Builder, seed: number, lit: boolean, broken = false): void {
   const r = makeRng(seed * 7919 + 17);
   const taxi = seed % 6 === 3;
   const shape: CarShape = taxi ? "sedan" : r.pick(["hatch", "sedan", "suv"] as const);
@@ -238,9 +233,7 @@ export function buildVan(b: Builder, seed: number, lit: boolean): void {
   }
 }
 
-export function buildBus(b: Builder, seedIn: number, lit: boolean): void {
-  const doorsOpen = (seedIn & ROLE_VARIANT_BIT) !== 0;
-  const seed = seedIn & ~ROLE_VARIANT_BIT;
+export function buildBus(b: Builder, seed: number, lit: boolean, doorsOpen = false): void {
   const L = 11;
   const half = L / 2;
   const hw = 1.25;

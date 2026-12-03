@@ -26,6 +26,7 @@ import {
   type ActorAnim,
   type Atmosphere,
   type ObstacleKind,
+  type ObstacleVariant,
   type PickupKind,
   type ZoneId,
   OUTFITS,
@@ -70,6 +71,8 @@ label.style.cssText = "position:fixed;left:8px;top:8px;color:#fff;font:12px mono
 document.body.appendChild(label);
 
 const updaters: ((dt: number, t: number) => void)[] = [];
+/** A view may take over the frame's render (the art-style prototypes' composite pass). */
+const renderHook: { fn: (() => void) | null } = { fn: null };
 
 function applyAtmosphere(a: Atmosphere): void {
   scene.fog = new THREE.Fog(a.fogColor, a.fogNear, a.fogFar);
@@ -139,10 +142,12 @@ function showObstacles(): void {
     let x = 0;
     let maxDraw = 0;
     let maxTri = 0;
-    const variants: { seed: number; moving: boolean }[] = seeds.map((s) => ({ seed: s, moving: false }));
+    const variants: { seed: number; moving: boolean; look?: ObstacleVariant }[] = seeds.map((s) => ({ seed: s, moving: false }));
     if (def.vehicle) variants.push({ seed: 1, moving: true }, { seed: 5, moving: true });
+    if (kind === "coche") variants.push({ seed: 1, moving: false, look: "broken" });
+    if (kind === "bus") variants.push({ seed: 1, moving: false, look: "doors-open" });
     for (const v of variants) {
-      const o = art.createObstacle(kind, v.seed, v.moving);
+      const o = art.createObstacle(kind, v.seed, v.moving, undefined, v.look);
       o.position.set(x, 0, z);
       scene.add(o);
       const st = countStats(o);
@@ -803,7 +808,7 @@ switch (view) {
   case "cityleak":
   case "citycheck":
   case "cityatlas":
-    void showCityView({ renderer, scene, camera, label, params, updaters, controls }, view);
+    void showCityView({ renderer, scene, camera, label, params, updaters, controls, renderHook }, view);
     break;
   default:
     showObstacles();
@@ -837,7 +842,8 @@ renderer.setAnimationLoop(() => {
   time += dt;
   for (const u of updaters) u(dt, time);
   if (!params.get("fly")) controls.update();
-  renderer.render(scene, camera);
+  if (renderHook.fn) renderHook.fn();
+  else renderer.render(scene, camera);
   const info = renderer.info.render;
   label.dataset["calls"] = String(info.calls);
 });

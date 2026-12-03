@@ -452,9 +452,14 @@ export class PatternBuilder {
     }
     if (!def.vehicle) return this.place(kind, lane, front);
     const flow = this.flow(lane);
+    // In an oncoming lane (most of the runner's lanes: it runs against the traffic) a stopped car
+    // waits at a light when a real stop line is just in front of it (on the runner's side: its
+    // traffic stops before the line); elsewhere it has broken down as often as in a lane going the
+    // runner's way.
+    const atLine = flow === -1 && this.ctx.stopLine(lane, 0, front - 25, front) !== null;
     const role: VehicleRole =
       flow === 1 ? (kind === "bus" && lane === this.n - 1 ? "bus-stop" : this.rng.chance(0.5) ? "broken" : "lights")
-      : flow === -1 ? "lights" : "parked";
+      : flow === -1 ? (!atLine && this.rng.chance(0.5) ? "broken" : "lights") : "parked";
     return this.place(kind, lane, front, role);
   }
 
