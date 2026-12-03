@@ -22,12 +22,14 @@ describe("stopped-vehicle looks (#42)", () => {
     expect([...seen].sort()).toEqual(["broken", "doors-open"]);
   }, 120_000);
 
-  it("the variant follows the role and motion only", () => {
-    expect(obstacleVariant({ k: 0.5, role: "broken" })).toBeUndefined();
-    expect(obstacleVariant({ k: -0.4, role: "bus-stop" })).toBeUndefined();
-    expect(obstacleVariant({ k: 0, role: "lights" })).toBeUndefined();
-    expect(obstacleVariant({ k: 0 })).toBeUndefined();
-    expect(obstacleVariant({ k: 0, role: "broken" })).toBe("broken");
-    expect(obstacleVariant({ k: 0, role: "bus-stop" })).toBe("doors-open");
+  it("the variant follows the kind, role and motion only (the art draws it)", () => {
+    expect(obstacleVariant({ kind: "coche", k: 0.5, role: "broken" })).toBeUndefined();
+    expect(obstacleVariant({ kind: "bus", k: -0.4, role: "bus-stop" })).toBeUndefined();
+    expect(obstacleVariant({ kind: "coche", k: 0, role: "lights" })).toBeUndefined();
+    expect(obstacleVariant({ kind: "coche", k: 0 })).toBeUndefined();
+    expect(obstacleVariant({ kind: "furgoneta", k: 0, role: "broken" })).toBeUndefined();
+    expect(obstacleVariant({ kind: "bus", k: 0, role: "broken" })).toBeUndefined();
+    expect(obstacleVariant({ kind: "coche", k: 0, role: "broken" })).toBe("broken");
+    expect(obstacleVariant({ kind: "bus", k: 0, role: "bus-stop" })).toBe("doors-open");
   });
 });

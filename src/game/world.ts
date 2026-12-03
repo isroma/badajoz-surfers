@@ -918,17 +918,20 @@ export class World {
         view.glows.push(g);
       }
     } else if (spawn.role === "broken") {
-      // Hazard lights at the rear (+Z for a parked car) and a warning triangle behind it.
+      // Hazard lights at the rear (+Z for a parked car) and a warning triangle behind it, unless
+      // the art's broken-down look already draws one.
       for (const sx of [-1, 1]) {
         const g = glowSprite(0xffa020);
         g.position.set(sx * (def.width / 2 - 0.15), 0.95, half + 0.1);
         obj.add(g);
         view.glows.push(g);
       }
-      const tri = warningTriangle();
-      tri.position.set(0.75, 0, half + 3);
-      obj.add(tri);
-      view.triangle = tri;
+      if (variant !== "broken") {
+        const tri = warningTriangle();
+        tri.position.set(0.75, 0, half + 3);
+        obj.add(tri);
+        view.triangle = tri;
+      }
     }
     return view;
   }

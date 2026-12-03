@@ -14,11 +14,14 @@ import type { ObstacleKind, ObstacleVariant, PickupKind } from "../contracts";
 /** Visual flavour of a vehicle that is not driving (the art may read it from `userData.role`). */
 export type VehicleRole = "parked" | "lights" | "bus-stop" | "broken";
 
-/** The art's stopped look for a spawn: only "broken" and "bus-stop" vehicles, and never one that moves. */
-export function obstacleVariant(spawn: Pick<ObstacleSpawn, "k" | "role">): ObstacleVariant | undefined {
+/**
+ * The stopped look the art draws for a spawn: a broken-down "coche" or a "bus" at its stop, never
+ * one that moves. Undefined means the art draws no special look (e.g. a broken "furgoneta").
+ */
+export function obstacleVariant(spawn: Pick<ObstacleSpawn, "kind" | "k" | "role">): ObstacleVariant | undefined {
   if (spawn.k !== 0) return undefined;
-  if (spawn.role === "broken") return "broken";
-  if (spawn.role === "bus-stop") return "doors-open";
+  if (spawn.role === "broken" && spawn.kind === "coche") return "broken";
+  if (spawn.role === "bus-stop" && spawn.kind === "bus") return "doors-open";
   return undefined;
 }
 
