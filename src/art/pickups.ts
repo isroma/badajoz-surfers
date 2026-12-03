@@ -100,21 +100,31 @@ function ham(b: Builder): void {
   b.add(T.torus(Math.PI * 2, 0.2, 4, 10), xf(0.15, 0.3, 0, 0.05, 0.05, 0.05, 0, 0, -0.5), 0xf4e3c0, ITEM);
 }
 
-function scooter(b: Builder): void {
-  b.box(0, -0.2, 0, 0.12, 0.04, 0.5, 0x1d1f24, ITEM);
-  b.box(0, -0.18, 0, 0.1, 0.01, 0.46, 0x18c29c, ITEM);
-  b.add(T.cyl(10), xf(0, -0.24, -0.26, 0.07, 0.04, 0.07, 0, 0, Math.PI / 2), 0x111111, ITEM);
-  b.add(T.cyl(10), xf(0, -0.24, 0.26, 0.07, 0.04, 0.07, 0, 0, Math.PI / 2), 0x111111, ITEM);
-  b.beam([0, -0.2, -0.24], [0, 0.3, -0.3], 0.03, 0x18c29c, ITEM, 6);
-  b.beam([-0.15, 0.3, -0.3], [0.15, 0.3, -0.3], 0.025, 0x1d1f24, ITEM, 6);
-  b.box(0, 0.2, -0.32, 0.05, 0.04, 0.03, 0xfff6d8, ITEM);
+/** A small BiBa bike (Badajoz's public bike: black and red, a basket at the front); front towards -Z. */
+function bike(b: Builder): void {
+  const RED = 0xd8262e;
+  const BLACK = 0x1c1d21;
+  for (const z of [-0.26, 0.26]) {
+    b.add(T.torus(Math.PI * 2, 0.15, 6, 16), xf(0, -0.16, z, 0.15, 0.15, 0.15, 0, Math.PI / 2, 0), 0x111111, ITEM);
+    b.add(T.cyl(8), xf(0, -0.16, z, 0.03, 0.05, 0.03, 0, 0, Math.PI / 2), 0x9aa0a8, ITEM);
+  }
+  // step-through frame: red down tube and seat tube, black stays
+  b.beam([0, 0.12, -0.2], [0, -0.14, -0.04], 0.045, RED, ITEM, 6);
+  b.beam([0, -0.14, -0.04], [0, 0.14, 0.08], 0.04, RED, ITEM, 6);
+  b.beam([0, -0.14, -0.04], [0, -0.16, 0.26], 0.02, BLACK, ITEM, 6);
+  b.beam([0, -0.16, 0.26], [0, 0.1, 0.06], 0.02, BLACK, ITEM, 6);
+  b.beam([0, -0.16, -0.26], [0, 0.2, -0.2], 0.022, BLACK, ITEM, 6);
+  // saddle, handlebar, basket
+  b.box(0, 0.16, 0.08, 0.08, 0.03, 0.14, BLACK, ITEM);
+  b.beam([-0.12, 0.22, -0.19], [0.12, 0.22, -0.19], 0.02, BLACK, ITEM, 6);
+  b.box(0, 0.16, -0.31, 0.16, 0.1, 0.12, BLACK, ITEM);
 }
 
 const ITEM_BUILD: Record<"iman" | "zapatillas" | "jamon" | "patinete", (b: Builder) => void> = {
   iman: magnet,
   zapatillas: trainer,
   jamon: ham,
-  patinete: scooter,
+  patinete: bike,
 };
 
 const haloMats = new Map<string, { ring: THREE.MeshBasicMaterial; sprite: THREE.SpriteMaterial }>();

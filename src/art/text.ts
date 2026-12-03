@@ -157,18 +157,19 @@ function livery(title: string, sub: string, bg: string, fg: string, accent: stri
   };
 }
 
-function led(text: string): SignSpec {
+/** A bus's LED destination display (or, `short`, the rear one with just the line number). */
+function led(text: string, short = false): SignSpec {
   return {
-    w: 512,
+    w: short ? 128 : 512,
     h: 96,
     draw(ctx, w, h) {
       ctx.fillStyle = "#111";
       ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = "#ffb21a";
       ctx.textBaseline = "middle";
-      ctx.textAlign = "left";
-      fit(ctx, text, w * 0.92, h * 0.62, "bold", "'Courier New', monospace");
-      ctx.fillText(text, w * 0.04, h * 0.55);
+      ctx.textAlign = short ? "center" : "left";
+      fit(ctx, text, w * 0.92, h * 0.78, "bold");
+      ctx.fillText(text, short ? w / 2 : w * 0.04, h * 0.55);
     },
   };
 }
@@ -271,12 +272,92 @@ const SPECS: Record<string, SignSpec> = {
   "l-jamones": livery("Jamones La Dehesa", "Ibéricos de bellota · Badajoz", "#f4ead5", "#6b1d12", "#8a2a1b"),
   "l-frutas": livery("Frutas Guadiana", "Frutas y verduras de la Vega", "#ffffff", "#1d7a2e", "#f28c1b"),
   "l-mensajeria": livery("Mensajería Pacense", "Envíos en 24 horas", "#ffd23f", "#16357a", "#16357a"),
-  "bus-urbano": plain("Bus Urbano", "#d62828", "#ffffff", 768, 128, { italic: true, sub: "Badajoz · Línea urbana" }),
-  "led-6": led("6  Puerta de Palmas"),
-  "led-1": led("1  Valdepasillas"),
-  "led-9": led("9  San Roque"),
-  "led-18": led("18 Universidad"),
-  "led-3": led("3  Casco Antiguo"),
+  // Tubasa, Badajoz's city buses: the operator's name on the side, white on the pistachio green
+  tubasa: {
+    w: 512,
+    h: 128,
+    draw(ctx, w, h) {
+      ctx.clearRect(0, 0, w, h);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      fit(ctx, "tubasa", w * 0.94, h * 0.9, "bold");
+      ctx.lineWidth = h * 0.08;
+      ctx.strokeStyle = "#1d4f8f";
+      ctx.strokeText("tubasa", w / 2, h * 0.52);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText("tubasa", w / 2, h * 0.52);
+    },
+  },
+  // real Tubasa lines and a terminus of each (OpenStreetMap route relations), amber LEDs
+  "led-5": led("5 BDA. LLERA"),
+  "led-3": led("3 UNIVERSIDAD"),
+  "led-6": led("6 LAS VAGUADAS"),
+  "led-2": led("2 ESTACIÓN FFCC"),
+  "led-n5": led("5", true),
+  "led-n3": led("3", true),
+  "led-n6": led("6", true),
+  "led-n2": led("2", true),
+  // the Glovo courier box's green wordmark (printed straight on the box's yellow)
+  glovo: {
+    w: 384,
+    h: 160,
+    draw(ctx, w, h) {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = "#00a082";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      fit(ctx, "Glovo", w * 0.92, h * 0.85, "bold");
+      ctx.fillText("Glovo", w / 2, h * 0.54);
+    },
+  },
+  "taxi-escudo": {
+    // the city's arms on a taxi's front door: azure field, crowned purple lion, silver column
+    w: 128,
+    h: 160,
+    draw(ctx, w, h) {
+      ctx.clearRect(0, 0, w, h);
+      const shield = (inset: number): void => {
+        ctx.beginPath();
+        ctx.moveTo(w * 0.08 + inset, h * 0.14 + inset);
+        ctx.lineTo(w * 0.92 - inset, h * 0.14 + inset);
+        ctx.lineTo(w * 0.92 - inset, h * 0.6);
+        ctx.quadraticCurveTo(w * 0.92 - inset, h * 0.92 - inset, w * 0.5, h * 0.98 - inset);
+        ctx.quadraticCurveTo(w * 0.08 + inset, h * 0.92 - inset, w * 0.08 + inset, h * 0.6);
+        ctx.closePath();
+      };
+      ctx.fillStyle = "#d9b43a";
+      shield(0);
+      ctx.fill();
+      ctx.fillStyle = "#1f5fb8";
+      shield(w * 0.07);
+      ctx.fill();
+      // green ground, silver column, the lion
+      ctx.fillStyle = "#3e8a3a";
+      ctx.fillRect(w * 0.2, h * 0.78, w * 0.6, h * 0.07);
+      ctx.fillStyle = "#f2f2f2";
+      ctx.fillRect(w * 0.62, h * 0.32, w * 0.1, h * 0.46);
+      ctx.fillRect(w * 0.57, h * 0.29, w * 0.2, h * 0.05);
+      ctx.fillStyle = "#8a3a96";
+      ctx.beginPath();
+      ctx.ellipse(w * 0.38, h * 0.58, w * 0.13, h * 0.17, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(w * 0.43, h * 0.37, w * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      // the crown over the shield
+      ctx.fillStyle = "#d9b43a";
+      ctx.beginPath();
+      ctx.moveTo(w * 0.22, h * 0.13);
+      ctx.lineTo(w * 0.26, h * 0.01);
+      ctx.lineTo(w * 0.38, h * 0.07);
+      ctx.lineTo(w * 0.5, h * 0.0);
+      ctx.lineTo(w * 0.62, h * 0.07);
+      ctx.lineTo(w * 0.74, h * 0.01);
+      ctx.lineTo(w * 0.78, h * 0.13);
+      ctx.closePath();
+      ctx.fill();
+    },
+  },
   "la-cuenta": {
     w: 256,
     h: 352,

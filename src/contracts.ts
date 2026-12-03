@@ -151,7 +151,8 @@ export const POWERUPS: Readonly<Record<PowerupKind, PowerupInfo>> = {
   iman: { kind: "iman", name: "Imán", description: "Atrae las bellotas cercanas", baseDuration: 10 },
   zapatillas: { kind: "zapatillas", name: "Zapatillas", description: "Saltos enormes: súbete a furgonetas y autobuses", baseDuration: 10 },
   jamon: { kind: "jamon", name: "Jamón ibérico", description: "Puntuación doble", baseDuration: 12 },
-  patinete: { kind: "patinete", name: "Patinete", description: "Más rápido, y te salva de un golpe", baseDuration: 12 },
+  // (the kind keeps its old id, "patinete", so save data and upgrades carry over: it is a BiBa bike)
+  patinete: { kind: "patinete", name: "Bici BiBa", description: "Bici pública: más rápida, y te salva de un golpe", baseDuration: 12 },
   ciguena: { kind: "ciguena", name: "Cigüeña", description: "Una cigüeña te lleva volando sobre el tráfico", baseDuration: 7 },
 };
 
@@ -199,11 +200,11 @@ export interface Actor {
    * Switching `anim` should blend or snap cleanly; "roll" must keep the body under 0.8 m tall.
    */
   update(dt: number, anim: ActorAnim, speed: number): void;
-  /** Runner only: show or hide the "patinete" (electric scooter) under the runner. */
+  /** Runner only: show or hide the "patinete" power-up (a BiBa public bike) under the runner. */
   setRiding?(riding: boolean): void;
   /**
-   * Runner only, while riding the patinete: crouch low on the deck (the "roll" of a rider: same
-   * low hitbox and duration, no somersault). The engine never sends anim "roll" while riding.
+   * Runner only, while riding the BiBa bike: crouch low over the handlebar (the "roll" of a rider:
+   * same low hitbox and duration, no somersault). The engine never sends anim "roll" while riding.
    */
   setCrouch?(crouch: boolean): void;
   /**

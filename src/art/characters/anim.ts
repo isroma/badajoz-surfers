@@ -7,6 +7,7 @@
  */
 import { FX, FACE_CHANNELS } from "./face";
 import { ANIMATED, B } from "./rig";
+import { P } from "../proportions";
 
 export const HX = ANIMATED * 3;
 export const HY = HX + 1;
@@ -431,30 +432,39 @@ function celebrate(o: Float32Array, c: ClipCtx): void {
   face(o, "browUp", 0.4);
 }
 
+/** The BiBa bike's bottom bracket (height, z; forward is -z) and crank length: the pedal circle. */
+export const BIKE_BB = [0.3, -0.1] as const;
+export const BIKE_CRANK = 0.17;
+const THIGH = P.hipY - P.kneeY;
+const SHIN = P.kneeY - P.ankleY;
+
+/**
+ * Seated on the BiBa bike and pedalling: each foot follows its pedal round the crank (two-bone IK
+ * in the side plane), cadence with the speed; the body leans to the handlebar.
+ */
 function ride(o: Float32Array, c: ClipCtx): void {
   const t = c.time;
-  const lean = 0.2 + 0.006 * c.speed;
   const sway = Math.sin(t * 2.3);
-  // a kick-push now and then with the back foot
-  const kc = t % 2.6;
-  const kick = kc < 0.9 ? kc / 0.9 : -1;
-  spine(o, B.hips, 0.18, -0.22, 0.03 * sway);
-  spine(o, B.spine, lean * 0.5, 0.12);
-  spine(o, B.chest, lean * 0.4, 0.08, -0.03 * sway);
-  spine(o, B.neck, -lean * 0.45, -0.08);
-  spine(o, B.head, -lean * 0.4 - 0.05, -0.06, 0.04 * sway);
-  for (const side of SIDES) arm(o, side, 0.5 + lean * 0.5, -0.08, 0.45, 0.95, 0.1, 0.15, 0.3, -0.5);
-  o[GMASK] = -1;
-  if (kick >= 0) {
-    // step off beside the deck, push back along the road (the front knee bends to reach), recover
-    const push = smooth(0.12, 0.3, kick) * (1 - smooth(0.7, 0.88, kick));
-    const back = smooth(0.25, 0.75, kick);
-    const rec = smooth(0.72, 1, kick);
-    leg(o, -1, 0.45 + 0.25 * push, -0.1, 0.1, 0.65 + 0.75 * push, 0.1 + 0.35 * push);
-    leg(o, 1, (0.3 - 0.8 * back) * (1 - rec) + 0.02 * rec, 0.06 - 0.14 * rec, 0.35 * rec, 0.15 * (1 - rec) + 1.1 * rec * (1 - smooth(0.9, 1, kick)) + 0.55 * smooth(0.9, 1, kick), -0.45 * (1 - rec) + 0.2 * rec, 0.3 * back * (1 - rec));
-  } else {
-    leg(o, -1, 0.45, -0.1, 0.1, 0.65, 0.1);
-    leg(o, 1, 0.02, -0.08, 0.35, 0.55, 0.2);
+  const pelvis = 0.3;
+  o[GROUND] = 0;
+  spine(o, B.hips, pelvis, 0, 0.02 * sway);
+  spine(o, B.spine, 0.12, 0);
+  spine(o, B.chest, 0.08, 0, -0.02 * sway);
+  spine(o, B.neck, -0.3);
+  spine(o, B.head, -0.25, 0, 0.03 * sway);
+  for (const side of SIDES) arm(o, side, 0.95, 0.12, 0.3, 0.55, 0.05, 0.2, 0.2, -0.3);
+  const crank = t * Math.max(4, c.speed * 0.6);
+  for (const side of SIDES) {
+    const a = crank + (side < 0 ? 0 : Math.PI);
+    // the ankle sits a little behind and above the pedal axle (the ball of the foot on the pedal)
+    const fwd = -BIKE_BB[1] + BIKE_CRANK * Math.sin(a) - 0.06;
+    const down = P.hipY - (BIKE_BB[0] + BIKE_CRANK * Math.cos(a) + 0.08);
+    const d = Math.min(THIGH + SHIN - 0.005, Math.hypot(fwd, down));
+    const inner = Math.acos(clamp((THIGH * THIGH + SHIN * SHIN - d * d) / (2 * THIGH * SHIN), -1, 1));
+    const thigh = Math.atan2(fwd, down) + Math.acos(clamp((THIGH * THIGH + d * d - SHIN * SHIN) / (2 * THIGH * d), -1, 1));
+    const knee = Math.PI - inner;
+    // (thigh flexion is relative to the tilted pelvis; the foot stays near level on the pedal)
+    leg(o, side, thigh + pelvis, 0.04, 0, knee, knee - thigh - 0.1);
   }
   face(o, "smile", 0.6);
   face(o, "smirk", 0.3);
