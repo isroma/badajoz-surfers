@@ -72,9 +72,16 @@ describe("an obvious way through, everywhere", () => {
 
   it("no vehicle drives through a boundary where its lane changes flow (it comes out of / turns off at it)", () => {
     // Each boundary with the lateral lines of the lanes that change flow there.
+    // (a scooter coming towards the runner may ride on from a pedestrian street into an oncoming
+    // lane or back: both carry it, so that change does not stop it)
+    const carries = (kind: string, k: number, flow: number): boolean => (k > 0 ? flow === -1 || (flow === 0 && kind === "moto") : flow === 1);
     const bounds = track.transitions
       .filter((t) => t.flowChanges.length > 0)
-      .map((t) => ({ s: t.s, xs: t.flowChanges.map((i) => track.stretches[t.fromIndex]!.layout.offsets[i]!) }));
+      .map((t) => {
+        const a = track.stretches[t.fromIndex]!.layout;
+        const b = track.stretches[t.toIndex]!.layout;
+        return { s: t.s, lanes: t.flowChanges.map((i) => ({ x: a.offsets[i]!, from: a.flow[i]!, to: b.flow[t.map[i]!]! })) };
+      });
     expect(bounds.length).toBeGreaterThan(3);
     const bad: string[] = [];
     let cut = 0;
@@ -87,7 +94,7 @@ describe("an obvious way through, everywhere", () => {
         const [s0, s1] = sweep(o);
         const top = Math.min(s1, o.beyond ?? Infinity);
         for (const b of bounds) {
-          if (!b.xs.some((x) => Math.abs(x - o.x) < 0.3)) continue;
+          if (!b.lanes.some((l) => Math.abs(l.x - o.x) < 0.3 && !(carries(o.kind, o.k, l.from) && carries(o.kind, o.k, l.to)))) continue;
           for (const base of [0, L, 2 * L]) {
             const at = base + b.s;
             if (s0 < at - 3 && top > at + 3) bad.push(`seed ${seed}: ${o.kind} k ${o.k.toFixed(2)} drives through ${b.s.toFixed(0)}`);
@@ -133,12 +140,13 @@ describe("an obvious way through, everywhere", () => {
         const [a, b] = footprintOf(o);
         for (let d = Math.floor(a); d <= b; d++) expect(tableAt(bends.curvature, L, d), `${o.kind} at ${(d % L).toFixed(0)}`).toBeLessThanOrEqual(CALM_CURVATURE);
         if (o.k === 0 || !OBSTACLE_DEFS[o.kind].vehicle) continue;
-        // On a ring traffic only circulates the ring's way, in its own lane.
+        // On a ring traffic only circulates the ring's way, in its own lane: towards the runner,
+        // who goes round against it.
         const [s0, s1] = sweep(o);
         for (const st of rings) {
           for (const base of [0, L]) {
             if (s1 > base + st.fromS && s0 < base + st.toS) {
-              expect(o.k, `${o.kind} on the ring at ${st.fromS.toFixed(0)}`).toBeLessThan(0);
+              expect(o.k, `${o.kind} on the ring at ${st.fromS.toFixed(0)}`).toBeGreaterThan(0);
               circulating++;
             }
           }

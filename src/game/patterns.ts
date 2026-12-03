@@ -1315,13 +1315,16 @@ const finale: PatternFn = (b) => {
   return true;
 };
 
-/** A city bus standing at a real bus stop in the right-hand lane (it pulled in before you arrive). */
+/**
+ * A city bus standing at a real bus stop in the kerb lane (it pulled in before you arrive): the
+ * leftmost road lane when our carriageway's traffic comes towards the runner, else the rightmost.
+ */
 const busStop: PatternFn = (b) => {
   const { rng, ctx } = b;
   const stop = ctx.busStopsNear(b.start + 18, b.start + 70)[0];
   if (stop === undefined) return false;
-  const lanes = b.lanes.filter((l) => b.isRoad(l) && b.flow(l) === 1 && b.laneWidth(l) + 0.3 >= OBSTACLE_DEFS.bus.width);
-  const lane = lanes[lanes.length - 1];
+  const lanes = b.lanes.filter((l) => b.isRoad(l) && b.flow(l) !== 0 && b.laneWidth(l) + 0.3 >= OBSTACLE_DEFS.bus.width);
+  const lane = lanes[0] !== undefined && b.flow(lanes[0]) === -1 ? lanes[0] : lanes.filter((l) => b.flow(l) === 1).pop();
   if (lane === undefined || ctx.underArch(stop - 20, stop + 20)) return false;
   const front = stop - OBSTACLE_DEFS.bus.length / 2;
   const placed = b.isLive(lane) ? b.queued("bus", lane, front, b.s(2.5 + rng.range(0, 1)), "bus-stop") !== null : (b.place("bus", lane, front, "bus-stop"), true);

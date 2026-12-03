@@ -150,8 +150,13 @@ describe("lane layouts", () => {
         const w = ((s % L) + L) % L;
         // (the engine's blends last BLEND_TIME at the planned speed: ≤ 22 m/s on lap 1)
         // (the blends are sized for the fastest lap's planned speed: ≤ 31.5 m/s)
+        // (next to a short stretch — a ring clipped at a corner — the blend lies mostly on the long
+        // side, up to its whole length)
         const half = Math.max(BLEND_LENGTH / 2, (BLEND_TIME * 31.5) / 2, (1.5 * 1.5 * 31.5) / (2 * BLEND_RATE)) + 0.5;
-        if (track.transitions.some((t) => Math.abs(w - t.s) < half || Math.abs(w - t.s - L) < half)) return true;
+        const short = (t: (typeof track.transitions)[number]): boolean =>
+          [t.fromIndex, t.toIndex].some((k) => track.stretches[k]!.toS - track.stretches[k]!.fromS < 6 * half);
+        const reach = (t: (typeof track.transitions)[number]): number => (short(t) ? 2 * half : half);
+        if (track.transitions.some((t) => Math.abs(w - t.s) < reach(t) || Math.abs(w - t.s - L) < reach(t))) return true;
         return ms.some((m) => w > m.s0 - 0.5 && w < m.s1 + 0.5);
       };
       const failures: string[] = [];
@@ -187,22 +192,22 @@ describe("lane layouts", () => {
       const ms = merges(track).filter((x) => !x.opens);
       // (lanes now flow through the rings 1:1: only the real endings remain)
       expect(ms.length).toBeGreaterThanOrEqual(5);
-      // Puente Real: the outer oncoming lane tapers into opp-1, which carries on round the first
-      // ring (as its inner lane).
-      const ring = track.marks.firstRoundaboutEntry;
+      // Avenida Joaquín Costa: the other direction's lane (opp-1, on the right) closes into the
+      // runner's own-1 before the one-lane ring of Plaza de los Reyes Católicos.
+      const ring = track.roundabouts.find((r) => r.id === "rb-plaza-de-los-reyes-catolicos")!.entryS;
       const pr = ms.filter((m) => Math.abs(m.end - ring) < 2);
       const ids = track.stretches[pr[0]!.fromStretch]!.layout.ids;
-      const opp2 = pr.find((m) => ids[m.lane] === "opp-2")!;
-      expect(ids[opp2.into]).toBe("opp-1");
+      const opp1 = pr.find((m) => ids[m.lane] === "opp-1")!;
+      expect(ids[opp1.into]).toBe("own-1");
       // (one geometry for every lap, sized for the fastest: MERGE_TIME s at its planned speed)
-      expect(opp2.s1 - opp2.s0).toBeGreaterThanOrEqual(MERGE_LENGTH);
+      expect(opp1.s1 - opp1.s0).toBeGreaterThanOrEqual(MERGE_LENGTH);
       const report: string[] = [];
       for (const lap of [0, 1, 2, 3]) {
         for (const m of ms) {
           const st = track.stretches[m.fromStretch]!;
           const lay = st.layout;
-          // Never into oncoming traffic, except an oncoming lane merging into its inner neighbour first.
-          if (lay.flow[m.into] === -1) expect(lay.flow[m.lane]).toBe(-1);
+          // Never into the other direction's lanes, except one of them merging into its neighbour first.
+          if (lay.ids[m.into]!.startsWith("opp-")) expect(lay.ids[m.lane]!.startsWith("opp-")).toBe(true);
           let from = lap * L + Math.max(st.fromS + 8, m.s0 - 30);
           // (a ring lane still opening is not there yet: start where the runner can be in it)
           while (!laneOpenAt(track, m.lane, from) && from < lap * L + m.s1) from += 0.5;
@@ -222,10 +227,10 @@ describe("lane layouts", () => {
             vmax = Math.max(vmax, step / TICK);
             x0 = s.x;
           }
-          // Ended exactly on (the continuation of) the target lane, which is not an oncoming one.
+          // Ended exactly on (the continuation of) the target lane, which is not the other direction's.
           const after = layoutAt(s.p);
           expect(s.x, `lane ${lay.ids[m.lane]} ending at ${m.end.toFixed(0)} lap ${lap} now ${(after as { ids?: readonly string[] }).ids?.[s.lane]} at ${s.p.toFixed(1)}`).toBeCloseTo(laneOffsetAt(track, s.lane, s.p), 6);
-          expect(after.flow[s.lane]).not.toBe(-1);
+          expect((after as { ids?: readonly string[] }).ids?.[s.lane]?.startsWith("opp-")).toBe(false);
           expect(vmax, `lap ${lap + 1}: lane ${lay.ids[m.lane]} ending at ${m.end.toFixed(0)}`).toBeLessThan(2.7);
           report.push(`${lay.ids[m.lane]}@${m.end.toFixed(0)}: ${vmax.toFixed(2)}`);
         }

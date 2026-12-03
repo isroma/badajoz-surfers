@@ -204,8 +204,8 @@ describe("two-lane streets and oncoming warnings", () => {
       for (let i = 0; i < 9 / TICK; i++) run.tick(TICK);
       return horns;
     };
-    // Puente Real, in an oncoming lane: the car honks, the pedestrian does not.
-    expect(scene(track.marks.pylon - 40, "opp-1", ["peaton", "coche"])).toEqual(["coche"]);
+    // Puente Real, in the runner's own (oncoming) lane: the car honks, the pedestrian does not.
+    expect(scene(track.marks.pylon - 40, "own-1", ["peaton", "coche"])).toEqual(["coche"]);
     // A shared pedestrian street (no traffic flow): neither a pedestrian nor a scooter honks.
     const shared = track.stretches.find((st) => st.layout.ids.join() === "ped-1,ped-2" && st.toS - st.fromS > 150)!;
     expect(scene(shared.fromS + 20, "ped-1", ["peaton", "moto"])).toEqual([]);

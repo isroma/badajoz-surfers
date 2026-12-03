@@ -112,15 +112,15 @@ export interface AchievementDef {
  */
 export const ROUTE_MARKS = {
   /** End of the Puente Real deck. */
-  puenteReal: 473.9,
+  puenteReal: 474,
   /** Entry to the roundabout at the south-east end of Puente Real: the lap's first. */
-  primeraRotonda: 521.9,
+  primeraRotonda: 520,
   /** End of Avenida Sinforiano Madroñero. */
-  sinforiano: 1843.8,
+  sinforiano: 1820,
   /** Out of the Arco del Peso passage at Plaza Alta. */
-  arcoDelPeso: 4431.5,
+  arcoDelPeso: 4262,
   /** Right-bank end of the Puente de Palmas. */
-  puentePalmas: 5807.3,
+  puentePalmas: 5686,
 };
 
 /** A mark: a position, or a [from, to] stretch (its end counts as "passed"). */
