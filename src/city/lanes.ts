@@ -5,40 +5,47 @@
  * and its lateral offset across stretches, junctions and roundabouts; the game never moves the
  * runner sideways. A lane that really ends is reported ahead (see Track.laneEndsAhead).
  *
- * Offsets are metres from the route centreline, + to the runner's RIGHT. Canonical anchor: the
- * KERB lane of our carriageway ("own-1") is always centred on the centreline (offset 0), so
- * whatever the street, own-1 never moves. Further own lanes are added towards the LEFT (own-2 at
- * about −w, own-3 at −2w): ids count from the kerb, not left to right, because that is the only
- * numbering in which a change of lane count moves nothing (a 2-lane carriageway drawn centred on
+ * Offsets are metres from the route centreline, + to the runner's RIGHT. The runner runs AGAINST
+ * the traffic (issue #40): on every dual carriageway it is on the carriageway whose traffic comes
+ * towards it (the left-hand one), on two-way streets in the left-hand lane, and it goes round every
+ * ring clockwise. Canonical anchor: the KERB lane of our carriageway ("own-1") is always centred on
+ * the centreline (offset 0), so whatever the street, own-1 never moves. That kerb is on the
+ * runner's LEFT (it is the right-hand kerb of the oncoming traffic); further own lanes are added
+ * towards the RIGHT (own-2 at about +w, own-3 at +2w): ids count from the kerb, because that is the
+ * only numbering in which a change of lane count moves nothing (a 2-lane carriageway drawn centred on
  * the polyline is 1.6 m off its OSM axis; that is the price of stability).
  *
- * Lane ids: "own-1".."own-3" (ours, from the kerb leftwards), "opp-1", "opp-2" (oncoming, from the
- * centre outwards), "median", "walk-L", "walk-R", "ped-1".."ped-3" (left to right), "ring-2",
- * "ring-3" (ring lanes beyond the approach's own lanes; they exist only on the ring arc).
+ * Lane ids: "own-1".."own-3" (ours, from the kerb rightwards), "opp-1", "opp-2" (the other
+ * direction's lanes of a two-way street, from the centre outwards, on the right), "walk-L",
+ * "walk-R", "ped-1".."ped-3" (left to right), "ring-2", "ring-3" (ring lanes beyond the approach's
+ * own lanes, towards the island; they exist only on the ring arc). ("median" is never produced.)
  *
  * Rules (numbers are the constants below):
  * - Road lane width w = carriageway width / lanes, clamped ROAD_LANE_MIN..ROAD_LANE_MAX.
  * - Own lanes: dual or one-way: min(lanes, 3); single two-way with n lanes (2..4): ceil(n/2).
- * - Runnable lanes are car-road lanes. Opposite lanes ("opp-*", flow −1) are runnable on single
- *   two-way carriageways (right next to own lanes) and on dual carriageways whose median is
- *   narrow (< MEDIAN_RUNNABLE_GAP) and crossable (medianKind cable-plane / kerb / unmapped / null):
- *   Puente Real = opp-2 opp-1 own-2 own-1. Medians are NEVER runnable (`median` strips are drawing
- *   info only); the gap is the data's `medianWidth` when present.
- * - Pavement lanes only to reach MIN_LANES: "walk-R" (centre = kerb + sw/2, sw from facades,
- *   SIDEWALK_* constants) when road lanes < 3, then "walk-L" only on one-way streets (nothing on
- *   the left). So 2-lane avenue carriageways = own-2 own-1 walk-R; two-way streets = opp-1 own-1
- *   walk-R; one-lane one-way = walk-L own-1 walk-R; a one-lane carriageway of a dual avenue =
- *   own-1 walk-R (its left is the median).
+ * - Flows: our carriageway's lanes carry the section's `traffic` (−1, towards the runner, on every
+ *   dual carriageway, ring and two-way street; +1 only on single one-way streets the lap follows with
+ *   the traffic); the other direction's lanes the opposite flow.
+ * - Runnable lanes are our carriageway's lanes, the other direction's lanes of a single two-way
+ *   street (right next to ours), and pavement. The other carriageway of a dual road is NEVER
+ *   runnable (drawn only, with its median), whatever the median: on Puente Real only the two
+ *   oncoming lanes and the real footpath on the bridge's outer edge are lanes.
+ * - Pavement lanes only to reach MIN_LANES: "walk-L" (the kerb-side pavement, centre = kerb − sw/2,
+ *   sw from facades, SIDEWALK_* constants) when road lanes < 3, then "walk-R" only on one-way streets
+ *   (nothing on the right). So 2-lane avenue carriageways = walk-L own-1 own-2; two-way streets =
+ *   walk-L own-1 opp-1; one-lane one-way = walk-L own-1 walk-R; a one-lane carriageway of a dual
+ *   avenue = walk-L own-1 (its right is the median).
  * - Pedestrian streets / plazas / footbridges: "ped-1..3" centred (2 under PED_NARROW between
  *   walls), spacing clamp(U / n, PED_MIN_SPACING, PED_MAX_SPACING).
- * - Roundabout rings (the arc entryS..exitS): the ring's real circulating lanes from
- *   city.roundabouts (ringLayoutFromData). Lanes flow through the ring 1:1 in order from the kerb
- *   (mapLanesInOrder, aligned so a pavement on one side only does not shift the pairing): own-1 ↔
- *   the outer ring lane, own-2 ↔ the second, the approach's next lane inward (opp-1 on Puente
- *   Real, ped-1) ↔ the third; walk-R continues round the ring when the approach has it. Only lanes
- *   without a counterpart end; ring lanes nothing continues onto are not offered (non-runnable).
- *   The approach is the stretch before the ring, or after it when the one before is pedestrian.
- *   Without data, the approach's own lanes + walk-R.
+ * - Roundabout rings (the arc entryS..exitS), run clockwise: the ring's real circulating lanes from
+ *   city.roundabouts (ringLayoutFromData), all flowing towards the runner. own-1 is the outer (kerb)
+ *   ring lane, on the runner's left; the island is on its right. Lanes flow through the ring 1:1 in
+ *   order from the kerb (mapLanesInOrder, aligned so a pavement on one side only does not shift the
+ *   pairing): own-1 ↔ the outer ring lane, own-2 ↔ the second, the approach's next lane inward
+ *   (opp-1 on a two-way street, ped-3) ↔ the third; walk-L continues round the ring when the
+ *   approach has it. Only lanes without a counterpart end; ring lanes nothing continues onto are not
+ *   offered (non-runnable). The approach is the stretch before the ring, or after it when the one
+ *   before is pedestrian. Without data, the approach's own lanes + walk-L.
  * - 2 ≤ lanes ≤ MAX_LANES.
  *
  * Stabilisation (`buildStretches`, circular over the lap): consecutive non-ring sections with
@@ -68,7 +75,7 @@ export interface LaneLayout {
   offsets: readonly number[];
   /** Usable width of each lane. */
   widths: readonly number[];
-  /** +1 traffic drives the runner's way, -1 oncoming, 0 no vehicles. */
+  /** +1 traffic drives the runner's way, -1 oncoming (towards the runner), 0 no vehicles. */
   flow: readonly Flow[];
   kinds: readonly LaneKind[];
   /** Centre-to-centre distance between consecutive lanes (length = lanes − 1). */
@@ -99,8 +106,6 @@ export const PED_DEFAULT_WIDTH = 6;
 /** Drawn paved width of pedestrian streets is clamped to this (open plazas would be huge). */
 export const PED_MAX_PAVED = 14;
 export const MAX_DUAL_OFFSET = 30;
-/** Medians at least this wide (kerb to kerb) are never crossed by runnable oncoming lanes. */
-export const MEDIAN_RUNNABLE_GAP = 3.5;
 export const MIN_LANES = 3;
 export const MAX_LANES = 4;
 /** Non-ring stretches shorter than this are absorbed into a neighbour. */
@@ -112,7 +117,6 @@ export const TRANSITION_LENGTH = 12;
 export const MAP_NEAREST = 1.5;
 
 const PED_HIGHWAYS = new Set(["pedestrian", "footway", "living_street", "cycleway", "steps", "path"]);
-const CROSSABLE_MEDIANS = new Set(["cable-plane", "kerb", "unmapped"]);
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const r2 = (v: number): number => Math.round(v * 100) / 100 + 0; // + 0 turns -0 into 0
@@ -206,11 +210,15 @@ function pedestrianDraft(sec: CitySection): Draft {
   return { lanes, carriageways: [], sidewalks: [{ from: -paved / 2, to: paved / 2 }], median: [] };
 }
 
-/** Our carriageway: k own lanes from the kerb lane at 0 leftwards. Returns its left kerb. */
-function addOwn(d: Draft, k: number, w: number): number {
-  for (let j = 0; j < k; j++) d.lanes.push({ id: `own-${j + 1}`, offset: -j * w, width: w, flow: 1, kind: "road" });
-  return w / 2 - k * w;
+/** Our carriageway: k own lanes from the kerb lane at 0 rightwards, flowing `flow`. Returns its right kerb. */
+function addOwn(d: Draft, k: number, w: number, flow: Flow): number {
+  for (let j = 0; j < k; j++) d.lanes.push({ id: `own-${j + 1}`, offset: j * w, width: w, flow, kind: "road" });
+  return k * w - w / 2;
 }
+
+/** Flow of our carriageway's lanes: towards the runner unless the data says the lap follows a
+ *  single one-way street with its traffic. */
+export const ownFlow = (sec: CitySection): Flow => (sec.traffic === 1 ? 1 : -1);
 
 /** Layout of one non-ring section on its own (rings: see ringLayout). */
 export function sectionLayout(sec: CitySection): LaneLayout {
@@ -222,49 +230,47 @@ function sectionDraft(sec: CitySection): Draft {
   const d: Draft = { lanes: [], carriageways: [], sidewalks: [], median: [] };
   const lanes = Math.max(1, sec.lanes);
   const opp = sec.opposite;
+  const f = ownFlow(sec);
+  const other: Flow = f === 1 ? -1 : 1;
 
   const twoWay = !sec.oneway && !sec.dual && !sec.roundabout;
   const nTotal = twoWay ? clamp(lanes, 2, 4) : Math.min(lanes, 3);
   const k = twoWay ? Math.ceil(nTotal / 2) : nTotal;
   const w = clamp(sec.width / nTotal, ROAD_LANE_MIN, ROAD_LANE_MAX);
-  const kerbR = w / 2;
-  const kerbL = addOwn(d, k, w);
-  let leftEdge = kerbL; // outer left edge of all carriageways
-  let walkLeftAllowed = true;
+  const kerbL = -w / 2;
+  const kerbR = addOwn(d, k, w, f);
+  let rightEdge = kerbR; // outer right edge of all carriageways
+  let walkRightAllowed = true;
 
   if (twoWay) {
+    // The other direction's lanes, on the runner's right (it runs in the left-hand lane).
     const m = nTotal - k;
-    for (let j = 0; j < m; j++) d.lanes.push({ id: `opp-${j + 1}`, offset: kerbL - (j + 0.5) * w, width: w, flow: -1, kind: "road" });
-    leftEdge = kerbL - m * w;
-    d.carriageways.push({ from: leftEdge, to: kerbR, flow: 0 });
-    walkLeftAllowed = false;
+    for (let j = 0; j < m; j++) d.lanes.push({ id: `opp-${j + 1}`, offset: kerbR + (j + 0.5) * w, width: w, flow: other, kind: "road" });
+    rightEdge = kerbR + m * w;
+    d.carriageways.push({ from: kerbL, to: rightEdge, flow: 0 });
+    walkRightAllowed = false;
   } else {
-    d.carriageways.push({ from: kerbL, to: kerbR, flow: 1 });
-    if (sec.dual && opp && Math.abs(opp.offset) <= MAX_DUAL_OFFSET && opp.offset < 0) {
+    d.carriageways.push({ from: kerbL, to: kerbR, flow: f });
+    if (sec.dual && opp && Math.abs(opp.offset) <= MAX_DUAL_OFFSET && opp.offset > 0) {
       const m = Math.max(1, Math.min(opp.lanes, 2));
       // Kerb-to-kerb gap: the data's medianWidth, else from the centre-to-centre offset.
-      const gap = sec.medianWidth !== null && sec.medianWidth > 0 ? sec.medianWidth : Math.max(0.5, -opp.offset - (k * w) / 2 - (m * w) / 2);
-      const oppR = kerbL - gap;
-      const oppL = oppR - m * w;
-      d.carriageways.push({ from: oppL, to: oppR, flow: -1 });
-      d.median.push({ from: oppR, to: kerbL });
-      leftEdge = oppL;
-      walkLeftAllowed = false;
-      const kind = sec.medianKind;
-      const crossable = gap < MEDIAN_RUNNABLE_GAP && (kind === null || CROSSABLE_MEDIANS.has(kind));
-      if (crossable) {
-        for (let j = 0; j < m; j++) d.lanes.push({ id: `opp-${j + 1}`, offset: oppR - (j + 0.5) * w, width: w, flow: -1, kind: "road" });
-      }
-      // A wide or planted median is never runnable: drawing info only.
+      const gap = sec.medianWidth !== null && sec.medianWidth > 0 ? sec.medianWidth : Math.max(0.5, opp.offset - (k * w) / 2 - (m * w) / 2);
+      const oppL = kerbR + gap;
+      const oppR = oppL + m * w;
+      // The other carriageway (traffic the runner's way) is drawn, never runnable.
+      d.carriageways.push({ from: oppL, to: oppR, flow: other });
+      d.median.push({ from: kerbR, to: oppL });
+      rightEdge = oppR;
+      walkRightAllowed = false;
     }
   }
 
-  const sw = sidewalkWidth(sec, kerbR - leftEdge);
-  d.sidewalks.push({ from: kerbR, to: kerbR + sw }, { from: leftEdge - sw, to: leftEdge });
-  // Pavement lanes only to reach MIN_LANES: walk-R first, walk-L only on one-way streets.
-  if (d.lanes.length < MIN_LANES) d.lanes.push({ id: "walk-R", offset: kerbR + sw / 2, width: sw, flow: 0, kind: "sidewalk" });
-  if (walkLeftAllowed && d.lanes.length < MIN_LANES) {
-    d.lanes.push({ id: "walk-L", offset: kerbL - sw / 2, width: sw, flow: 0, kind: "sidewalk" });
+  const sw = sidewalkWidth(sec, rightEdge - kerbL);
+  d.sidewalks.push({ from: kerbL - sw, to: kerbL }, { from: rightEdge, to: rightEdge + sw });
+  // Pavement lanes only to reach MIN_LANES: walk-L (kerb side) first, walk-R only on one-way streets.
+  if (d.lanes.length < MIN_LANES) d.lanes.push({ id: "walk-L", offset: kerbL - sw / 2, width: sw, flow: 0, kind: "sidewalk" });
+  if (walkRightAllowed && d.lanes.length < MIN_LANES) {
+    d.lanes.push({ id: "walk-R", offset: kerbR + sw / 2, width: sw, flow: 0, kind: "sidewalk" });
   }
   return d;
 }
@@ -288,8 +294,8 @@ export const RING_OWN1_MIN = 2.6;
 /** Lanes continue across a ring boundary, in order from the kerb, when their centres are this close. */
 export const RING_PAIR_MAX = 2.0;
 
-/** Lane indices of `l` from the outside (kerb, largest offset) inward. */
-const outsideIn = (l: LaneLayout): number[] => l.offsets.map((_, i) => i).sort((a, b) => l.offsets[b]! - l.offsets[a]!);
+/** Lane indices of `l` from the outside (the kerb, on the runner's left: smallest offset) inward. */
+const outsideIn = (l: LaneLayout): number[] => l.offsets.map((_, i) => i).sort((a, b) => l.offsets[a]! - l.offsets[b]!);
 
 /**
  * Order-preserving correspondence across a ring boundary: counting from the outside inward, the
@@ -326,24 +332,26 @@ export function mapLanesInOrder(a: LaneLayout, b: LaneLayout, maxD = RING_PAIR_M
 }
 
 /**
- * A ring's layout from the roundabout data. Lanes flow through the ring 1:1 in order from the kerb
- * (see mapLanesInOrder): walk-R ↔ walk-R (outside the outer kerb, when the approach or exit has a
- * pavement), the approach's outermost road/pedestrian lane ↔ "own-1" (the route's outer lane,
- * offset 0), the next lanes inward ↔ the ring's inner lanes. A ring lane after own-1 is offered
- * ONLY if an approach lane continues onto it (no lane begins inside the arc); its id is the
- * approach lane's id when that is an own lane, else "ring-j". Its offset is the mean of the
- * continuing lanes' offsets at entry and exit (so each end shifts ≤ half their difference), moved
- * or narrowed (≥ RING_OWN1_MIN) as needed to stay ISLAND_MARGIN clear of the island at the
- * route's closest point and not to overlap the lane outside it. The ring's capacity — how many
- * lanes of width ≤ (rOuter − rInner) / lanes fit between own-1 and the island — caps the count.
+ * A ring's layout from the roundabout data. The runner goes round clockwise, against the ring
+ * traffic: the outer kerb is on its left, the island on its right, and every ring lane flows
+ * towards it (−1). Lanes flow through the ring 1:1 in order from the kerb (see mapLanesInOrder):
+ * walk-L ↔ walk-L (outside the outer kerb, when the approach or exit has a pavement), the
+ * approach's outermost road/pedestrian lane ↔ "own-1" (the route's outer lane, offset 0), the next
+ * lanes inward ↔ the ring's inner lanes. A ring lane after own-1 is offered ONLY if an approach lane
+ * continues onto it (no lane begins inside the arc); its id is the approach lane's id when that is an
+ * own lane, else "ring-j". Its offset is the mean of the continuing lanes' offsets at entry and exit
+ * (so each end shifts ≤ half their difference), moved or narrowed (≥ RING_OWN1_MIN) as needed to
+ * stay ISLAND_MARGIN clear of the island at the route's closest point and not to overlap the lane
+ * outside it. The ring's capacity — how many lanes of width ≤ (rOuter − rInner) / lanes fit
+ * between own-1 and the island — caps the count.
  */
 export function ringLayoutFromData(g: RingGeometry, approach: LaneLayout, exit: LaneLayout = approach): LaneLayout {
   const n = Math.max(1, Math.round(g.lanes));
   const lw = (g.rOuter - g.rInner) / n;
   const limit = g.rInner + ISLAND_MARGIN;
-  const minOffsetEdge = limit - g.dMin; // lane inner edges must stay ≥ this (lateral)
+  const maxOffsetEdge = g.dMin - limit; // lane right (island-side) edges must stay ≤ this (lateral)
   const w1 = Math.min(lw, Math.max(RING_OWN1_MIN, 2 * (g.dMin - limit)));
-  const kerbOut = Math.max(g.rOuter - g.dMean, w1 / 2);
+  const kerbOut = -Math.max(g.rOuter - g.dMean, w1 / 2);
   // Capacity: nominal inner lanes sharing the band evenly.
   const band = g.dMin - w1 / 2 - limit;
   let cap = n - 1;
@@ -352,17 +360,17 @@ export function ringLayoutFromData(g: RingGeometry, approach: LaneLayout, exit: 
     cap--;
     wn = cap > 0 ? Math.min(lw, band / cap) : 0;
   }
-  // walk-R continues round the ring when the approach has it (a pedestrian street counts).
-  const paved = (l: LaneLayout): boolean => l.ids.includes("walk-R") || (l.kinds.length > 0 && l.kinds.every((k) => k === "pedestrian"));
+  // walk-L continues round the ring when the approach has it (a pedestrian street counts).
+  const paved = (l: LaneLayout): boolean => l.ids.includes("walk-L") || (l.kinds.length > 0 && l.kinds.every((k) => k === "pedestrian"));
   const hasWalk = paved(approach);
-  // Pavement width: the mean of the approach's and exit's (so walk-R shifts little at both ends).
-  const ws = [approach, exit].flatMap((l) => (l.ids.includes("walk-R") ? [l.widths[l.ids.indexOf("walk-R")]!] : []));
+  // Pavement width: the mean of the approach's and exit's (so walk-L shifts little at both ends).
+  const ws = [approach, exit].flatMap((l) => (l.ids.includes("walk-L") ? [l.widths[l.ids.indexOf("walk-L")]!] : []));
   const walkW = ws.length > 0 ? ws.reduce((x, y) => x + y, 0) / ws.length : SIDEWALK_DEFAULT;
   // Nominal ring lanes from the outside in.
   const nominal: DraftLane[] = [];
-  if (hasWalk) nominal.push({ id: "walk-R", offset: kerbOut + walkW / 2, width: walkW, flow: 0, kind: "sidewalk" });
-  nominal.push({ id: "own-1", offset: 0, width: w1, flow: 1, kind: "road" });
-  for (let j = 1; j <= cap; j++) nominal.push({ id: `ring-${j + 1}`, offset: -w1 / 2 - (j - 0.5) * wn, width: wn, flow: 1, kind: "road" });
+  if (hasWalk) nominal.push({ id: "walk-L", offset: kerbOut - walkW / 2, width: walkW, flow: 0, kind: "sidewalk" });
+  nominal.push({ id: "own-1", offset: 0, width: w1, flow: -1, kind: "road" });
+  for (let j = 1; j <= cap; j++) nominal.push({ id: `ring-${j + 1}`, offset: w1 / 2 + (j - 0.5) * wn, width: wn, flow: -1, kind: "road" });
   // Continuations (order-preserving), as indices into `nominal`.
   const nom = finish({ lanes: nominal.map((x) => ({ ...x })), carriageways: [], sidewalks: [], median: [] });
   const nomIndex = nominal.map((x) => nom.ids.indexOf(x.id));
@@ -381,7 +389,7 @@ export function ringLayoutFromData(g: RingGeometry, approach: LaneLayout, exit: 
   const toE = pairWith(exit, false);
   const lanes: DraftLane[] = [];
   nominal.forEach((x, k) => {
-    if (x.id === "walk-R" || x.id === "own-1") {
+    if (x.id === "walk-L" || x.id === "own-1") {
       lanes.push(x);
       return;
     }
@@ -394,39 +402,40 @@ export function ringLayoutFromData(g: RingGeometry, approach: LaneLayout, exit: 
     let target = ie !== null && ie !== undefined ? (a + exit.offsets[ie]!) / 2 : a;
     let w = x.width;
     const outer = lanes[lanes.length - 1]!;
-    const maxOff = outer.offset - outer.width / 2 - w / 2;
-    target = Math.min(target, maxOff);
-    if (target - w / 2 < minOffsetEdge) {
+    const minOff = outer.offset + outer.width / 2 + w / 2;
+    target = Math.max(target, minOff);
+    if (target + w / 2 > maxOffsetEdge) {
       // Too close to the island: move out as far as the outer lane allows, then narrow.
-      target = Math.min(maxOff, minOffsetEdge + w / 2);
-      if (target - w / 2 < minOffsetEdge) {
-        const top = outer.offset - outer.width / 2;
-        w = top - minOffsetEdge;
-        target = top - w / 2;
+      target = Math.max(minOff, maxOffsetEdge - w / 2);
+      if (target + w / 2 > maxOffsetEdge) {
+        const top = outer.offset + outer.width / 2;
+        w = maxOffsetEdge - top;
+        target = top + w / 2;
       }
     }
     if (w < RING_OWN1_MIN - 1e-9) return;
-    lanes.push({ id, offset: target, width: w, flow: 1, kind: "road" });
+    lanes.push({ id, offset: target, width: w, flow: -1, kind: "road" });
   });
-  const kerbIn = Math.min(g.rInner - g.dMean, ...lanes.filter((l) => l.kind === "road").map((l) => l.offset - l.width / 2));
-  const d: Draft = { lanes, carriageways: [{ from: kerbIn, to: kerbOut, flow: 1 }], sidewalks: [], median: [] };
-  if (hasWalk) d.sidewalks.push({ from: kerbOut, to: kerbOut + walkW });
+  const kerbIn = Math.max(g.dMean - g.rInner, ...lanes.filter((l) => l.kind === "road").map((l) => l.offset + l.width / 2));
+  const d: Draft = { lanes, carriageways: [{ from: kerbOut, to: kerbIn, flow: -1 }], sidewalks: [], median: [] };
+  if (hasWalk) d.sidewalks.push({ from: kerbOut - walkW, to: kerbOut });
   return finish(d);
 }
 
-/** A ring's layout without data: exactly the approach's own lanes and walk-R, with our carriageway only. */
+/** A ring's layout without data: exactly the approach's own lanes (flowing towards the runner) and
+ *  walk-L, with our carriageway only. */
 export function ringLayout(approach: LaneLayout): LaneLayout {
   const a = toDraft(approach);
-  const lanes = a.lanes.filter((l) => l.id.startsWith("own-") || l.id === "walk-R");
+  const lanes = a.lanes.filter((l) => l.id.startsWith("own-") || l.id === "walk-L").map((l) => (l.kind === "road" ? { ...l, flow: -1 as Flow } : l));
   const own = lanes.filter((l) => l.id.startsWith("own-"));
-  const walk = lanes.find((l) => l.id === "walk-R");
+  const walk = lanes.find((l) => l.id === "walk-L");
   if (own.length === 0 || !walk) throw new Error("ringLayout: approach has no own lanes");
   const kerbR = Math.max(...own.map((l) => l.offset + l.width / 2));
   const kerbL = Math.min(...own.map((l) => l.offset - l.width / 2));
   return finish({
     lanes,
-    carriageways: [{ from: kerbL, to: kerbR, flow: 1 }],
-    sidewalks: [{ from: kerbR, to: walk.offset + walk.width / 2 }],
+    carriageways: [{ from: kerbL, to: kerbR, flow: -1 }],
+    sidewalks: [{ from: walk.offset - walk.width / 2, to: kerbL }],
     median: [],
   });
 }
@@ -609,7 +618,7 @@ export function buildStretches(
     mergeNeighbours(false);
   }
 
-  // Rings take their approach's own lanes and walk-R.
+  // Rings take their approach's own lanes and walk-L.
   for (let pass = 0; pass < groups.length; pass++) {
     let pending = false;
     for (let i = 0; i < groups.length; i++) {
@@ -679,7 +688,7 @@ export interface LaneTransition {
 /**
  * Lane correspondence across a boundary: same id → same lane; otherwise, between lanes without
  * traffic (pavement, median, pedestrian), across a road ↔ pedestrian boundary, or between a ring
- * lane "ring-j" and an own lane "own-j" of the same rank, the nearest centre within MAP_NEAREST continues — but never onto an oncoming (−1) lane. Everything else
+ * lane "ring-j" and an own lane "own-j" of the same rank, the nearest centre within MAP_NEAREST continues — but never onto the other direction's lanes ("opp-*"). Everything else
  * ends / begins.
  */
 export function mapLanes(a: LaneLayout, b: LaneLayout): { map: (number | null)[]; begins: number[] } {
@@ -693,7 +702,7 @@ export function mapLanes(a: LaneLayout, b: LaneLayout): { map: (number | null)[]
   for (let i = 0; i < a.ids.length; i++) {
     if (map[i] !== null) continue;
     for (let j = 0; j < b.ids.length; j++) {
-      if (taken.has(j) || b.flow[j] === -1) continue;
+      if (taken.has(j) || b.ids[j]!.startsWith("opp-")) continue;
       const quiet = a.flow[i] === 0 && b.flow[j] === 0;
       // A ring lane continues as the exit street's own lane of the same rank (and vice versa).
       const ringRank = /^(ring|own)-(\d)$/;

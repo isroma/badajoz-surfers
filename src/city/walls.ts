@@ -191,7 +191,7 @@ export function fitStretches<T extends FitStretch>(
     // Shared-street fallback: a one-way street too narrow for its lane plus one pavement lane
     // between the walls becomes two narrow lanes without vehicles (see header).
     const stuck = runsAtLeast(R, l.right, SHARED_TRIGGER) || runsAtLeast(L, -l.left, SHARED_TRIGGER);
-    if (stuck && !st.section.roundabout && l.kinds.includes("road") && !l.flow.includes(-1)) {
+    if (stuck && !st.section.roundabout && l.kinds.includes("road") && !(l.flow.includes(1) && l.flow.includes(-1))) {
       const wl = Math.min(SHARED_MAX, percentile(L, 3) - CHECK_MARGIN);
       const wr = Math.min(SHARED_MAX, percentile(R, 3) - CHECK_MARGIN);
       if (wl >= NARROW_MIN && wr >= NARROW_MIN) l = sharedStreet(wl, wr, percentile(L, 3), percentile(R, 3));
