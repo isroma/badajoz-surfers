@@ -6,6 +6,7 @@
  *       &place=bridge|sinforiano|plaza-alta  the art-style proposal's three places (from track.marks; overrides s)
  *       &actors=1 the runner and a vehicle on the route (always with &place or &cam=close)
  *       &cam=close a close view of the runner and the vehicle  &shot=1 no label (screenshots)
+ *       &edges=none|soft|ink  the edge look of the final pass (the game's is soft)
  *       window.__cityGo(s, lat) / __cityLanes(s): move the camera without a reload (TOUR in tools/capture.mjs)
  *   ?view=citystats               build every chunk, render it from the chase cam through the toon pipeline:
  *                                 draw calls, triangles, passes, GPU-synced frame time, build ms
@@ -20,6 +21,7 @@ import { checkRunnableClear, CHUNK } from "./art/city/context";
 import { createTrack, loadCity, type Track } from "./city";
 import type { Atmosphere, RenderPipeline } from "./contracts";
 import { isPlace, placeS, stageActors, type StagedActors } from "./gallery-places";
+import { ToonPipeline } from "./art/toon/pipeline";
 
 interface Env {
   renderer: THREE.WebGLRenderer;
@@ -41,6 +43,9 @@ export async function showCityView(env: Env, view: string): Promise<void> {
   camera.fov = 62;
   camera.updateProjectionMatrix();
   configureRenderer(renderer, scene);
+  // &edges=none|soft|ink: compare the edge looks (the game uses soft)
+  const edges = params.get("edges");
+  if ((edges === "none" || edges === "soft" || edges === "ink") && env.pipeline instanceof ToonPipeline) env.pipeline.setEdges(edges);
   const city = await loadCity("./data/city.json");
   const track = createTrack(city);
   const t0 = performance.now();
@@ -271,6 +276,8 @@ function stats(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere)
   const placeRows: string[] = [];
   let worstCalls = 0, worstTris = 0, worstMs = 0, sumCalls = 0, sumTris = 0, sumMs = 0, n = 0;
   let worstFrame = 0, sumFrame = 0;
+  let worstShCalls = 0, worstShTris = 0, sumShCalls = 0, sumShTris = 0;
+  const sunLight = scene.children.find((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight && o.visible) ?? null;
   const step = Number(env.params.get("step") ?? String(CHUNK));
   const permStart = performance.now();
   cs.preload(0, lap);
@@ -306,6 +313,15 @@ function stats(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere)
     draw();
     const calls = renderer.info.render.calls;
     const tris = renderer.info.render.triangles;
+    // the shadow pass's share: the same frame without updating the shadow map
+    let shCalls = 0, shTris = 0;
+    if (sunLight && sunLight.castShadow && sunLight.shadow.autoUpdate) {
+      sunLight.shadow.autoUpdate = false;
+      draw();
+      shCalls = calls - renderer.info.render.calls;
+      shTris = tris - renderer.info.render.triangles;
+      sunLight.shadow.autoUpdate = true;
+    }
     const fm = frameMs();
     if (isMark) {
       placeRows.push(`PLACE ${String(Math.round(s)).padStart(5)} ${track.zoneAt(s).id.padEnd(16)} calls ${String(calls).padStart(4)} tris ${String(Math.round(tris / 1000)).padStart(4)}k frame ${fm.toFixed(1)} ms`);
@@ -317,11 +333,12 @@ function stats(env: Env, cs: CityInternals, track: Track, apply: (a: Atmosphere)
     worstTris = Math.max(worstTris, tris);
     worstMs = Math.max(worstMs, ms);
     sumCalls += calls; sumTris += tris; sumMs += ms; n++;
+    worstShCalls = Math.max(worstShCalls, shCalls); worstShTris = Math.max(worstShTris, shTris); sumShCalls += shCalls; sumShTris += shTris;
     rows.push(`${String(s).padStart(5)} ${track.zoneAt(s).id.padEnd(16)} calls ${String(calls).padStart(4)} tris ${String(Math.round(tris / 1000)).padStart(4)}k build ${ms.toFixed(1).padStart(6)} ms frame ${fm.toFixed(1)} ms`);
   }
   renderer.info.autoReset = true;
   const outlines = q < 3;
-  const head = `toon, quality ${q}: full-screen passes 1 (${outlines ? "outlines" : "copy only, outlines off"}), shadow map no, programs ${renderer.info.programs?.length ?? 0}, gpu ${gpuName(gl)}\nFRAME worst ${worstFrame.toFixed(1)} ms avg ${(sumFrame / Math.max(1, n)).toFixed(1)} ms (${renderer.domElement.width}x${renderer.domElement.height})\n`
+  const head = `toon, quality ${q}: full-screen passes 1 (${outlines ? "edges" : "copy only, edges off"}), shadow map ${sunLight?.shadow.autoUpdate ? `${sunLight.shadow.mapSize.x}² (pass: worst calls ${worstShCalls} tris ${(worstShTris / 1000).toFixed(0)}k, avg calls ${(sumShCalls / Math.max(1, n)).toFixed(0)} tris ${(sumShTris / Math.max(1, n) / 1000).toFixed(0)}k)` : "off"}, programs ${renderer.info.programs?.length ?? 0}, gpu ${gpuName(gl)}\nFRAME worst ${worstFrame.toFixed(1)} ms avg ${(sumFrame / Math.max(1, n)).toFixed(1)} ms (${renderer.domElement.width}x${renderer.domElement.height})\n`
     + placeRows.join("\n") + "\n";
   label.style.fontSize = "10px";
   label.textContent = head + `context ${ctxMs.toFixed(0)} ms, permanent ${permMs.toFixed(0)} ms\nWORST calls ${worstCalls} tris ${(worstTris / 1000).toFixed(0)}k build ${worstMs.toFixed(1)} ms · AVG calls ${(sumCalls / n).toFixed(0)} tris ${(sumTris / n / 1000).toFixed(0)}k build ${(sumMs / n).toFixed(1)} ms\n` + rows.join("\n");

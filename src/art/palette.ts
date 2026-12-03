@@ -1,12 +1,13 @@
 /**
- * The Toon palette of docs/design.md: the single source of colours for the 3D world. Real Badajoz
- * colours at full strength (whitewash, amarillo albero, Valdepasillas brick, the almagra red and
- * white of Plaza Alta, terracotta roofs, the Alcazaba's sandstone), on a dusty cream land with a
+ * The palette of docs/design.md: the single source of colours for the 3D world. Real Badajoz
+ * colours as matte surfaces in Mediterranean sun: whitewash and warm plasters (cream, ochre,
+ * peach), amarillo albero, Valdepasillas brick, the almagra red and white of Plaza Alta, warm
+ * terracotta roofs, the Alcazaba's ochre stone and saturated greens, on a dusty warm land with a
  * dark blue-grey road. Import from here; do not write hex colours elsewhere in the city art.
  */
 export const PAL = {
-  land: 0xefe3c8,
-  pavement: 0xebe2d1,
+  land: 0xeadab4,
+  pavement: 0xe8dcc6,
   street: 0xffffff,
   streetCasing: 0xdad3c8,
   road: 0x484f60,
@@ -14,30 +15,36 @@ export const PAL = {
   roadOff: 0x7d8494,
   marking: 0xffffff,
   /** Runnable non-road lanes: albero sand, clearly a path next to the paler pavement. */
-  runnable: 0xe2c497,
+  runnable: 0xe3bd86,
   kerb: 0xd0c4af,
-  /** Walls: whitewash and warm creams (varied per building). */
-  buildings: [0xf6efe1, 0xf2e5cc, 0xead8b8, 0xfbf8f1] as const,
-  whitewash: 0xfbf8f1,
+  /** Walls: matte plasters, whitewash to cream, ochre, sand and peach (varied per building, seeded). */
+  buildings: [0xf7f0e2, 0xf3e1bd, 0xeccb8f, 0xf2d3b6, 0xe8c9a1, 0xfaf6ee, 0xeee3c6, 0xe9bfa2] as const,
+  whitewash: 0xfaf6ee,
   /** Valdepasillas and San Fernando blocks: orange-red brick. */
   brick: 0xc4693f,
   /** Amarillo albero: the old town's painted bands, door frames and plinths. */
   albero: 0xe2a43c,
   /** Almagra: the red of Plaza Alta's painted houses. */
-  almagra: 0xa9362f,
+  almagra: 0xb0402f,
   glass: 0x9fc0d6,
-  terracotta: 0xb8583a,
-  flatRoof: 0xede7dc,
+  terracotta: 0xc4613b,
+  flatRoof: 0xd8cfbf,
   window: 0x3c5670,
   windowLit: 0xffd27f,
   /** Persianas (roller blinds) and shutters. */
   blind: 0xd8c8a8,
   shutter: 0x3f7a4f,
-  trees: [0x6f9e48, 0x86b254, 0x5a8a3e] as const,
+  trees: [0x5f9d3a, 0x79b143, 0x4f8a33] as const,
   trunk: 0x7b5a3f,
-  grass: 0x9dc46a,
+  /** Orange trees: dark glossy leaves and their fruit. */
+  orangeLeaf: 0x3f7f35,
+  orangeFruit: 0xf2831f,
+  /** Flower pots and planters. */
+  pot: 0xb9643c,
+  grass: 0x8fbb5c,
   water: 0x5f9fcb,
-  stone: 0xd9bf8a,
+  /** Ochre stone: Alcazaba, Puerta de Palmas, cathedral, Puente de Palmas. */
+  stone: 0xdcc08e,
   /** Granite ashlar: the piers, imposts and arch rims of Plaza Alta's arcades and the Arco del Peso. */
   granite: 0xc9c2b2,
   sun: 0xffc53d,

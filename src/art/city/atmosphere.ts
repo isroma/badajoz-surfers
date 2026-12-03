@@ -1,11 +1,11 @@
 /**
- * Light, sky and fog in the toon style (docs/design.md, "Lighting"): one sun and a sky fill, no
- * shadow maps. The toon light model (../toon/shading.ts) gives every face one of two tones, so the
- * sun is strong and the sky fill (the shade) lower than a soft-lit look would use: lit walls
- * read warm and bright, shaded walls a step down and a little cooler. The time of day travels
- * with the lap (late morning on Puente Real → golden late afternoon on the right bank). Night
- * laps are designed, not darkened: a deep blue sky, moonlight in a cool lit tone, blue shade,
- * and the warm light of windows, lamps and floodlit landmarks. Fog matches the sky's horizon.
+ * Light, sky and fog for bright Mediterranean daylight (docs/design.md, "Lighting"): one warm,
+ * strong sun that casts crisp shadows (../toon/pipeline.ts) and a cooler, lower sky fill, so lit
+ * and shaded faces of a faceted block are clearly apart and the shade reads blue. The sun stays
+ * high (late morning to mid afternoon along the lap, a little lower and warmer on the right bank)
+ * so narrow old-town streets still get light on their upper walls. Night laps are designed, not
+ * darkened: a deep blue sky, moonlight in a cool tone, blue shade, and the warm light of windows,
+ * lamps and floodlit landmarks. Fog matches the sky's horizon.
  */
 import * as THREE from "three";
 import type { Atmosphere } from "../../contracts";
@@ -13,19 +13,19 @@ import type { ZoneId } from "../../city/data";
 import { skyState } from "../sky";
 import { installToonShading } from "../toon/shading";
 
-const day = (top: number, horizon: number, sun: number, sunI: number, pos: [number, number, number], amb: number): Atmosphere => ({
-  skyTop: top, skyBottom: horizon, fogColor: horizon, fogNear: 220, fogFar: 950,
+const day = (top: number, horizon: number, sun: number, sunI: number, pos: [number, number, number], amb: number, ambI = 2.3): Atmosphere => ({
+  skyTop: top, skyBottom: horizon, fogColor: horizon, fogNear: 240, fogFar: 1000,
   sunColor: sun, sunIntensity: sunI, sunPosition: pos,
-  ambientColor: amb, ambientIntensity: 2.25,
+  ambientColor: amb, ambientIntensity: ambI,
 });
 
 const DAY: Record<ZoneId, Atmosphere> = {
-  "puente-real": day(0x5aa6e6, 0xdcecf5, 0xfff3dc, 1.75, [55, 80, 45], 0xe9ebf4),
-  valdepasillas: day(0x55a2e4, 0xdeedf4, 0xfff5e2, 1.8, [25, 100, 30], 0xebecf4),
-  "san-francisco": day(0x5fa4e2, 0xe6ebec, 0xffefd4, 1.75, [-60, 60, 30], 0xeeeaf0),
-  "casco-antiguo": day(0x67a5dd, 0xf0e6d6, 0xffe6c0, 1.75, [-80, 34, 20], 0xf0e8ec),
-  "alcazaba-palmas": day(0x739fd4, 0xf2dcc6, 0xffd8a8, 1.7, [-90, 22, -10], 0xefe4e8),
-  "margen-derecha": day(0x6f8ccb, 0xeed6cc, 0xffc9a0, 1.65, [-70, 18, -30], 0xe9e0ec),
+  "puente-real": day(0x2e7fd9, 0xc6e4f6, 0xfff0d8, 2.7, [50, 95, 45], 0xcdd9ee),
+  valdepasillas: day(0x2b7cd8, 0xc8e5f6, 0xfff1da, 2.75, [30, 100, 40], 0xcfdaee),
+  "san-francisco": day(0x3080d6, 0xcfe5f2, 0xffecd0, 2.7, [-55, 90, 35], 0xd1dbec),
+  "casco-antiguo": day(0x3482d4, 0xd8e6ee, 0xffe8c8, 2.7, [-60, 80, 30], 0xd3dceb),
+  "alcazaba-palmas": day(0x3a82d0, 0xe0e4e6, 0xffe2b8, 2.65, [-70, 70, 15], 0xd6dcea),
+  "margen-derecha": day(0x3d80cc, 0xe6e0d8, 0xffdaa8, 2.6, [-70, 58, -20], 0xd8dce8),
 };
 
 const night = (top: number, horizon: number): Atmosphere => ({
@@ -58,7 +58,9 @@ export function configureRenderer(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-  renderer.shadowMap.enabled = false;
+  // the sun's shadow map (the pipeline drives it; see ../toon/pipeline.ts)
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   scene.environment = null;
 }
 
