@@ -169,6 +169,11 @@ export interface CitySection {
   medianGreen: number | null;
   /** Trees of `trees` standing in the median strip. */
   medianTrees: number | null;
+  /** The runner's three lanes, left to right (issue #47): our car lanes (and the other direction's
+   *  next to them on a two-way street), with pavement making up the rest; "median" is a runnable strip
+   *  on the median beside our kerb (a one-lane carriageway of a dual road). Rings: pavement + two
+   *  ring lanes. */
+  runLanes: ["road" | "sidewalk" | "median" | "pedestrian", "road" | "sidewalk" | "median" | "pedestrian", "road" | "sidewalk" | "median" | "pedestrian"];
   /** Carriageway width (m) of our carriageway (or of the walkable street for pedestrian ways). */
   width: number;
   /** "bridge-deck": the OSM bridge outline's width − 1 m, also carried onto footways named like the bridge they lead onto. */

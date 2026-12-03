@@ -119,6 +119,17 @@ def main() -> None:
         print(f"      dual {x['fromS']:7.0f}–{x['toS']:7.0f} {x['name'] or '':32s} offset {x['opposite']['offset']:6.1f} "
               f"lanes {x['lanes']}+{x['opposite']['lanes']} median {x['medianKind']} {x['medianWidth']} m"
               f"{' footway' if x['medianFootway'] else ''}{' cycleway' if x['medianCycleway'] else ''} trees {x['medianTrees']}")
+    # the runner's lanes (issue #47): three on every section, cars first, pavement making up the rest
+    kinds = {"road", "sidewalk", "median", "pedestrian"}
+    check(all(len(x["runLanes"]) == 3 and set(x["runLanes"]) <= kinds for x in secs), "three runner's lanes on every section")
+    bad = [x for x in secs if not x["pedestrian"] and x["runLanes"].count("road") < min(3, max(1, x["lanes"])) and not x["roundabout"]]
+    check(not bad, f"no section gives a car lane to the pavement ({', '.join(str(x['fromS']) for x in bad) or 'none'})")
+    check(all(x["runLanes"] == ["pedestrian"] * 3 for x in secs if x["pedestrian"]), "pedestrian ways: three pedestrian lanes")
+    check(all(x["runLanes"] == ["sidewalk", "road", "road"] for x in secs if x["roundabout"] and not x["pedestrian"]),
+          "roundabout rings: the pavement and two ring lanes")
+    for comp in sorted({tuple(x["runLanes"]) for x in secs}):
+        m_len = sum(x["toS"] - x["fromS"] for x in secs if tuple(x["runLanes"]) == comp)
+        print(f"      lanes {' '.join(comp):32s} {m_len:6.0f} m")
     zs = c["zones"]
     check([z["id"] for z in zs] == ZONE_IDS, "six zones in order with the game's ids")
     check(zs[0]["fromS"] == 0 and abs(zs[-1]["toS"] - L) < 0.2 and all(a["toS"] == b["fromS"] for a, b in zip(zs, zs[1:])), "zones tile the lap")
