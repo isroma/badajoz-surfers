@@ -98,24 +98,102 @@ export function lightPoolMaterial(): THREE.MeshBasicMaterial {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Windows: a tiny shared texture, 4 x 4 windows (u = bays / 4, v = floors / 4); the emissive map
-// lights about 40 % of them at night.
+// Windows: one shared texture, 4 x 4 cells (u = bays / 4, v = floors / 4; one bay x one floor
+// each). It multiplies the wall colour, so white is the wall itself. Drawn the toon way: a dark
+// reveal (the ink line of the opening), dark glass with one light reflection, a white sill, and
+// the persianas (roller blinds) every Badajoz block has, down to different heights; some cells
+// are a balcony door with a forged rail, a few have green shutters. The emissive map lights about
+// 40 % of the windows at night, below their blinds, in three warm tones.
 // ---------------------------------------------------------------------------------------------
 
+/** Which cells are lit at night (row-major, top row first) and in which tone (1..3). */
+const LIT = [1, 0, 0, 2, 0, 1, 3, 0, 0, 0, 1, 0, 2, 0, 0, 1];
+const LIT_TONES = ["#000", "#ffd27f", "#ffe7b5", "#ffb45e"];
+/** Blind drop per cell (fraction of the opening), 0 = up. */
+const BLIND = [0.55, 0, 0.3, 0.18, 0, 0.7, 0.25, 0, 0.4, 0.12, 0, 0.62, 0, 0.35, 0.5, 0];
+/** Cell kinds: 0 window, 1 balcony door with a rail, 2 window with green shutters. */
+const KIND = [0, 1, 0, 0, 2, 0, 0, 1, 0, 0, 1, 0, 1, 0, 2, 0];
+
 function windowCanvas(lit: boolean): HTMLCanvasElement {
+  const S = 512;
+  const W = S / 4;
   const c = document.createElement("canvas");
-  c.width = 128;
-  c.height = 128;
+  c.width = S;
+  c.height = S;
   const ctx = c.getContext("2d");
   if (!ctx) return c;
   ctx.fillStyle = lit ? "#000" : "#fff";
-  ctx.fillRect(0, 0, 128, 128);
-  const on = [1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1];
-  for (let y = 0; y < 4; y++) {
-    for (let x = 0; x < 4; x++) {
-      if (lit && !on[y * 4 + x]) continue;
-      ctx.fillStyle = lit ? "#fff" : "#" + PAL.window.toString(16).padStart(6, "0");
-      ctx.fillRect(x * 32 + 9, y * 32 + 6, 14, 20);
+  ctx.fillRect(0, 0, S, S);
+  const hex = (n: number): string => "#" + n.toString(16).padStart(6, "0");
+  for (let cy = 0; cy < 4; cy++) {
+    for (let cx = 0; cx < 4; cx++) {
+      const i = cy * 4 + cx;
+      const kind = KIND[i] ?? 0;
+      const x0 = cx * W + Math.round(W * (kind === 1 ? 0.31 : 0.3));
+      const ww = Math.round(W * (kind === 1 ? 0.38 : 0.4));
+      const y0 = cy * W + Math.round(W * (kind === 1 ? 0.14 : 0.2));
+      const hh = Math.round(W * (kind === 1 ? 0.86 : 0.56));
+      const blind = Math.round(hh * (BLIND[i] ?? 0));
+      if (lit) {
+        const tone = LIT[i] ?? 0;
+        if (tone > 0 && blind < hh * 0.6) {
+          ctx.fillStyle = LIT_TONES[tone] ?? "#fff";
+          ctx.fillRect(x0, y0 + blind, ww, hh - blind);
+        }
+        continue;
+      }
+      // reveal: the opening's dark ink frame
+      ctx.fillStyle = "#3b3640";
+      ctx.fillRect(x0 - 4, y0 - 4, ww + 8, hh + 8);
+      // glass and one reflection
+      ctx.fillStyle = hex(PAL.window);
+      ctx.fillRect(x0, y0, ww, hh);
+      ctx.fillStyle = "#86a6c2";
+      ctx.beginPath();
+      ctx.moveTo(x0 + ww * 0.12, y0 + hh);
+      ctx.lineTo(x0 + ww * 0.34, y0 + hh);
+      ctx.lineTo(x0 + ww * 0.86, y0 + hh * 0.18);
+      ctx.lineTo(x0 + ww * 0.64, y0 + hh * 0.18);
+      ctx.closePath();
+      ctx.fill();
+      // the frame's middle mullion
+      ctx.fillStyle = "#e9e4da";
+      ctx.fillRect(x0 + ww / 2 - 2, y0, 4, hh);
+      // persiana: slats, and its box line at the bottom edge
+      if (blind > 0) {
+        ctx.fillStyle = hex(PAL.blind);
+        ctx.fillRect(x0, y0, ww, blind);
+        ctx.fillStyle = "#b5a283";
+        for (let k = y0 + 5; k < y0 + blind - 2; k += 6) ctx.fillRect(x0, k, ww, 2);
+        ctx.fillStyle = "#8c7b60";
+        ctx.fillRect(x0, y0 + blind - 3, ww, 3);
+      }
+      if (kind === 2) {
+        // green shutters either side
+        ctx.fillStyle = hex(PAL.shutter);
+        ctx.fillRect(x0 - 4 - ww * 0.42, y0 - 2, ww * 0.42, hh + 4);
+        ctx.fillRect(x0 + ww + 4, y0 - 2, ww * 0.42, hh + 4);
+        ctx.fillStyle = "#2c5a39";
+        for (let k = y0 + 3; k < y0 + hh; k += 6) {
+          ctx.fillRect(x0 - 4 - ww * 0.42, k, ww * 0.42, 2);
+          ctx.fillRect(x0 + ww + 4, k, ww * 0.42, 2);
+        }
+      }
+      if (kind === 1) {
+        // a forged balcony rail across the lower part of the door, on a thin slab
+        const ry = y0 + hh * 0.58;
+        ctx.fillStyle = "#2b2a30";
+        ctx.fillRect(x0 - 10, ry, ww + 20, 3);
+        for (let k = x0 - 9; k < x0 + ww + 10; k += 7) ctx.fillRect(k, ry, 2, y0 + hh - ry);
+        ctx.fillStyle = "#cfc8bc";
+        ctx.fillRect(x0 - 12, y0 + hh, ww + 24, 5);
+      } else {
+        // white sill and its ink line
+        ctx.fillStyle = "#fbfaf6";
+        ctx.fillRect(x0 - 8, y0 + hh + 4, ww + 16, 5);
+        ctx.fillStyle = "#4a4550";
+        ctx.fillRect(x0 - 8, y0 + hh + 9, ww + 16, 2);
+      }
     }
   }
   return c;
@@ -129,8 +207,10 @@ export function windowsMaterial(): THREE.MeshLambertMaterial {
       t.wrapS = THREE.RepeatWrapping;
       t.wrapT = THREE.RepeatWrapping;
       t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = 4;
-      t.magFilter = THREE.NearestFilter;
+      // mipmapped and anisotropic: facades seen at a grazing angle stay calm, no shimmer
+      t.anisotropy = 8;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.magFilter = THREE.LinearFilter;
     }
     const m = new THREE.MeshLambertMaterial({ map, vertexColors: true, emissiveMap: em, emissive: 0x000000 });
     return tagMat(m, false);
@@ -143,33 +223,68 @@ export function setPoolsAllowed(on: boolean): void {
   poolsAllowed = on;
 }
 
-/** Night: windows glow warm, lamps brighten, light pools appear. */
+/** Night: windows glow in their warm tones (the emissive map's colours), lamps brighten, light pools appear. */
 export function setNightMaterials(night: boolean): void {
   const w = windowsMaterial();
-  w.emissive.setHex(night ? PAL.windowLit : 0x000000);
-  w.emissiveIntensity = night ? 0.9 : 0;
+  w.emissive.setHex(night ? 0xffffff : 0x000000);
+  w.emissiveIntensity = night ? 1.0 : 0;
   glowMaterial().color.setScalar(night ? 1.6 : 0.85);
   lightPoolMaterial().visible = night && poolsAllowed;
 }
 
-/** Trees: flat crowns with a gentle wind sway; `lod` adds chunk masking (unused in the flat style). */
+/**
+ * Leaf clumps for the toon crowns: the faceted crown's normal is bent towards up and broken by a
+ * smooth world-space noise, so the cel line between lit and shaded leaves runs round clumps of
+ * leaves instead of along the low-poly facets.
+ */
+const LEAF_PARS = /* glsl */ `
+varying vec3 vLeafW;
+float leafHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float leafNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(leafHash(i), leafHash(i + vec3(1, 0, 0)), f.x), mix(leafHash(i + vec3(0, 1, 0)), leafHash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(leafHash(i + vec3(0, 0, 1)), leafHash(i + vec3(1, 0, 1)), f.x), mix(leafHash(i + vec3(0, 1, 1)), leafHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}`;
+const LEAF_NORMAL = /* glsl */ `
+#include <normal_fragment_begin>
+{
+  vec3 q = vLeafW * 0.55;
+  vec3 g = vec3(leafNoise(q), leafNoise(q + 17.3), leafNoise(q + 41.7)) - 0.5;
+  vec3 upV = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+  normal = normalize(normal * 0.6 + upV * 0.45 + (viewMatrix * vec4(g, 0.0)).xyz * 1.0);
+}`;
+const LEAF_VERTEX = /* glsl */ `
+{
+  vec4 lw = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+  lw = instanceMatrix * lw;
+  #endif
+  vLeafW = (modelMatrix * lw).xyz;
+}`;
+
+/** Trees: toon crowns (leaf clumps) with a gentle wind sway; `lod` adds chunk masking. */
 export function foliageMaterial(lod: boolean): THREE.MeshLambertMaterial {
   return cached(`foliage-${lod}`, () => {
-    const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    // vertex normals: round crowns carry smooth ones, trunks and fronds per-face ones (trees.ts)
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true });
     m.onBeforeCompile = (s) => {
       s.uniforms["uTime"] = U.uTime;
       s.uniforms["uChunkMask"] = U.uChunkMask;
       s.vertexShader = s.vertexShader
-        .replace("#include <common>", `#include <common>\n${SWAY_VERTEX_PARS}${lod ? LOD_VERTEX_PARS : ""}`)
-        .replace("#include <begin_vertex>", `#include <begin_vertex>\n${SWAY_VERTEX}`)
+        .replace("#include <common>", `#include <common>\n${SWAY_VERTEX_PARS}${lod ? LOD_VERTEX_PARS : ""}\nvarying vec3 vLeafW;`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\n${SWAY_VERTEX}\n${LEAF_VERTEX}`)
         .replace("#include <project_vertex>", `#include <project_vertex>\n${lod ? LOD_VERTEX : ""}`);
+      s.fragmentShader = s.fragmentShader
+        .replace("#include <common>", `#include <common>\n${LEAF_PARS}`)
+        .replace("#include <normal_fragment_begin>", LEAF_NORMAL);
     };
-    m.customProgramCacheKey = () => `city-flat-foliage-${lod}`;
+    m.customProgramCacheKey = () => `city-toon-foliage-${lod}`;
     return tagMat(m, false);
   });
 }
 
-/** The Guadiana: flat water blue with a slow light shimmer. */
+/** The Guadiana: flat water blue with slow crisp glints (toon highlights, no gradients). */
 export function waterMaterial(): THREE.MeshLambertMaterial {
   return cached("water", () => {
     const m = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -184,7 +299,8 @@ export function waterMaterial(): THREE.MeshLambertMaterial {
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
           float sh = sin(vWXZ.x * 0.21 + uTime * 0.6) * sin(vWXZ.y * 0.17 - uTime * 0.45) + sin((vWXZ.x + vWXZ.y) * 0.09 + uTime * 0.3);
-          totalEmissiveRadiance += vec3(0.06) * smoothstep(0.9, 1.8, sh);`,
+          float gw = fwidth(sh) + 1e-3;
+          totalEmissiveRadiance += vec3(0.16, 0.18, 0.2) * smoothstep(1.32 - gw, 1.32 + gw, sh);`,
         );
     };
     m.customProgramCacheKey = () => "city-flat-water";

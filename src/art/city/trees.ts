@@ -36,17 +36,24 @@ function emitGeo(acc: Acc, g: THREE.BufferGeometry, m: THREE.Matrix4, col: THREE
     minY = Math.min(minY, q.y);
     maxY = Math.max(maxY, q.y);
   }
+  // round crowns (the icosahedron) get the smooth normals of the ellipsoid they stand for, so the
+  // toon light draws them as soft clumps of leaves rather than as twenty facets
+  const smooth = g === ICO;
+  const nm = new THREE.Matrix3().getNormalMatrix(m);
+  const sn = new THREE.Vector3();
   for (let i = 0; i + 2 < pts.length; i += 3) {
     const a = pts[i]!;
     const b = pts[i + 1]!;
     const c = pts[i + 2]!;
     const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).normalize();
-    for (const q of [a, b, c]) {
+    for (let j = 0; j < 3; j++) {
+      const q = [a, b, c][j]!;
       const t = maxY > minY ? (q.y - minY) / (maxY - minY) : 0;
       acc.set("aSway", swayBase + (swayTop - swayBase) * t, ph);
       // a touch darker underneath
       const k = 0.88 + 0.12 * t;
-      acc.vert(q.x, q.y, q.z, n.x, n.y, n.z, col.r * k, col.g * k, col.b * k, 0, 0);
+      const nn = smooth ? sn.set(p.getX(i + j), p.getY(i + j), p.getZ(i + j)).applyMatrix3(nm).normalize() : n;
+      acc.vert(q.x, q.y, q.z, nn.x, nn.y, nn.z, col.r * k, col.g * k, col.b * k, 0, 0);
     }
   }
 }

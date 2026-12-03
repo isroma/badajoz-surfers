@@ -17,7 +17,12 @@ import { hash01 } from "./shared";
 import { newFrame } from "./track";
 import { onAnyCarriageway } from "./roundabouts";
 
-const AWNINGS = [0x3e7bd6, 0xe5484d, 0x8db87a, 0xd9a066];
+/** Awning canvas: real shop colours (green, bottle green, almagra, albero, cream stripe). */
+const AWNINGS = [0x2f7a4f, 0x1f5a45, PAL.almagra, PAL.albero, 0x3e6fa8];
+/** Shop-front frames: painted wood and aluminium, dark and calm so the glass reads. */
+const SHOP_FRAMES = [0x2f4a3a, PAL.darkGrey, 0x5a3a2a, 0x2c3a52, 0xe9e4da];
+/** Typologies with shops on the ground floor. */
+const SHOPS = new Set(["render", "brick", "modern", "hotel", "casco"]);
 
 function poiLook(cat: string): { bg: string; fg: string; kind: "pharmacy" | "bank" | "bar" | "shop" } {
   if (cat === "amenity:pharmacy") return { bg: "#2f9e5b", fg: "#ffffff", kind: "pharmacy" };
@@ -77,24 +82,39 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       const mz = (a.z + d.z) / 2;
       const g = pb.streetGround ? ctx.streetLevel(mx, mz, pb.src.s) : pb.src.h0;
       const ry = Math.atan2(nx, nz);
-      // Plaza Alta: the arcade's dark arch openings under the red and white houses
+      // Plaza Alta: the arcade under the red and white houses, drawn with depth: each arch shows
+      // its soffit and jambs (the wall's thickness, in shade), the dark walk behind, and the
+      // shop fronts at the back of the arcade (a warm window and a door)
       if (pb.typ === "plazaAlta") {
         const bays = Math.max(1, Math.round(len / 3.2));
         const bw = len / bays;
         const acc = bag.acc(m);
-        const dark = new THREE.Color(0x4a3a30);
+        const reveal = new THREE.Color(PAL.whitewash).multiplyScalar(0.6);
+        const dark = new THREE.Color(0x3b2c26);
+        const shop = new THREE.Color(0x9a7650);
+        const door = new THREE.Color(0x4a3426);
         const r = bw / 2 - 0.35;
+        const nn = new THREE.Vector3(nx, 0, nz);
         for (let k = 0; k < bays; k++) {
-          const cx = a.x + ux * (k + 0.5) * bw + nx * 0.04;
-          const cz = a.z + uz * (k + 0.5) * bw + nz * 0.04;
-          const V = (du: number, y: number): THREE.Vector3 => new THREE.Vector3(cx + ux * du, g + y, cz + uz * du);
-          const nn = new THREE.Vector3(nx, 0, nz);
-          acc.quad(V(-r, 0), V(r, 0), V(r, 2.2), V(-r, 2.2), [0, 0], [0, 0], [0, 0], [0, 0], dark, dark, dark, dark, nn);
-          for (let j = 0; j < 6; j++) {
-            const a0 = (j / 6) * Math.PI;
-            const a1 = ((j + 1) / 6) * Math.PI;
-            acc.tri(V(0, 2.2), V(Math.cos(a0) * r, 2.2 + Math.sin(a0) * r * 0.9), V(Math.cos(a1) * r, 2.2 + Math.sin(a1) * r * 0.9), [0, 0], [0, 0], [0, 0], dark, nn);
-          }
+          const along = (k + 0.5) * bw;
+          const V = (du: number, y: number, off: number): THREE.Vector3 => new THREE.Vector3(a.x + ux * (along + du) + nx * off, g + y, a.z + uz * (along + du) + nz * off);
+          const arch = (rr: number, spring: number, off: number, col: THREE.Color): void => {
+            acc.quad(V(-rr, 0, off), V(rr, 0, off), V(rr, spring, off), V(-rr, spring, off), [0, 0], [0, 0], [0, 0], [0, 0], col, col, col, col, nn);
+            for (let j = 0; j < 8; j++) {
+              const a0 = (j / 8) * Math.PI;
+              const a1 = ((j + 1) / 8) * Math.PI;
+              acc.tri(V(0, spring, off), V(Math.cos(a0) * rr, spring + Math.sin(a0) * rr * 0.9, off), V(Math.cos(a1) * rr, spring + Math.sin(a1) * rr * 0.9, off), [0, 0], [0, 0], [0, 0], col, nn);
+            }
+          };
+          arch(r, 2.2, 0.04, reveal);
+          // the opening seen through the wall's thickness: offset down and to one side
+          arch(r - 0.24, 2.12, 0.06, dark);
+          // the shop front at the back of the arcade, framed by the arch
+          const sw = Math.min(r - 0.45, 0.95);
+          acc.quad(V(-sw, 0.15, 0.08), V(sw, 0.15, 0.08), V(sw, 2.1, 0.08), V(-sw, 2.1, 0.08), [0, 0], [0, 0], [0, 0], [0, 0], shop, shop, shop, shop, nn);
+          const dw = sw * 0.42;
+          const dx = hash01(pb.index * 13 + k, 7) < 0.5 ? -sw + dw + 0.1 : sw - dw - 0.1;
+          acc.quad(V(dx - dw, 0.15, 0.09), V(dx + dw, 0.15, 0.09), V(dx + dw, 1.95, 0.09), V(dx - dw, 1.95, 0.09), [0, 0], [0, 0], [0, 0], [0, 0], door, door, door, door, nn);
         }
       }
       // close façades (narrow old-town streets): doors and barred windows on the ground floor, so a
@@ -116,6 +136,34 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
           else {
             q(-0.6, 0.6, 1.1, 2.3, win);
             q(-0.7, 0.7, 1.0, 1.1, sill);
+          }
+        }
+      }
+      // shop fronts on the ground floor of blocks along the wider streets: framed shop windows
+      // with dark glass and a reflection, a door here and there, a frame in the shop's colour
+      if (SHOPS.has(pb.typ) && st.floors > 0 && toRoad >= 9 && toRoad < 40 && len > 3) {
+        const bays = Math.max(1, Math.round(len / 3.2));
+        const bw = len / bays;
+        const acc = bag.acc(m);
+        const nn = new THREE.Vector3(nx, 0, nz);
+        const top = Math.min(st.Gf - g - 0.25, 3.3);
+        if (top > 2.4) {
+          const frame = new THREE.Color(SHOP_FRAMES[Math.floor(hash01(pb.index, 21) * SHOP_FRAMES.length)] ?? PAL.darkGrey);
+          const glass = new THREE.Color(PAL.window).multiplyScalar(0.8);
+          const shine = new THREE.Color(0x86a6c2);
+          const door = new THREE.Color(0x4a3a30);
+          for (let k = 0; k < bays; k++) {
+            const along = (k + 0.5) * bw;
+            const V = (du: number, y: number, off: number): THREE.Vector3 => new THREE.Vector3(a.x + ux * (along + du) + nx * off, g + y, a.z + uz * (along + du) + nz * off);
+            const q = (u0: number, u1: number, y0: number, y1: number, off: number, c: THREE.Color): void => acc.quad(V(u0, y0, off), V(u1, y0, off), V(u1, y1, off), V(u0, y1, off), [0, 0], [0, 0], [0, 0], [0, 0], c, c, c, c, nn);
+            const hw = bw / 2 - 0.25;
+            q(-hw, hw, 0.25, top, 0.03, frame);
+            if (hash01(pb.index * 29 + k, 13) < 0.3) q(-0.5, 0.5, 0.0, top - 0.55, 0.05, door);
+            else {
+              q(-hw + 0.12, hw - 0.12, 0.45, top - 0.55, 0.05, glass);
+              // one reflection stripe, as on the upper windows
+              acc.quad(V(-hw * 0.2, 0.45, 0.06), V(hw * 0.15, 0.45, 0.06), V(hw * 0.65, top - 0.55, 0.06), V(hw * 0.3, top - 0.55, 0.06), [0, 0], [0, 0], [0, 0], [0, 0], shine, shine, shine, shine, nn);
+            }
           }
         }
       }
