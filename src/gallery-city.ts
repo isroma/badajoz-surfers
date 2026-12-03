@@ -6,6 +6,7 @@
  *       &place=bridge|sinforiano|plaza-alta  the art-style proposal's three places (from track.marks; overrides s)
  *       &actors=1 the runner and a vehicle on the route (always with &place or &cam=close)
  *       &cam=close a close view of the runner and the vehicle  &shot=1 no label (screenshots)
+ *       window.__cityGo(s, lat) / __cityLanes(s): move the camera without a reload (TOUR in tools/capture.mjs)
  *   ?view=citystats               build every chunk, render it from the chase cam through the toon pipeline:
  *                                 draw calls, triangles, passes, GPU-synced frame time, build ms
  *                                 (&quality=0-3 as the game's levels: pixel ratio, city detail, outlines)
@@ -159,6 +160,18 @@ export async function showCityView(env: Env, view: string): Promise<void> {
   let acc = 0;
   let fps = 0;
   let shotFrames = 0;
+  // the lap audit (tools/audit-lap.mjs) moves the camera without reloading the page
+  const tour = globalThis as { __cityGo?: (s: number, lat: number) => void; __cityLanes?: (s: number) => number[]; __shotReady?: boolean };
+  tour.__cityLanes = (at) => [...track.layoutAt(at).offsets];
+  tour.__cityGo = (at, lat) => {
+    s = at;
+    params.set("lat", String(lat));
+    apply(cs.atmosphereAt(s, lap));
+    cs.preload(s, lap);
+    place(s, mode);
+    shotFrames = 0;
+    tour.__shotReady = false;
+  };
   env.updaters.push((dt) => {
     if (fly > 0) {
       s = (s + fly * dt) % track.lapLength;
@@ -167,7 +180,7 @@ export async function showCityView(env: Env, view: string): Promise<void> {
     if (fly > 0 || frames < 3) place(s, mode);
     cs.update(s, lap, camera);
     staged?.update(dt);
-    if (++shotFrames === 24) (globalThis as { __shotReady?: boolean }).__shotReady = true;
+    if (++shotFrames === 24) tour.__shotReady = true;
     frames++;
     acc += dt;
     if (acc > 0.5) {
