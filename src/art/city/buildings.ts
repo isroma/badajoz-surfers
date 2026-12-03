@@ -296,8 +296,7 @@ function extras(acc: Acc, pb: PreparedBuilding, st: BuildingStyle, ring: P2[]): 
 /** Extrude one prepared building into the accumulators. */
 export function emitBuilding(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding): void {
   const st = styleOf(pb);
-  const b = pb.src;
-  const groundOf = (p: P2): number => (pb.streetGround ? ctx.streetLevel(p.x, p.z, b.s) : b.h0);
+  const groundOf = (p: P2): number => ctx.baseAt(pb, p.x, p.z);
   const roofY = pb.top;
   const rings = [pb.ring, ...pb.extra];
   if (pb.upperRing) {

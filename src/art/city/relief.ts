@@ -80,7 +80,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       const nz = ux;
       const mx = (a.x + d.x) / 2;
       const mz = (a.z + d.z) / 2;
-      const g = pb.streetGround ? ctx.streetLevel(mx, mz, pb.src.s) : pb.src.h0;
+      const g = ctx.baseAt(pb, mx, mz);
       const ry = Math.atan2(nx, nz);
       // Plaza Alta: the arcade under the red and white houses, drawn with depth: each arch shows
       // its soffit and jambs (the wall's thickness, in shade), the dark walk behind, and the
@@ -222,7 +222,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       const nz = (d.x - a.x) / len;
       const mx = (a.x + d.x) / 2 + nx * 0.08;
       const mz = (a.z + d.z) / 2 + nz * 0.08;
-      const g = pb.streetGround ? ctx.streetLevel(mx, mz, pb.src.s) : pb.src.h0;
+      const g = ctx.baseAt(pb, mx, mz);
       // high on the facade, clear of the shop signs at ~3.25 m
       const y0 = Math.max(Math.min(pb.top - 0.8, g + 4.6), Math.min(pb.top - 0.8, g + (st.floors > 0 ? st.Gf - g - 0.2 : 3.2)));
       // a school's name goes high under the roof line, above the street trees
@@ -292,7 +292,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
         ctx.track.frameAt(pr.s, f);
         const toRoad = (f.x - px) * nx + (f.z - pz) * nz;
         if (toRoad < 2 || Math.abs(pr.lateral) > 30) continue;
-        if (!best || dist < best.d) best = { x: px + nx * 0.06, z: pz + nz * 0.06, ry: Math.atan2(nx, nz), g: pb.streetGround ? ctx.streetLevel(px, pz, pb.src.s) : pb.src.h0, d: dist };
+        if (!best || dist < best.d) best = { x: px + nx * 0.06, z: pz + nz * 0.06, ry: Math.atan2(nx, nz), g: ctx.baseAt(pb, px, pz), d: dist };
       }
     }
     if (!best) continue;
