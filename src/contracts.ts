@@ -79,6 +79,12 @@ export type ObstacleKind =
   | "maceta" // a big street planter: jump
   | "mesa"; // a single small bar table with a chair: jump
 
+/**
+ * A stopped vehicle's look, chosen by the engine from its role (never from the seed):
+ * "broken" is a car with the bonnet up and a warning triangle, "doors-open" a bus at its stop.
+ */
+export type ObstacleVariant = "broken" | "doors-open";
+
 export interface ObstacleDef {
   /** How many lanes it covers. A 3-lane obstacle is always centred on lane 0. */
   lanes: 1 | 3;
@@ -301,9 +307,10 @@ export interface ArtApi {
    * `seed` picks the variant (colour, livery, taxi or not). `moving` vehicles show lit headlights;
    * a moving "peaton" walks. `spanWidth` overrides the width of the obstacles that span the whole
    * street ("valla-larga", "pancarta"), whose `OBSTACLE_DEFS` width is only the default: on the
-   * real route the runnable width varies from 4 m to 20 m.
+   * real route the runnable width varies from 4 m to 20 m. `variant` ("broken" for a "coche",
+   * "doors-open" for a "bus") is ignored for other kinds and for moving obstacles.
    */
-  createObstacle(kind: ObstacleKind, seed: number, moving?: boolean, spanWidth?: number): THREE.Object3D;
+  createObstacle(kind: ObstacleKind, seed: number, moving?: boolean, spanWidth?: number, variant?: ObstacleVariant): THREE.Object3D;
   /** For "letra", `letter` is the character to show. Origin at the centre; about 0.7 m across. */
   createPickup(kind: PickupKind, letter?: string): PickupMesh;
   createZoneScenery(zone: ZoneId): ZoneScenery;
