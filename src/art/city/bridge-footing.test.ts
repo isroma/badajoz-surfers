@@ -84,4 +84,47 @@ describe("city art: what stands by the river stands on solid ground", () => {
     }
     expect(bad.slice(0, 30)).toEqual([]);
   }, 300_000);
+
+  it("no street surface lies over the river unless it is a bridge, and none ramps up to a route deck", async () => {
+    const { city, track, ground, network, deckAt, inSpan } = await world();
+    const { widthOf } = await import("./network");
+    const bridges = city.streets.filter((st) => st.bridge);
+    /** Within a bridge street's carriageway and pavements. */
+    const onBridgeStreet = (x: number, z: number): boolean => bridges.some((st) => {
+      const w = widthOf(st);
+      for (let i = 0; i + 3 < st.pts.length; i += 2) {
+        const ax = st.pts[i]!, az = st.pts[i + 1]!, dx = st.pts[i + 2]! - ax, dz = st.pts[i + 3]! - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        if (Math.hypot(x - ax - dx * t, z - az - dz * t) < w.road / 2 + w.walk + 1) return true;
+      }
+      return false;
+    });
+    network.updateMatrixWorld(true);
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const bad = new Set<string>();
+    network.traverse((m) => {
+      if (!(m instanceof THREE.Mesh) || !["net-road", "net-pavements", "net-casing"].includes(m.name)) return;
+      const geo = m.geometry as THREE.BufferGeometry;
+      const pos = geo.getAttribute("position");
+      const n = geo.index ? geo.index.count : pos.count;
+      for (let k = 0; k + 2 < n; k += 3) {
+        const ix = (q: number): number => (geo.index ? geo.index.getX(q) : q);
+        a.fromBufferAttribute(pos, ix(k)).applyMatrix4(m.matrixWorld);
+        b.fromBufferAttribute(pos, ix(k + 1)).applyMatrix4(m.matrixWorld);
+        c.fromBufferAttribute(pos, ix(k + 2)).applyMatrix4(m.matrixWorld);
+        const x = (a.x + b.x + c.x) / 3, y = (a.y + b.y + c.y) / 3, z = (a.z + b.z + c.z) / 3;
+        if (Math.abs((b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z)) < 1e-4) continue; // vertical faces
+        const pr = track.project(x, z);
+        const at = `${m.name} s=${pr.s.toFixed(0)} lat=${pr.lateral.toFixed(0)}`;
+        if (ground.river.at(x, z) && !onBridgeStreet(x, z)) bad.add(`${at}: over the river`);
+        // beside a route deck a street lies on its own ground (its pavements may stand up to ~2 m
+        // over a steep bank across it: the street follows the ground along its centre line), it
+        // never ramps up towards the deck; under one, well below it
+        const deck = deckAt(pr.s) && Math.abs(pr.lateral) < 60 && !onBridgeStreet(x, z);
+        if (!deck) continue;
+        if (inSpan(x, z) ? y > track.frameAt(pr.s).h - 3 : y - ground.heightAt(x, z) > 2.5) bad.add(`${at}: ${y.toFixed(1)} m, ground ${ground.heightAt(x, z).toFixed(1)}, deck ${track.frameAt(pr.s).h.toFixed(1)}`);
+      }
+    });
+    expect([...bad].slice(0, 30)).toEqual([]);
+  }, 300_000);
 });

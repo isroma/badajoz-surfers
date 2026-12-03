@@ -8,7 +8,7 @@ import type { CityArea } from "../../city/data";
 import { Acc } from "./acc";
 import { PAL } from "../palette";
 import { groundMaterial, terrainMaterial, waterMaterial } from "./cmats";
-import { JUNCTION_EASE, widthOf } from "./network";
+import { JUNCTION_EASE, UNDER_DECK, deckNear, widthOf } from "./network";
 import { ringsOf } from "./roundabouts";
 import { junctionRadius } from "./junctions";
 import type { CityCtx } from "./context";
@@ -177,6 +177,24 @@ export function buildGround(ctx: CityCtx): GroundLayer {
       }
     }
     for (let i = 0; i < nx * nz; i++) if (under[i] && kind[i] !== 2) H[i] = H[i]! - 0.3;
+    // a street passing under a route deck goes below its girder (network.ts): so does the ground
+    // under it (out to a cell beyond the deck, so the street's own ground is not above it there)
+    const boxes = ctx.city.meta.bridges.map((b) => {
+      const box = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let s = b.fromS; s <= b.toS; s += 4) {
+        tr.frameAt(s, f);
+        box[0] = Math.min(box[0]!, f.x - 70); box[1] = Math.min(box[1]!, f.z - 70);
+        box[2] = Math.max(box[2]!, f.x + 70); box[3] = Math.max(box[3]!, f.z + 70);
+      }
+      return box;
+    });
+    for (let i = 0; i < nx * nz; i++) {
+      if (!under[i]) continue;
+      const cx = x0 + (i % nx) * STEP, cz = z0 + Math.floor(i / nx) * STEP;
+      if (!boxes.some((b) => cx > b[0]! && cz > b[1]! && cx < b[2]! && cz < b[3]!)) continue;
+      const dk = deckNear(ctx, cx, cz, STEP * 1.5);
+      if (dk?.under) H[i] = Math.min(H[i]!, dk.h - UNDER_DECK - 0.3);
+    }
     for (const ring of ringsOf(ctx)) {
       const r = { cx: ring.rb.cx, cz: ring.rb.cz, y: Math.min(ring.y, ...ring.samples.map((q) => q[1])) };
       // the junction's disk, and the streets leaving it: they start at the junction's height and
