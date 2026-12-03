@@ -384,8 +384,8 @@ function containers(b: Bag, x: number, y: number, z: number, ry: number): void {
     if (k === 3) {
       // the glass bank: a bell on a straight drum, a lifting knob on top and two round mouths
       // facing the pavement (a bare green dome read as a shrub)
-      b.props.cyl(lx, 0, 0, 0.75, 0.95, c, 10, m);
-      b.props.add(new THREE.SphereGeometry(1, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.Matrix4().makeScale(0.75, 0.5, 0.75).setPosition(lx, 0.95, 0), c, m);
+      b.props.cyl(lx, 0, 0, 0.75, 0.95, c, 8, m);
+      b.props.add(new THREE.SphereGeometry(1, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.Matrix4().makeScale(0.75, 0.5, 0.75).setPosition(lx, 0.95, 0), c, m);
       b.props.cyl(lx, 1.45, 0, 0.09, 0.18, 0x2b2b2b, 6, m);
       for (const ox of [-0.26, 0.26]) b.props.quad(new THREE.Matrix4().makeScale(0.24, 0.24, 1).setPosition(lx + ox, 1.08, 0.72), 0x2b2b2b, m);
     } else {

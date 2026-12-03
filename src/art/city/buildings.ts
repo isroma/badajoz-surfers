@@ -388,7 +388,7 @@ function passageOpenings(upper: P2[], piers: P2[][]): Opening[] {
  * vault joining them (whitewash in shade), and a granite impost round the top of every pier.
  */
 function passageArch(acc: Acc, upper: P2[], piers: P2[][], openings: Opening[], spring: number, yTo: number, st: BuildingStyle): void {
-  const N = 12;
+  const N = 8;
   const granite = c(PAL.granite);
   const impost = granite.clone().multiplyScalar(0.86);
   const vault = c(PAL.whitewash).multiplyScalar(0.72);
