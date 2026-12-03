@@ -100,7 +100,7 @@ export const SPEED_RAMP: readonly (readonly [number, number])[] = [[0, 12], [100
 export const START_SPEED = 12;
 /**
  * Past the ramp the speed approaches SPEED_PLATEAU over SPEED_PLATEAU_SCALE m. (Lap 4's speed
- * sizes the lane tapers and blends, lanes.ts GEOMETRY_LAP: 23.5 + 3 × LAP_SPEED_BONUS keeps it.)
+ * sizes the lane blends, lanes.ts GEOMETRY_LAP: 23.5 + 3 × LAP_SPEED_BONUS keeps it.)
  */
 export const SPEED_PLATEAU = 23.5;
 export const SPEED_PLATEAU_SCALE = 2500;

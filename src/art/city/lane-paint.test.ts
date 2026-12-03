@@ -17,23 +17,18 @@ describe("city art: nothing painted runs inside a runnable lane", () => {
     const { buildRoadChunk } = await import("./road");
     const { buildGuides } = await import("./guides");
     const { buildRoundabout, ringsOf } = await import("./roundabouts");
-    const { laneOffsetAt, merges } = await import("../../game/lanes");
-    const { laneMerges, mergeEdgeAt } = await import("./merges");
+    const { laneOffsetAt, laneWidthAt } = await import("../../game/lanes");
     const city = validateCity(JSON.parse(readFileSync("public/data/city.json", "utf8")));
     const track = createTrack(city);
     const ctx = buildContext(city, track);
     const ts = new TS(track);
     const L = track.lapLength;
-    const never = new Set<string>();
-    for (const m of merges(track)) if (m.s1 - m.s0 < 0.5) never.add(`${m.fromStretch}:${m.lane}`);
     /** The runnable lane band (centre, half width − 0.25) containing (s, l), or null. */
     const laneAt = (s: number, l: number): { c: number; h: number } | null => {
       const lay = track.layoutAt(s);
-      const si = track.stretches.findIndex((st) => s >= st.fromS && s < st.toS);
       for (let k = 0; k < lay.offsets.length; k++) {
-        if (never.has(`${si}:${k}`)) continue;
         const c = laneOffsetAt(track, k, s);
-        const h = (lay.widths[k] ?? 0) / 2 - 0.25;
+        const h = laneWidthAt(track, k, s) / 2 - 0.25;
         if (h > 0 && Math.abs(l - c) < h) return { c, h };
       }
       return null;
@@ -86,12 +81,10 @@ describe("city art: nothing painted runs inside a runnable lane", () => {
           if (ds < 1.0 && dl < 1.0) continue; // give-way dashes, arrow heads, small pieces
           if (dl >= ds) continue; // across the lane: stop / give-way lines
           if (dl >= 0.4 && dl <= 0.6 && ds <= 4.2) continue; // zebra bars (the crossing runs across)
-          if (ds <= 5.2 && Math.abs(cl - lane.c) <= 1.2) continue; // lane-direction and merge arrows
-          // the kerb line of a carriageway (a lane that ends merges across it: a lane change)
+          if (ds <= 5.2 && Math.abs(cl - lane.c) <= 1.2) continue; // lane-direction arrows
+          // the kerb line of a carriageway (a lane blending across it at a boundary)
           const lay = track.layoutAt(cs);
           if (lay.carriageways.some((c) => Math.abs(cl - c.from) < 0.3 || Math.abs(cl - c.to) < 0.3)) continue;
-          // the closing line of a lane that is ending or opening (the merge funnel's edge)
-          if (laneMerges(track).some((mg) => cs > mg.s0 - 1 && cs < mg.s1 + 1 && Math.abs(cl - (mergeEdgeAt(mg, cs) - mg.side * 0.125)) < 0.35)) continue;
           const best = { d: Math.hypot(ds, dl) };
           const ang = (Math.atan2(dl, ds) * 180) / Math.PI;
           const key = `${what}:${Math.round(cs / 5)}`;

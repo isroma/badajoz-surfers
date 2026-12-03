@@ -17,7 +17,7 @@
  * is good: from any lane the runner could reasonably be in, an obvious lane is reachable in time.
  */
 import { OBSTACLE_DEFS, type ObstacleKind } from "../contracts";
-import { followLane, laneOffset, laneOffsetAt, laneOpenAt, type LayoutFn, type MergeTrack } from "./lanes";
+import { laneOffset, laneOffsetAt, type LaneTrack, type LayoutFn } from "./lanes";
 import { laneChangeTime } from "./player";
 import type { ObstacleSpawn } from "./spawns";
 import { footprintOf } from "./traffic";
@@ -37,8 +37,8 @@ const MAX_LANES = 8;
 
 export interface FairnessOptions {
   layout: LayoutFn;
-  /** The real lap's lane geometry (merges, blends) when the layout is the course's. */
-  track: MergeTrack | null;
+  /** The real lap's lane geometry (boundary blends) when the layout is the course's. */
+  track: LaneTrack | null;
   speed: (d: number) => number;
   step?: number;
 }
@@ -109,7 +109,6 @@ function grid(obstacles: readonly Spawnish[], from: number, to: number, opts: Fa
   const n = Math.max(2, Math.ceil((to - d0) / step));
   const lanes = new Int8Array(n);
   const xs = new Float32Array(n * MAX_LANES);
-  const open = new Uint8Array(n * MAX_LANES);
   // Bits per sample and lane: 1 jump, 2 roll, 4 hard.
   const bits = new Uint8Array(n * MAX_LANES);
   for (let i = 0; i < n; i++) {
@@ -119,7 +118,6 @@ function grid(obstacles: readonly Spawnish[], from: number, to: number, opts: Fa
     lanes[i] = m;
     for (let l = 0; l < m; l++) {
       xs[i * MAX_LANES + l] = opts.track ? laneOffsetAt(opts.track, l, d) : laneOffset(lay, l);
-      open[i * MAX_LANES + l] = !opts.track || laneOpenAt(opts.track, l, d) ? 1 : 0;
     }
   }
   /** Calls f for each sample of [a, b] (padded) and lane whose centre is within `half` of x. */
@@ -156,16 +154,16 @@ function grid(obstacles: readonly Spawnish[], from: number, to: number, opts: Fa
   const ground = (i: number, l: number): boolean => {
     const k = i * MAX_LANES + l;
     const b = bits[k]!;
-    return open[k] === 1 && roofs[k] !== 1 && (b & 4) === 0 && b !== 3;
+    return roofs[k] !== 1 && (b & 4) === 0 && b !== 3;
   };
   const pass = (i: number, l: number): boolean => {
     const k = i * MAX_LANES + l;
     // On a roof and coming back down: nothing else at all in the lane.
-    return roofs[k] !== 0 ? open[k] === 1 && bits[k] === 0 : ground(i, l);
+    return roofs[k] !== 0 ? bits[k] === 0 : ground(i, l);
   };
   const free = (i: number, l: number): boolean => {
     const k = i * MAX_LANES + l;
-    return open[k] === 1 && bits[k] === 0 && roofs[k] !== 1;
+    return bits[k] === 0 && roofs[k] !== 1;
   };
   const roof = (i: number, l: number): boolean => roofs[i * MAX_LANES + l] === 1;
   return { n, d0, step, lanes, xs, pass, free, roof, ground };
@@ -234,8 +232,8 @@ export function unfairPoints(obstacles: readonly Spawnish[], from: number, to: n
     const same = lanes[i] === lanes[i + 1] && opts.layout(d) === opts.layout(d + step);
     for (let l = 0; l < lanes[i]!; l++) {
       let j: number;
-      if (same) j = l;
-      else if (opts.track) j = followLane(opts.track, l, d, d + step) ?? -1;
+      // (the real lap: always three lanes, lane l continues as lane l)
+      if (same || opts.track) j = l;
       else {
         // Nearest lane of the next layout.
         const x = xs[i * MAX_LANES + l]!;

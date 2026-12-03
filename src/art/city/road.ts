@@ -11,8 +11,8 @@ import { Bag, TS, samples } from "./bag";
 import { SURFACE_COLOUR, flatMaterial, groundMaterial, paintMaterial, solidGroundMaterial } from "./cmats";
 import type { CityCtx } from "./context";
 import { hash01 } from "./shared";
-import { laneOffsetAt, merges as engineMerges } from "../../game/lanes";
-import { clipOutsideJunctions, inRingFootprint, onAnyCarriageway } from "./roundabouts";
+import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
+import { clipOutsideJunctions, inRingFootprint } from "./roundabouts";
 import { junctionRadius, junctionRingAt } from "./junctions";
 import { GROUND_SCALE, type GroundName } from "./textures";
 import { PAL } from "../palette";
@@ -220,13 +220,18 @@ class RoadPainter {
     return this.ts.track.layoutAt(s).carriageways.find((c) => l >= c.from - 0.01 && l <= c.to + 0.01) ?? null;
   }
 
-  paint(s0: number, s1: number, l0In: number, l1In: number, col = WHITE, yIn: number | ((s: number) => number) = 0.006): void {
+  /** Paint between laterals l0 < l1 (numbers, or functions of s: lanes blending at a boundary). */
+  paint(s0: number, s1: number, l0In: number | ((s: number) => number), l1In: number | ((s: number) => number), col = WHITE, yIn: number | ((s: number) => number) = 0.006): void {
     const Yp = typeof yIn === "number" ? () => yIn : yIn;
+    const L0 = typeof l0In === "number" ? () => l0In : l0In;
+    const L1 = typeof l1In === "number" ? () => l1In : l1In;
+    const varying = typeof l0In !== "number" || typeof l1In !== "number";
     const acc = this.bag.acc(paintMaterial());
-    const ss = samples(s0, s1, 2);
+    const ss = samples(s0, s1, varying ? 1 : 2);
     for (let i = 0; i + 1 < ss.length; i++) {
-      let l0 = l0In;
-      let l1 = l1In;
+      const sm = (ss[i]! + ss[i + 1]!) / 2;
+      let l0 = L0(sm);
+      let l1 = L1(sm);
       if (this.roadOnly) {
         const mid = (l0 + l1) / 2;
         const c0 = this.cwAt(ss[i]!, mid);
@@ -246,10 +251,12 @@ class RoadPainter {
           continue;
         }
       }
-      const a = this.ts.p(ss[i]!, l0, Yp(ss[i]!), this.a);
-      const b = this.ts.p(ss[i]!, l1, Yp(ss[i]!), this.b);
-      const c = this.ts.p(ss[i + 1]!, l1, Yp(ss[i + 1]!), this.c);
-      const d = this.ts.p(ss[i + 1]!, l0, Yp(ss[i + 1]!), this.d);
+      // (laterals that vary along s: each end at its own value, unless clipped above)
+      const whole = varying && l0 === L0(sm) && l1 === L1(sm);
+      const a = this.ts.p(ss[i]!, whole ? L0(ss[i]!) : l0, Yp(ss[i]!), this.a);
+      const b = this.ts.p(ss[i]!, whole ? L1(ss[i]!) : l1, Yp(ss[i]!), this.b);
+      const c = this.ts.p(ss[i + 1]!, whole ? L1(ss[i + 1]!) : l1, Yp(ss[i + 1]!), this.c);
+      const d = this.ts.p(ss[i + 1]!, whole ? L0(ss[i + 1]!) : l0, Yp(ss[i + 1]!), this.d);
       if (this.stopAtJunction === "square" && this.exclude !== null && [a, b, c, d].some((q) => this.exclude!(q.x, q.z, 0))) continue;
       if (this.stopAtJunction === "clip" && this.ctxRef && this.exclude !== null && [a, b, c, d].some((q) => this.exclude!(q.x, q.z, 0.5))) {
         // stop exactly at the junction's domain circle
@@ -290,10 +297,15 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** Stretches overlapping [s0, s1). */
 function piecesOf(ctx: CityCtx, s0: number, s1: number): { a: number; b: number; st: TrackStretch }[] {
   const out: { a: number; b: number; st: TrackStretch }[] = [];
+  // (pieces also end where a deck begins or ends: a piece is drawn as a bridge only when all of it
+  // is on the deck, so one spanning the deck's end would draw its first metres as a street)
+  const cuts = ctx.city.meta.bridges.flatMap((bq) => [bq.fromS - 1, bq.toS + 1]);
   for (const st of ctx.track.stretches) {
     const a = Math.max(s0, st.fromS);
     const b = Math.min(s1, st.toS);
-    if (b - a > 0.01) out.push({ a, b, st });
+    if (b - a <= 0.01) continue;
+    const at = [a, ...cuts.filter((c) => c > a + 0.5 && c < b - 0.5).sort((p, q) => p - q), b];
+    for (let i = 0; i + 1 < at.length; i++) out.push({ a: at[i]!, b: at[i + 1]!, st });
   }
   return out;
 }
@@ -371,7 +383,7 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
     const surfMat = groundMaterial(surf);
     const [lo, hi] = innerExtents(lay);
     // ease strip edges over TRANSITION m after a stretch boundary when the previous layout has the
-    // same strips (lane tapers instead of steps); E(get) turns a layout edge into a function of s
+    // same strips (eased instead of steps); E(get) turns a layout edge into a function of s
     // stretch boundaries blend like the engine's lanes (laneOffsetAt): a smoothstep over
     // TRANSITION m centred on the boundary, when the neighbouring layout has the same strips
     const prev = ctx.track.layoutAt(st.fromS - 0.5);
@@ -591,22 +603,22 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
     const x = (lay.offsets[i]! + lay.widths[i]! / 2 + lay.offsets[j]! - lay.widths[j]! / 2) / 2;
     const inCw = lay.carriageways.some((c) => x > c.from + 0.3 && x < c.to - 0.3);
     if (!inCw) continue;
-    // a divider never runs inside a lane: not where the two lanes are merging (the engine's
-    // laneOffsetAt brings them together), and the lanes' own edges decide where it is
+    // a divider never runs inside a lane: the lanes' own edges (the engine's laneOffsetAt)
+    // decide where it is
     const span = (p0: number, p1: number, l0: number, l1: number): void => {
       for (let q = p0; q < p1 - 1e-6; q += 1) {
         const q1 = Math.min(p1, q + 1);
         const m = (q + q1) / 2;
         const oi = laneOffsetAt(ctx.track, i, m);
         const oj = laneOffsetAt(ctx.track, j, m);
-        // overlapping lanes: skip while one of them is merging/opening (the engine's taper), or
-        // when they overlap a lot; a small overlap where widths change keeps the line continuous
+        // overlapping lanes (a blend squeezing them): skip; a small overlap where widths change
+        // keeps the line continuous
         const overlap = (lay.widths[i]! + lay.widths[j]!) / 2 - Math.abs(oj - oi);
-        if (overlap > 0.3 || (overlap > 0.05 && (mergingAt(ctx, i, m) || mergingAt(ctx, j, m)))) continue;
+        if (overlap > 0.3) continue;
         const dx = (oi + lay.widths[i]! / 2 + oj - lay.widths[j]! / 2) / 2 - x;
         // nor where the line would fall inside a third lane (lanes re-ordering at a stretch boundary)
         const lc = (l0 + l1) / 2 + dx;
-        if (lay.offsets.some((_, k) => k !== i && k !== j && Math.abs(lc - laneOffsetAt(ctx.track, k, m)) < lay.widths[k]! / 2 - 0.2)) continue;
+        if (lay.offsets.some((_, k) => k !== i && k !== j && Math.abs(lc - laneOffsetAt(ctx.track, k, m)) < laneWidthAt(ctx.track, k, m) / 2 - 0.2)) continue;
         // nor across a zebra: lane paint stops half a metre either side of the crossing
         if (zebras.some((z) => q < z.s + ZEBRA_HALF + 0.5 && q1 > z.s - ZEBRA_HALF - 0.5 && lc > z.from && lc < z.to)) continue;
         P.paint(q, q1, l0 + dx, l1 + dx);
@@ -759,7 +771,6 @@ function arrow(P: RoadPainter, s: number, l: number, dir: 1 | -1 = 1): void {
 }
 
 const RUN = new THREE.Color(PAL.runnable);
-const RUN_EDGE = new THREE.Color(PAL.runnable).multiplyScalar(0.82);
 const OFF = new THREE.Color(PAL.roadOff);
 /** The off-road tint lies under the markings (they are drawn at 6 mm). */
 const TINT_Y = 0.003;
@@ -767,25 +778,22 @@ const HEDGE = PAL.trees[2];
 
 /**
  * Make the runnable surface unmistakable (docs/design.md): runnable sidewalk / median /
- * pedestrian lanes in the path colour with a subtle edge line; carriageway not covered by any
- * lane in the "off" road tint; a red edge on oncoming lanes; railings where non-runnable pavement
- * continues beyond the runnable edge; hedges on medians the runner cannot use. (The runner's own
- * lanes all carry oncoming traffic: no red edge marks them any more; a solid double line separates
- * them from the other direction's lanes of a two-way street.)
+ * pedestrian lanes in the path colour (where the engine's lanes really are, blending across
+ * boundaries); carriageway not covered by any lane in the "off" road tint; hedges on medians the
+ * runner cannot use. The edges of the runnable area and the lines between path lanes are the
+ * borders module's (borders.ts).
  */
 function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: boolean, ss: number[], planted: boolean, bridge: boolean): void {
   const lanes = lay.offsets.map((o, i) => ({ from: o - lay.widths[i]! / 2, to: o + lay.widths[i]! / 2, kind: lay.kinds[i] as string, flow: lay.flow[i]! }));
-  // runnable path lanes
+  // runnable path lanes in the runnable colour on every surface, pedestrian streets included (the
+  // rest of the floor to the walls stays in pavement colour)
   P.offRoad = true;
-  // lanes in the runnable colour on every surface, pedestrian streets included (the rest of the
-  // floor to the walls stays in pavement colour)
   const yRun = ped ? 0.045 : FLUSH + 0.045;
-  for (const l of lanes) {
-    if (l.kind === "road") continue;
-    P.paint(a, b, l.from, l.to, RUN, yRun);
-    P.paint(a, b, l.from, l.from + 0.07, RUN_EDGE, yRun + 0.005);
-    P.paint(a, b, l.to - 0.07, l.to, RUN_EDGE, yRun + 0.005);
-  }
+  const tr = P.ts.track;
+  lay.kinds.forEach((kind, k) => {
+    if (kind === "road") return;
+    P.paint(a, b, (s) => laneOffsetAt(tr, k, s) - laneWidthAt(tr, k, s) / 2, (s) => laneOffsetAt(tr, k, s) + laneWidthAt(tr, k, s) / 2, RUN, yRun);
+  });
   P.offRoad = false;
   // carriageway the runner cannot use (the tint follows the straight kerbs: it stops square before a junction)
   P.stopAtJunction = "square";
@@ -800,25 +808,8 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
     }
   }
   P.stopAtJunction = false;
-  // separation: railing beyond the runnable edge where more (non-runnable) pavement continues
   const p = P.bag.props;
   const m = flatMaterial();
-  for (const side of [1, -1] as const) {
-    const edge = side > 0 ? lay.right : lay.left;
-    const pave = lay.sidewalks.some((w) => (side > 0 ? w.to > edge + 0.8 : w.from < edge - 0.8));
-    // (on bridges too: the walkway beside the runner reads as fenced off)
-    if (!pave || ped) continue;
-    for (let k = 0; k + 1 < ss.length; k += 1) {
-      const s0 = ss[k]!;
-      const s1 = ss[k + 1]!;
-      const AB = P.outsideJunctions(P.ts.p(s0, edge + side * 0.15, KERB), P.ts.p(s1, edge + side * 0.15, KERB));
-      if (!AB) continue; // the junction's own ground
-      const [A, B] = AB;
-      if (P.ctxRef && (onAnyCarriageway(P.ctxRef, A.x, A.z, 0.1) || onAnyCarriageway(P.ctxRef, B.x, B.z, 0.1))) continue; // never on a road
-      p.beam([A.x, A.y + 0.9, A.z], [B.x, B.y + 0.9, B.z], 0.06, PAL.darkGrey, m);
-      if (k % 2 === 0) p.beam([A.x, A.y, A.z], [A.x, A.y + 0.92, A.z], 0.06, PAL.darkGrey, m);
-    }
-  }
   // carriageways nobody runs on (the far side of an avenue): a hedge along their edge facing the route
   // (not on a bridge deck: Puente Real's median is its cable plane, nothing grows there)
   for (const c of bridge ? [] : lay.carriageways) {
@@ -854,13 +845,4 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
     }
   }
   void b;
-}
-
-const mergeCache = new WeakMap<object, readonly { s0: number; s1: number; fromStretch: number; lane: number; into: number }[]>();
-/** Lane k of the stretch at s is in one of the engine's tapers (as the ending lane or its target). */
-function mergingAt(ctx: CityCtx, k: number, s: number): boolean {
-  let ms = mergeCache.get(ctx.track);
-  if (!ms) mergeCache.set(ctx.track, (ms = engineMerges(ctx.track)));
-  // any taper here moves the lanes: be conservative about which index it names across stretches
-  return ms.some((m) => s > m.s0 - 4 && s < m.s1 + 4 && (m.lane === k || m.into === k || m.lane === k + 1 || m.lane === k - 1));
 }

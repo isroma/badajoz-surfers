@@ -27,12 +27,16 @@ describe("the real course", () => {
     // Real zone lengths in the zone definitions handed to the shell.
     const z = zoneAt((zoneOf("valdepasillas").fromS + zoneOf("valdepasillas").toS) / 2);
     expect(z.zone.length).toBeCloseTo(z.end - z.start, 6);
-    // The bridge: the footpath and the two oncoming lanes; the old town: a narrow two-lane street.
+    // The bridge: the footpath and the two oncoming lanes; the old town: three narrow lanes, no traffic.
     expect(layoutAt(m.pylon + 40).offsets.length).toBe(3);
     expect(layoutAt(m.pylon + 40).flow).toEqual([0, -1, -1]);
     const old = zoneOf("casco-antiguo");
     let narrow = 0;
-    for (let s = old.fromS; s < old.toS; s += 5) if (layoutAt(s).offsets.length === 2) narrow++;
+    for (let s = old.fromS; s < old.toS; s += 5) {
+      const l = layoutAt(s);
+      expect(l.offsets.length).toBe(3);
+      if (l.flow.every((f) => f === 0) && Math.max(...(l.widths ?? [])) < 2) narrow++;
+    }
     expect(narrow).toBeGreaterThan(10);
   });
 

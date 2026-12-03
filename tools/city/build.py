@@ -783,6 +783,36 @@ def build_medians(secs: list[dict], osm: OSM, geo: Geo, route: Route, trees: np.
         sec["medianTrees"] = ntree
 
 
+RUN_LANES = 3
+# A median this wide (kerb to kerb, m) carries a runnable strip beside our kerb.
+MEDIAN_LANE_MIN = 3.0
+
+
+def run_lanes(sec: dict) -> list[str]:
+    """The runner's three lanes on a section, left to right (issue #47): always three.
+
+    Car lanes the runner may use are ours (and, on a two-way street, the other direction's next to
+    ours); pavement makes up the rest: 3+ car lanes → three car lanes, 2 → the kerb-side pavement
+    + 2, 1 → a pavement either side (on a dual road the median strip is the right-hand one).
+    Roundabout rings keep the approach's pavement + two ring lanes; pedestrian ways three
+    pedestrian lanes. The game places them between the real walls (src/city/lanes.ts, walls.ts).
+    """
+    if sec["pedestrian"] or sec["lanes"] == 0 or sec["highway"] in PEDESTRIAN:
+        return ["pedestrian"] * RUN_LANES
+    if sec["roundabout"]:
+        return ["sidewalk", "road", "road"]
+    two_way = not sec["oneway"] and not sec["dual"]
+    cars = min(max(2, min(sec["lanes"], 4)) if two_way else max(1, sec["lanes"]), RUN_LANES)
+    if cars == 3:
+        return ["road"] * 3
+    if cars == 2:
+        return ["sidewalk", "road", "road"]
+    if sec["dual"]:
+        median_ok = (sec["medianWidth"] or 0) >= MEDIAN_LANE_MIN and sec["medianKind"] not in ("barrier", "cable-plane")
+        return ["sidewalk", "road", "median"] if median_ok else ["sidewalk", "sidewalk", "road"]
+    return ["sidewalk", "road", "sidewalk"]
+
+
 def build_zones(sections: list[dict], route: Route) -> list[dict]:
     def first(pred, after=0.0):
         for s in sections:
@@ -1267,6 +1297,8 @@ def main() -> None:
     streets = build_streets(osm, geo, route, set(int(w) for w in rmeta["raw"].ways))
     trees, tree_stats = build_trees(osm, geo, route, dsm, dtm, ndvi, polys, half, water, dsm_off, green)
     build_medians(secs, osm, geo, route, np.asarray(trees, float))
+    for sec in secs:
+        sec["runLanes"] = run_lanes(sec)
     furniture = build_furniture(osm, geo, route)
     pois = build_pois(osm, geo, route)
     junctions = build_junctions(osm, geo, route, rmeta["raw"], secs)

@@ -474,8 +474,6 @@ if (root) {
         game.emit({ type: "word-complete" });
         game.emit({ type: "near-miss" });
         if (params.get("horn") === "1") game.emit({ type: "horn", obstacle: "coche", ahead: 40 });
-        const lane = params.get("lane");
-        if (lane === "left" || lane === "right") game.emit({ type: "lane-ends", side: lane });
       }, Number(params.get("delay") ?? 3000));
       break;
     case "countdown":

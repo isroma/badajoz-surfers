@@ -5,8 +5,8 @@
  * Lanes are indices into the lane layout at the runner's distance (see lanes.ts). The runner's
  * lateral position is `laneX(lane, p) + drift + changeOffset`:
  * - `laneX` is the lane's own centre, a continuous function of the distance (on the real lap it
- *   blends across layout boundaries and tapers into the merge target where a lane ends, see
- *   lanes.ts `laneOffsetAt`), so the street changing under the runner carries them smoothly;
+ *   blends across layout boundaries, see lanes.ts `laneOffsetAt`), so the street changing under
+ *   the runner carries them smoothly;
  * - `changeOffset` is the only thing lane-change input animates: a remap never blocks, queues or
  *   re-times a lane change;
  * - `drift` only absorbs a jump of a layout that is not continuous (test layouts without a track):
@@ -49,14 +49,11 @@ export interface PlayerWorld {
   ceiling(x: number, halfWidth: number, p: number, feetY: number, standHeight: number): boolean;
   /**
    * Continuous lane geometry (the real lap): the lateral centre of `lane` (index in layout(p)) at
-   * p, the index `lane` (in layout(fromS)) has at toS (undefined: cannot follow it), and whether
-   * the lane is still there (not merged away). Without them the layout's offsets are used.
+   * p, and the index `lane` (in layout(fromS)) has at toS (undefined: cannot follow it). Without
+   * them the layout's offsets are used.
    */
   laneX?(lane: number, p: number): number;
   followLane?(fromS: number, toS: number, lane: number): number | undefined;
-  laneOpen?(lane: number, p: number): boolean;
-  /** Is the lane still offered (not past the midpoint of its taper: the HUD hides it)? */
-  laneShown?(lane: number, p: number): boolean;
 }
 
 export interface PlayerState {
@@ -125,7 +122,7 @@ export interface StepEvents {
   /** Tried to change lanes past the edge of the road (no lane there): -1 left, 1 right. */
   edgeBump: boolean;
   bumpDir: number;
-  /** The lane index changed under the runner (a layout boundary or a completed merge). */
+  /** The lane index changed under the runner (a layout boundary). */
   laneRemapped: boolean;
 }
 
@@ -205,20 +202,14 @@ function moveTo(s: PlayerState, layout: LaneLayout, lane: number, world: PlayerW
   s.laneDur = laneChangeTime(s.changeFrom);
 }
 
-/** The nearest lane in direction `dir` that is still there, or `from` when there is none. */
-function neighbour(s: PlayerState, layout: LaneLayout, dir: number, world: PlayerWorld | null): number {
-  const n = layout.offsets.length;
-  for (let l = s.lane + dir; l >= 0 && l < n; l += dir) {
-    if (world?.laneOpen && !world.laneOpen(l, s.p)) continue;
-    // A lane past the midpoint of its taper is not offered (it is closing): an edge bump.
-    if (world?.laneShown && !world.laneShown(l, s.p)) continue;
-    return l;
-  }
-  return s.lane;
+/** The next lane in direction `dir`, or the runner's own when there is none. */
+function neighbour(s: PlayerState, layout: LaneLayout, dir: number): number {
+  const l = s.lane + dir;
+  return l >= 0 && l < layout.offsets.length ? l : s.lane;
 }
 
 function startLaneChange(s: PlayerState, dir: number, layout: LaneLayout, ev: StepEvents, world: PlayerWorld | null): void {
-  const target = neighbour(s, layout, dir, world);
+  const target = neighbour(s, layout, dir);
   // Carried by the stork, no hops across a non-runnable median (bridge cables live there).
   const across = Math.abs(laneXOf(world, layout, target, s.p) - laneXOf(world, layout, s.lane, s.p)) > MEDIAN_GAP;
   if (target === s.lane || (s.carried && across)) {
@@ -249,7 +240,6 @@ export function isChangingLane(s: PlayerState): boolean {
 /** A side stumble: go back to the lane we came from. */
 export function bounceBack(s: PlayerState, layout: LaneLayout = layoutAt(s.p), world: PlayerWorld | null = null): void {
   let back = Math.max(0, Math.min(layout.offsets.length - 1, s.prevLane));
-  if (world?.laneOpen && !world.laneOpen(back, s.p)) back = s.lane;
   moveTo(s, layout, back, world);
   s.queuedDir = 0;
 }
@@ -276,8 +266,8 @@ export function prevRunnerBox(s: PlayerState, out: Aabb): Aabb {
 
 /**
  * After moving from s.pp to s.p: keep `lane` (and `prevLane`) indexing the layout at s.p. With the
- * world's continuous geometry the lane is followed through the road's lane map and completed
- * merges and nothing else changes; otherwise (test layouts) the nearest lane of the same kind and
+ * world's continuous geometry the lane is followed through the boundaries and nothing else
+ * changes; otherwise (test layouts) the nearest lane of the same kind and
  * flow is taken and the jump becomes drift.
  */
 function followStreet(s: PlayerState, before: LaneLayout, world: PlayerWorld, ev: StepEvents): void {

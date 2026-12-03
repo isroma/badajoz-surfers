@@ -11,7 +11,7 @@
  * curvature = dθ/ds signed, + when turning towards the runner's right.
  */
 import type { CityData, CityMarks, CityMeta, CityRoundabout, CitySection, ZoneId } from "./data";
-import { buildStretches, mapLanes, mapLanesInOrder, ringLayoutFromData, type LaneLayout, type LaneTransition } from "./lanes";
+import { buildStretches, ringLayoutFromData, type LaneLayout, type LaneTransition } from "./lanes";
 import { findTurns, TURN_LOOKAHEAD, type Turn } from "./turns";
 import { computeWalls, fitStretches, type Pinch, type Walls } from "./walls";
 
@@ -81,14 +81,9 @@ export interface Track {
   stretchIndexAt(s: number): number;
   /**
    * Every stretch boundary where the layout changes (including the lap seam if it does), in s
-   * order: which lane continues into which, which end, which begin.
+   * order. Lane i always continues as lane i (there are always three).
    */
   readonly transitions: readonly LaneTransition[];
-  /**
-   * Distance from s to where lane `laneIndex` (index in layoutAt(s)) ends, following it through
-   * transitions; null if it continues for at least LANE_END_LOOKAHEAD m.
-   */
-  laneEndsAhead(s: number, laneIndex: number): number | null;
   /** Named s positions along the lap (city.meta.marks). */
   readonly marks: CityMarks;
   /** Where s = 0 is in the frame (city.meta.start); the frame origin is NOT the start. */
@@ -106,9 +101,6 @@ export interface Track {
   /** Measured route noise and the smoothing passes it triggered. */
   readonly smoothing: { readonly chordNoise: number; readonly passes: number };
 }
-
-/** laneEndsAhead looks this far. */
-export const LANE_END_LOOKAHEAD = 400;
 
 /** Search half-window (m) for project() with a hint. */
 export const PROJECT_WINDOW = 80;
@@ -389,50 +381,18 @@ export function createTrack(city: CityData): Track {
   const sectionAt = (s: number): CitySection => sections[floorIndex(secFrom, wrap(s))]!;
   const streetNameAt = (s: number): string | null => sectionAt(s).name;
 
-  // Transitions after each stretch (null when the next stretch has the same layout).
+  // Transitions: every boundary where the layout changes; lane i continues as lane i.
   const NS = stretches.length;
-  const after: (LaneTransition | null)[] = [];
   const transitions: LaneTransition[] = [];
   for (let i = 0; i < NS; i++) {
     const j = (i + 1) % NS;
     const a = stretches[i]!.layout;
     const b = stretches[j]!.layout;
-    if (a === b) {
-      after.push(null);
-      continue;
-    }
-    // Ring boundaries: lanes continue 1:1 in order from the kerb; elsewhere the id/nearest rules.
-    const ringEdge = isRing(stretches[i]!.section) || isRing(stretches[j]!.section);
-    let map: (number | null)[];
-    let begins: number[];
-    if (ringEdge) {
-      map = mapLanesInOrder(a, b);
-      const taken = new Set(map.filter((x): x is number => x !== null));
-      begins = b.ids.map((_, k) => k).filter((k) => !taken.has(k));
-    } else ({ map, begins } = mapLanes(a, b));
-    const flowChanges = map.flatMap((k, li) => (k !== null && b.flow[k] !== a.flow[li] ? [li] : []));
-    const t: LaneTransition = { s: j === 0 ? 0 : stretches[j]!.fromS, fromIndex: i, toIndex: j, map, begins, flowChanges };
-    after.push(t);
-    transitions.push(t);
+    if (a === b) continue;
+    const flowChanges = a.flow.flatMap((f, k) => (b.flow[k] !== f ? [k] : []));
+    transitions.push({ s: j === 0 ? 0 : stretches[j]!.fromS, fromIndex: i, toIndex: j, flowChanges });
   }
   transitions.sort((x, y) => x.s - y.s);
-
-  function laneEndsAhead(s: number, laneIndex: number): number | null {
-    let i = stretchIndexAt(s);
-    let lane: number | null = laneIndex;
-    if (laneIndex < 0 || laneIndex >= stretches[i]!.layout.offsets.length) return 0;
-    let dist = stretches[i]!.toS - wrap(s);
-    for (let guard = 0; guard <= NS && dist < LANE_END_LOOKAHEAD; guard++) {
-      const t = after[i];
-      if (t) {
-        lane = t.map[lane] ?? null;
-        if (lane === null) return dist;
-      }
-      i = (i + 1) % NS;
-      dist += stretches[i]!.toS - stretches[i]!.fromS;
-    }
-    return null;
-  }
 
   const roundabouts: TrackRoundabout[] = (city.roundabouts ?? []).map((rb) => ({
     ...rb,
@@ -481,7 +441,6 @@ export function createTrack(city: CityData): Track {
     start: city.meta.start,
     walls,
     pinches,
-    laneEndsAhead,
     turns,
     turnAhead,
   };

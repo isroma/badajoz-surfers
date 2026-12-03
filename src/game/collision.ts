@@ -9,7 +9,7 @@
  */
 import { OBSTACLE_DEFS, type ObstacleKind } from "../contracts";
 import { getCourse } from "./course";
-import { followLane, laneOffset, laneOffsetAt, laneOpenAt, laneShownAt, layoutAt, type LaneLayout, type LayoutFn } from "./lanes";
+import { laneOffset, laneOffsetAt, layoutAt, type LaneLayout, type LayoutFn } from "./lanes";
 import type { ObstacleSpawn } from "./spawns";
 import { obstacleCentre } from "./spawns";
 import type { PlayerWorld, SurfaceHit } from "./player";
@@ -122,19 +122,9 @@ export class BoxSet implements PlayerWorld {
     return track ? laneOffsetAt(track, lane, p) : laneOffset(this.layoutFn(p), lane);
   }
 
-  followLane(fromS: number, toS: number, lane: number): number | undefined {
-    const track = this.track();
-    return track ? followLane(track, lane, fromS, toS) : undefined;
-  }
-
-  laneOpen(lane: number, p: number): boolean {
-    const track = this.track();
-    return track ? laneOpenAt(track, lane, p) : true;
-  }
-
-  laneShown(lane: number, p: number): boolean {
-    const track = this.track();
-    return track ? laneShownAt(track, lane, p) : true;
+  /** On the real lap a lane is the same lane on every stretch (always three). */
+  followLane(_fromS: number, _toS: number, lane: number): number | undefined {
+    return this.track() ? lane : undefined;
   }
 
   setSpawns(spawns: readonly ObstacleSpawn[]): void {

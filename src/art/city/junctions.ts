@@ -25,7 +25,7 @@
 import type { CityRoundabout, CityRoundaboutArm } from "../../city/data";
 import type { CityCtx } from "./context";
 import { newFrame, type LaneLayout } from "./track";
-import { laneOffsetAt, merges as engineMerges } from "../../game/lanes";
+import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { widthOf } from "./network";
 import { pavementOuter } from "./road";
 
@@ -404,8 +404,6 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
   const sA = rb.passFromS - 40;
   const sB = rb.passFromS + len + 40;
   const sMid = rb.passFromS + len / 2;
-  const never = new Set<string>();
-  for (const mg of engineMerges(tr)) if (mg.s1 - mg.s0 < 0.5) never.add(`${mg.fromStretch}:${mg.lane}`);
   const f = newFrame();
   const S: Sample[] = [];
   // on the ring itself the pavement is the ring's own (round the closed carriageway), not the
@@ -423,9 +421,8 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     const runRoad: [number, number][] = [];
     const run: [number, number][] = [];
     lay.offsets.forEach((_, k) => {
-      if (never.has(`${si}:${k}`)) return;
       const o = laneOffsetAt(tr, k, w);
-      const hw = (lay.widths[k] ?? 3) / 2;
+      const hw = laneWidthAt(tr, k, w) / 2;
       (lay.kinds[k] === "road" ? runRoad : run).push([o - hw, o + hw]);
     });
     // runnable sidewalks are flush lanes over their whole strip
@@ -751,6 +748,9 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     // (beyond the domain circle too: the mesh is clipped to the circle exactly afterwards)
     if (fRunRoad.at(x, z) <= 0) return SURF.ROAD;
     if (d < rb.rInner) return SURF.ISLAND;
+    // the ground under a path lane is what it really is: a carriageway stays asphalt where a
+    // pavement lane blends across it (issue #47; the borders carry "runnable" there)
+    if ((fC.at(x, z) <= 0 || d < rb.rOuter) && oGreen.at(x, z) > 0 && oHard.at(x, z) > 0) return SURF.ROAD;
     if (fRun.at(x, z) <= 0) return SURF.RUN;
     if (oGreen.at(x, z) <= 0) return SURF.GREEN;
     if (oHard.at(x, z) <= 0) return SURF.HARD;

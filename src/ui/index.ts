@@ -441,11 +441,6 @@ export function createShell(root: HTMLElement): ShellWithCity {
       turnFromEvent = eventTurn(fin(lastHud?.distance ?? 0), loose as Parameters<typeof eventTurn>[1]);
       return;
     }
-    // `lane-ends` ({ side: the side to move to }): an immediate arrow chip by the turn hint.
-    if (loose.type === "lane-ends") {
-      hud.laneEnds(loose.side === "left" ? "left" : "right");
-      return;
-    }
     switch (e.type) {
       case "state":
         if (e.state !== state) applyState(e.state);

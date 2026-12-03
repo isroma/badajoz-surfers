@@ -1521,26 +1521,6 @@ kbd {
   color: var(--sun);
 }
 
-/* Lane ends: an immediate warning chip by the turn hint */
-.lane-chip {
-  display: none;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.35rem 1rem;
-  border-radius: var(--r-pill);
-  background: var(--danger);
-  color: var(--white);
-  font-size: var(--fs-s);
-  font-weight: var(--w-title);
-}
-.lane-chip.show {
-  display: flex;
-}
-.lane-arrow {
-  font-size: var(--fs-l);
-  line-height: 1;
-}
-
 /* Score */
 .hud-tr {
   position: absolute;
