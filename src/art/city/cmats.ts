@@ -1,12 +1,13 @@
 /**
- * City materials in the toon style of docs/design.md: a handful of shared Lambert materials (cel
- * shaded by ../toon/shading.ts) coloured through vertex colours. No PBR, no environment maps, no
- * shadow maps. The only textures are the window sheet and the text atlas (signs, plaques).
+ * City materials in the faceted style of docs/design.md: a handful of shared Lambert materials
+ * (faceted light from ../toon/shading.ts, per-face normals) coloured through vertex colours, the
+ * ground ones with paving patterns (./paving.ts). No PBR, no environment maps. The only textures are the window sheet and the text atlas (signs, plaques).
  */
 import * as THREE from "three";
 import { PAL } from "../palette";
 import { LOD_VERTEX, LOD_VERTEX_PARS, SWAY_VERTEX, SWAY_VERTEX_PARS, U, tagMat } from "./shared";
 import type { GroundName } from "./textures";
+import { withPaving } from "./paving";
 
 const cache = new Map<string, THREE.Material>();
 function cached<T extends THREE.Material>(key: string, make: () => T): T {
@@ -23,19 +24,19 @@ export function allCityMaterials(): THREE.Material[] {
   return [...cache.values()];
 }
 
-/** The one flat material: Lambert, vertex colours. */
+/** The one flat material: Lambert, vertex colours, faceted (per-face normals); casts the sun's shadow. */
 export function flatMaterial(): THREE.MeshLambertMaterial {
-  return cached("flat", () => tagMat(new THREE.MeshLambertMaterial({ vertexColors: true }), false));
+  return cached("flat", () => tagMat(withPaving(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })), true));
 }
 
 /** Flat, drawn over the ground with a polygon offset (road paint, decals). */
 export function paintMaterial(): THREE.MeshLambertMaterial {
-  return cached("paint", () => tagMat(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), false));
+  return cached("paint", () => tagMat(withPaving(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 })), false));
 }
 
 /** Flat vertex-coloured material drawn over the ground with a polygon offset (level 1..3). */
 export function decalMaterial(level: number): THREE.MeshLambertMaterial {
-  return cached(`decal-${level}`, () => tagMat(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -level, polygonOffsetUnits: -level * 2 }), false));
+  return cached(`decal-${level}`, () => tagMat(withPaving(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: -level, polygonOffsetUnits: -level * 2 })), false));
 }
 
 /** Surface colours of the road-side strips (the old textured surfaces map onto the palette). */
@@ -99,7 +100,7 @@ export function lightPoolMaterial(): THREE.MeshBasicMaterial {
 
 // ---------------------------------------------------------------------------------------------
 // Windows: one shared texture, 4 x 4 cells (u = bays / 4, v = floors / 4; one bay x one floor
-// each). It multiplies the wall colour, so white is the wall itself. Drawn the toon way: a dark
+// each). It multiplies the wall colour, so white is the wall itself. Drawn crisply: a dark
 // reveal (the ink line of the opening), dark glass with one light reflection, a white sill, and
 // the persianas (roller blinds) every Badajoz block has, down to different heights; some cells
 // are a balcony door with a forged rail, a few have green shutters. The emissive map lights about
@@ -237,8 +238,9 @@ export function windowsMaterial(): THREE.MeshLambertMaterial {
       t.minFilter = THREE.LinearMipmapLinearFilter;
       t.magFilter = THREE.LinearFilter;
     }
-    const m = new THREE.MeshLambertMaterial({ map, vertexColors: true, emissiveMap: em, emissive: 0x000000 });
-    return tagMat(m, false);
+    const m = new THREE.MeshLambertMaterial({ map, vertexColors: true, flatShading: true, emissiveMap: em, emissive: 0x000000 });
+    // the upper floors of every block are drawn with the window sheet: they cast the block's shadow
+    return tagMat(m, true);
   });
 }
 
@@ -257,55 +259,20 @@ export function setNightMaterials(night: boolean): void {
   lightPoolMaterial().visible = night && poolsAllowed;
 }
 
-/**
- * Leaf clumps for the toon crowns: the faceted crown's normal is bent towards up and broken by a
- * smooth world-space noise, so the cel line between lit and shaded leaves runs round clumps of
- * leaves instead of along the low-poly facets.
- */
-const LEAF_PARS = /* glsl */ `
-varying vec3 vLeafW;
-float leafHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float leafNoise(vec3 x) {
-  vec3 i = floor(x), f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(leafHash(i), leafHash(i + vec3(1, 0, 0)), f.x), mix(leafHash(i + vec3(0, 1, 0)), leafHash(i + vec3(1, 1, 0)), f.x), f.y),
-             mix(mix(leafHash(i + vec3(0, 0, 1)), leafHash(i + vec3(1, 0, 1)), f.x), mix(leafHash(i + vec3(0, 1, 1)), leafHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}`;
-const LEAF_NORMAL = /* glsl */ `
-#include <normal_fragment_begin>
-{
-  vec3 q = vLeafW * 0.55;
-  vec3 g = vec3(leafNoise(q), leafNoise(q + 17.3), leafNoise(q + 41.7)) - 0.5;
-  vec3 upV = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
-  normal = normalize(normal * 0.6 + upV * 0.45 + (viewMatrix * vec4(g, 0.0)).xyz * 1.0);
-}`;
-const LEAF_VERTEX = /* glsl */ `
-{
-  vec4 lw = vec4(transformed, 1.0);
-  #ifdef USE_INSTANCING
-  lw = instanceMatrix * lw;
-  #endif
-  vLeafW = (modelMatrix * lw).xyz;
-}`;
-
-/** Trees: toon crowns (leaf clumps) with a gentle wind sway; `lod` adds chunk masking. */
+/** Trees: faceted low-poly crowns (per-face normals) with a gentle wind sway; `lod` adds chunk masking. Cast the sun's shadow. */
 export function foliageMaterial(lod: boolean): THREE.MeshLambertMaterial {
   return cached(`foliage-${lod}`, () => {
-    // vertex normals: round crowns carry smooth ones, trunks and fronds per-face ones (trees.ts)
-    const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     m.onBeforeCompile = (s) => {
       s.uniforms["uTime"] = U.uTime;
       s.uniforms["uChunkMask"] = U.uChunkMask;
       s.vertexShader = s.vertexShader
-        .replace("#include <common>", `#include <common>\n${SWAY_VERTEX_PARS}${lod ? LOD_VERTEX_PARS : ""}\nvarying vec3 vLeafW;`)
-        .replace("#include <begin_vertex>", `#include <begin_vertex>\n${SWAY_VERTEX}\n${LEAF_VERTEX}`)
+        .replace("#include <common>", `#include <common>\n${SWAY_VERTEX_PARS}${lod ? LOD_VERTEX_PARS : ""}`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\n${SWAY_VERTEX}`)
         .replace("#include <project_vertex>", `#include <project_vertex>\n${lod ? LOD_VERTEX : ""}`);
-      s.fragmentShader = s.fragmentShader
-        .replace("#include <common>", `#include <common>\n${LEAF_PARS}`)
-        .replace("#include <normal_fragment_begin>", LEAF_NORMAL);
     };
-    m.customProgramCacheKey = () => `city-toon-foliage-${lod}`;
-    return tagMat(m, false);
+    m.customProgramCacheKey = () => `city-faceted-foliage-${lod}`;
+    return tagMat(m, true);
   });
 }
 

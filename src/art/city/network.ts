@@ -30,6 +30,25 @@ const UP = new THREE.Vector3(0, 1, 0);
 export const NEAR = 50;
 const KERB_H = 0.12;
 
+/** Drop (m) from a route deck down to a street that passes beneath it: the deck's box girder
+ *  reaches 2.6 m below its road (landmarks.ts), plus headroom. */
+export const UNDER_DECK = 5.2;
+/** A route deck counts as standing over the ground where it is more than this above it (m): a
+ *  street there passes under it or beside it on its own ground, it never ramps up to it. */
+const DECK_CLEAR = 2.5;
+
+/**
+ * The route's deck height when the route point nearest (x, z) is on one of its bridge spans, and
+ * whether (x, z) lies under the deck (inside the route's drawn span + margin); null elsewhere.
+ */
+export function deckNear(ctx: CityCtx, x: number, z: number, margin = 1): { h: number; under: boolean } | null {
+  const pr = ctx.track.project(x, z);
+  // (the river bridges, clear of their abutments: a short deck is a culvert the streets meet at grade)
+  if (Math.abs(pr.lateral) > 60 || !ctx.city.meta.bridges.some((b) => b.length > 100 && pr.s >= b.fromS + 5 && pr.s <= b.toS - 5)) return null;
+  const sp = ctx.routeSpan(pr.s);
+  return { h: ctx.track.frameAt(pr.s).h, under: pr.lateral > sp.lo - margin && pr.lateral < sp.hi + margin };
+}
+
 export function widthOf(st: CityStreet): { road: number; walk: number; ped: boolean; path: boolean } {
   if (["footway", "cycleway", "steps", "path"].includes(st.highway)) return { road: st.highway === "cycleway" ? 2.4 : 2.6, walk: 0, ped: true, path: true };
   if (["pedestrian", "living_street"].includes(st.highway)) return { road: st.width ?? 6, walk: 0, ped: true, path: false };
@@ -113,6 +132,7 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
   };
   const tr = ctx.track;
   const f = newFrame();
+  const fo = newFrame();
 
   // the roundabouts the route uses: each whole ring is ONE smooth annulus round the real centre and
   // radius (drawn below); the OSM ring ways off the route are not drawn as polylines (they gave
@@ -150,12 +170,14 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     }
     return false;
   };
-  /** Inside the route's full drawn span (ctx.routeSpan) + margin: the route's own surfaces win there. */
-  const onRoute = (x: number, z: number, margin: number): boolean => {
+  /** Inside the route's full drawn span (ctx.routeSpan) + margin: the route's own surfaces win there
+   *  (unless, given the height y, the street passes well below the route's deck). */
+  const onRoute = (x: number, z: number, margin: number, y?: number): boolean => {
     const pr = tr.project(x, z);
     if (Math.abs(pr.lateral) > 40) return false;
     const sp = ctx.routeSpan(pr.s);
-    return pr.lateral > sp.lo - margin && pr.lateral < sp.hi + margin;
+    if (!(pr.lateral > sp.lo - margin && pr.lateral < sp.hi + margin)) return false;
+    return y === undefined || y > tr.frameAt(pr.s, fo).h - UNDER_DECK + 0.5 || deckNear(ctx, x, z, margin) === null;
   };
 
   const band = (acc: Acc, a: THREE.Vector3, b: THREE.Vector3, na: THREE.Vector2, nb: THREE.Vector2, l0: number, l1: number, dy: number, col: THREE.Color): void => {
@@ -166,7 +188,8 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     // final guard: no piece whose triangles reach into the route's span
     const c1x = (A0.x + A1.x + B1.x) / 3, c1z = (A0.z + A1.z + B1.z) / 3;
     const c2x = (A0.x + B1.x + B0.x) / 3, c2z = (A0.z + B1.z + B0.z) / 3;
-    if (onRoute(c1x, c1z, 0.3) || onRoute(c2x, c2z, 0.3) || onRoute((c1x + c2x) / 2, (c1z + c2z) / 2, 0.3)) return;
+    const yTop = Math.max(A0.y, A1.y, B0.y, B1.y);
+    if (onRoute(c1x, c1z, 0.3, yTop) || onRoute(c2x, c2z, 0.3, yTop) || onRoute((c1x + c2x) / 2, (c1z + c2z) / 2, 0.3, yTop)) return;
     // a junction owns its whole domain: stop exactly at its circle
     if ([A0, A1, B1, B0].some((q) => junctionRingAt(ctx, q.x, q.z, 0.05))) {
       // (in strips at most 1 m wide: the clip follows the circle by its tangent, which across a
@@ -199,7 +222,7 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     const A1 = A0.clone().setY(a.y + KERB_H);
     const kx = (A0.x + B0.x) / 2;
     const kz = (A0.z + B0.z) / 2;
-    if (onRoute(kx, kz, 0.3)) return;
+    if (onRoute(kx, kz, 0.3, Math.max(A1.y, B1.y))) return;
     // a junction owns its whole domain: the kerb stops exactly at its circle
     const ja = junctionRingAt(ctx, A0.x, A0.z), jb = junctionRingAt(ctx, B0.x, B0.z);
     if (ja && jb) return;
@@ -234,6 +257,14 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     // never under the terrain (it would poke through the street in a saw-tooth near the route)
     let y = Math.max((f.h - 0.005) * (1 - k) + ter * k, ter + 0.1);
     if (st.bridge) y = Math.max(y, f.h);
+    else {
+      // beside or under a route deck that stands over the ground the street keeps to its own ground
+      // (easing it up to the deck drew a ramp out over the bank towards the bridge); under the deck
+      // it passes below the girder (ground.ts lowers the terrain there to match)
+      const dk = deckNear(ctx, x, z);
+      if (dk?.under) y = Math.min(ter + 0.1, dk.h - UNDER_DECK);
+      else if (dk && dk.h - ter > DECK_CLEAR) y = ter + 0.1;
+    }
     // next to a roundabout's junction: a full street (it carries on the junction's arm) that
     // starts at the junction's own height at its circle and eases to its own over JUNCTION_EASE m
     // (the terrain is lowered under it there: ground.ts)
@@ -468,12 +499,13 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
       const mx = (p.x + q.x) / 2;
       const mz = (p.z + q.z) / 2;
       const near = info[i]!.near || info[i + 1]!.near;
+      const yHi = Math.max(A.y, B.y) + KERB_H + 0.04;
       // the whole piece (its carriageway and pavements) must lie outside the route's span
       const reach = w.road / 2 + w.walk;
-      const cornerIn = (c: { x: number; z: number }, n: THREE.Vector2): boolean => onRoute(c.x + n.x * reach, c.z + n.y * reach, 0.3) || onRoute(c.x - n.x * reach, c.z - n.y * reach, 0.3);
+      const cornerIn = (c: { x: number; z: number }, n: THREE.Vector2): boolean => onRoute(c.x + n.x * reach, c.z + n.y * reach, 0.3, yHi) || onRoute(c.x - n.x * reach, c.z - n.y * reach, 0.3, yHi);
       const nm = new THREE.Vector2(na.x + nb.x, na.y + nb.y).normalize();
-      const across = (f: number): boolean => onRoute(mx + nm.x * reach * f, mz + nm.y * reach * f, 0.3);
-      if (onRoute(mx, mz, 0.3) || cornerIn(p, na) || cornerIn(q, nb) || [-1, -0.5, 0.5, 1].some(across)) {
+      const across = (f: number): boolean => onRoute(mx + nm.x * reach * f, mz + nm.y * reach * f, 0.3, yHi);
+      if (onRoute(mx, mz, 0.3, yHi) || cornerIn(p, na) || cornerIn(q, nb) || [-1, -0.5, 0.5, 1].some(across)) {
         along += len;
         continue;
       }
@@ -503,7 +535,7 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
         const ez = mz + (na.y + nb.y) * 0.5 * side * (h + w.walk / 2);
         // junctions stay open: no pavement across another street, nor on the route's surface, nor
         // between the two ways of a split arm (their median is drawn below)
-        if (inOtherStreet(ex, ez, id, 0.3) || onRoute(ex, ez, 0.3) || inMedian(ex, ez)) continue;
+        if (inOtherStreet(ex, ez, id, 0.3) || onRoute(ex, ez, 0.3, yHi) || inMedian(ex, ez)) continue;
         const l0 = side > 0 ? h : -h - w.walk;
         const l1 = side > 0 ? h + w.walk : -h;
         band(raised, A, B, na, nb, l0, l1, KERB_H + 0.04, cPave);

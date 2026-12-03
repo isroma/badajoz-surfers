@@ -147,6 +147,21 @@ export const WELCOME_GAP = 1.8;
 export const PATINETE_SPEED_FACTOR = 1.25;
 export const STUMBLE_SLOWDOWN = 0.65; // speed factor right after a stumble, recovers over ~1 s
 export const STUMBLE_WINDOW = 8; // a second stumble within this many seconds = caught
+/**
+ * The waiter after a stumble (chaser.ts). He closes in like a first-order lag: what is left of
+ * the gap shrinks as e^(-t/TAU), so he is quick while still out of frame and slows as he enters
+ * it (about 3 m/s faster than the runner at the frame edge, 4.5-5 m behind), then settles at the
+ * heels, exactly there by CATCH_UP_TIME. He stays at the heels for the rest of STUMBLE_WINDOW
+ * (on screen for as long as a second stumble would catch you), then falls back over
+ * FALL_BACK_TIME with a cubic ease-in: slowly at first, so he drops out of frame over ~2 s.
+ */
+export const CHASER_CATCH_UP_TAU = 0.7;
+export const CHASER_CATCH_UP_TIME = 4;
+export const CHASER_FALL_BACK_TIME = 4;
+/** Metres behind the heels the HUD chase meter covers: full at the heels, "hot" (0.6) about where he enters the frame. */
+export const CHASER_METER_RANGE = 6;
+/** Metres the waiter runs to one side of the runner's path at the heels (a third of a lane), so he never hides the runner. */
+export const CHASER_SIDE_OFFSET = 0.9;
 export const SHIELD_INVULNERABLE_TIME = 1.2;
 export const MAGNET_RADIUS = 6;
 

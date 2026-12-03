@@ -61,15 +61,17 @@ export interface CityInternals extends CityScenery {
 
 /** Merge a chunk's meshes per material (road pass + detail passes): fewer draw calls. */
 function mergeChunk(g: THREE.Group): void {
-  const byMat = new Map<THREE.Material, THREE.Mesh[]>();
+  // per material and per shadow role: the road surfaces stay out of the shadow pass
+  const byMat = new Map<string, { mat: THREE.Material; cast: boolean; meshes: THREE.Mesh[] }>();
   g.traverse((o) => {
     if (o instanceof THREE.Mesh && !Array.isArray(o.material)) {
-      const l = byMat.get(o.material) ?? [];
-      l.push(o);
-      byMat.set(o.material, l);
+      const key = `${o.material.uuid}-${o.castShadow}`;
+      const e = byMat.get(key) ?? { mat: o.material, cast: o.castShadow, meshes: [] as THREE.Mesh[] };
+      e.meshes.push(o);
+      byMat.set(key, e);
     }
   });
-  for (const [mat, meshes] of byMat) {
+  for (const { mat, cast, meshes } of byMat.values()) {
     if (meshes.length < 2) continue;
     const geos = meshes.map((m) => m.geometry as THREE.BufferGeometry);
     const names = Object.keys(geos[0]!.attributes);
@@ -83,6 +85,8 @@ function mergeChunk(g: THREE.Group): void {
     }
     const mesh = new THREE.Mesh(merged, mat);
     mesh.matrixAutoUpdate = false;
+    mesh.castShadow = cast;
+    mesh.receiveShadow = mat.userData["receive"] !== false;
     g.add(mesh);
   }
   for (const c of [...g.children]) if (c instanceof THREE.Group && c.children.length === 0) c.removeFromParent();
@@ -118,11 +122,17 @@ export function createCity(city: CityData, track: Track): CityInternals {
     // the streets and plazas first: buildings stand on the drawn surface they make
     const network = buildNetwork(ctx, ground);
     permanent.add(network);
+    // the ground receives the sun's shadows but never casts: it stays out of the shadow pass
+    for (const layer of [ground.group, network]) layer.traverse((o) => (o.castShadow = false));
     standOnGround(ctx, drawnSurface(ctx, gl.heightAt, network));
     const buildings = buildAllBuildings(ctx);
     permanent.add(buildings);
     permanent.add(buildPermanentDressing(ctx, ground));
     const landmarks = buildLandmarks(ctx, ground);
+    // the roundabouts are ground (rings, islands, kerbs): out of the shadow pass
+    landmarks.traverse((o) => {
+      if (o.name.startsWith("roundabouts")) o.traverse((c) => (c.castShadow = false));
+    });
     permanent.add(landmarks);
     permanent.traverse((o) => {
       o.matrixAutoUpdate = false;

@@ -287,12 +287,12 @@ export interface CityScenery {
 }
 
 /**
- * How a frame reaches the screen (the art's look: the toon scene pass and its outline pass). The
- * engine calls `render` once per frame instead of `renderer.render`.
+ * How a frame reaches the screen (the art's look: the sun's shadow map, the scene pass and its
+ * edge pass). The engine calls `render` once per frame instead of `renderer.render`.
  */
 export interface RenderPipeline {
   render(scene: THREE.Scene, camera: THREE.Camera): void;
-  /** Same levels as CityScenery.setQuality (0 = full .. 3 = lightest). Never compiles a shader. */
+  /** Same levels as CityScenery.setQuality (0 = full .. 3 = lightest; sets the shadow map). Never compiles a shader. */
   setQuality(level: 0 | 1 | 2 | 3): void;
   dispose(): void;
 }
@@ -301,16 +301,16 @@ export interface ArtApi {
   /** The real city from city.json and the shared track model. */
   createCity(city: CityData, track: Track): CityScenery;
   /**
-   * Renderer settings for the toon style (docs/design.md); the engine calls it once after creating
-   * the renderer and scene, before anything compiles: no shadow maps (shadowMap.enabled = false),
-   * no tone mapping, linear output (the pipeline's last pass encodes sRGB), no environment map,
-   * and the toon light model.
+   * Renderer settings for the art style (docs/design.md); the engine calls it once after creating
+   * the renderer and scene, before anything compiles: the sun's shadow map on (the pipeline sizes
+   * it per quality level), no tone mapping, linear output (the pipeline's last pass encodes sRGB),
+   * no environment map, and the faceted light model.
    */
   configureRenderer(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void;
   /** The frame's render path for this renderer (call after configureRenderer). */
   createPipeline(renderer: THREE.WebGLRenderer): RenderPipeline;
   /**
-   * A soft dark blob shadow (no shadow maps in the toon style): a ground quad width x length
+   * A soft dark blob shadow (contact shade; the whole shadow at the lowest quality): a ground quad width x length
    * centred under its parent, origin at the ground. Obstacles already include one; the engine
    * attaches one to the runner and the waiter.
    */

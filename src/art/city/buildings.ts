@@ -13,6 +13,7 @@ import { flatMaterial, windowsMaterial } from "./cmats";
 import { CLEARANCE, wallFeet, type CityCtx, type PreparedBuilding, type Typology } from "./context";
 import { centroid, obb, pointInRing, signedArea, type P2 } from "./geo";
 import { hash01 } from "./shared";
+import { SHADOW_REACH, ShadowProxies } from "./shadows";
 
 const GROUND_FLOOR = 3.8;
 const FLOOR_H = 3.0;
@@ -40,6 +41,8 @@ const c = (hex: number): THREE.Color => new THREE.Color(hex);
 export function styleOf(pb: PreparedBuilding): BuildingStyle {
   const r = pb.seed;
   const wall = c(PAL.buildings[Math.floor(hash01(pb.index, 9) * PAL.buildings.length)] ?? PAL.buildings[0]);
+  // neighbours never quite match: a little lighter or darker plaster per building
+  const jitter = 0.95 + 0.08 * hash01(pb.index, 13);
   const t: Typology = pb.typ;
   let accentKind: BuildingStyle["accentKind"] = "none";
   let accent = c(PAL.brick);
@@ -58,7 +61,8 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
       accentKind = r < 0.5 ? "balconies" : "awnings";
       break;
     case "casco":
-      wall.setHex(PAL.whitewash);
+      // mostly whitewash, with the old town's cream, ochre and peach houses among them
+      if (hash01(pb.index, 17) < 0.6) wall.setHex(PAL.whitewash);
       accentKind = "albero";
       accent = c(PAL.albero);
       // a soft albero ground floor (full albero turns to mud in the night light)
@@ -79,7 +83,7 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
       break;
     case "shed":
     case "retail":
-      wall.setHex(PAL.buildings[3]);
+      wall.setHex(PAL.buildings[0]);
       ground = c(PAL.kerb);
       accentKind = "none";
       windows = t === "retail";
@@ -113,6 +117,7 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
       accent = c(PAL.glass);
       break;
   }
+  if (t !== "brick" && t !== "church" && t !== "stone") wall.multiplyScalar(jitter);
   const tall = pb.top - pb.G;
   let Gf = pb.G + GROUND_FLOOR;
   let floors = Math.max(0, Math.round((pb.top - Gf) / FLOOR_H));
@@ -518,8 +523,24 @@ export function buildAllBuildings(ctx: CityCtx): THREE.Group {
   for (const [key, a] of tiles) {
     const f = a.flat.mesh(flatMaterial(), `walls-${key}`);
     const w = a.win.mesh(windowsMaterial(), `windows-${key}`);
-    for (const m of [f, w]) if (m) g.add(m);
+    for (const m of [f, w]) {
+      if (!m) continue;
+      // the big tiles cast nothing: the blocks near the route cast through their proxies
+      m.castShadow = false;
+      g.add(m);
+    }
   }
+  const proxies = new ShadowProxies();
+  for (const pb of ctx.buildings) {
+    if (pb.src.dist > SHADOW_REACH) continue;
+    const y0 = pb.G - 1;
+    if (pb.upperRing) {
+      const arch = Math.min(pb.top - 1.5, pb.G + CLEARANCE);
+      for (const r of [pb.ring, ...pb.extra]) proxies.prism(r, y0, arch);
+      proxies.prism(pb.upperRing, arch, pb.top);
+    } else for (const r of [pb.ring, ...pb.extra]) proxies.prism(r, y0, pb.top);
+  }
+  g.add(proxies.build("building-shadows"));
   return g;
 }
 

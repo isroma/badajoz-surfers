@@ -7,7 +7,8 @@
  * Universidad and Autonomía bridges, the templete of Paseo de San Francisco, storks' nests.
  */
 import { buildRoundabout, ringsOf, type Ring } from "./roundabouts";
-import { pool as lightPool } from "./dressing";
+import { footSolid, pool as lightPool } from "./dressing";
+import { KERB, pavementOuter } from "./road";
 import * as THREE from "three";
 import type { CityLandmark } from "../../city/data";
 import { Acc } from "./acc";
@@ -1248,23 +1249,47 @@ function barElPuente(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, tsIn: TS): void
   }
 }
 
-/** The blue "Puente Real" sign at the bridge head (just before the deck), on two posts on the kerb
- *  side (the left: the other carriageway is on the right). */
+/** Width of the start sign's panel (m). */
+const START_SIGN_W = 3.2;
+
+/**
+ * The blue "Puente Real" sign at the bridge head (just before the deck), on the kerb side (the
+ * left: the other carriageway is on the right). Its two posts stand on the drawn pavement beyond
+ * the runnable edge (footSolid: before the deck that pavement ends a few metres out, where the
+ * embankment falls away to the bank); the panel runs outwards from the runnable edge, never over a
+ * lane. Where the pavement has no room for both posts it moves back from the deck, else there is
+ * no sign.
+ */
 export function startSign(ctx: CityCtx, bag: Bag, ts: TS): void {
-  const s = Math.max(2, ctx.track.marks.bridgeDeckStart - 8);
-  const lay = ctx.track.layoutAt(s);
-  let edge = lay.left;
-  for (const w of lay.sidewalks) edge = Math.min(edge, w.from);
-  const q = ts.p(s, Math.min(edge, ctx.wideLayout(s).left) - 3.0, 0.13);
-  const f = ts.f(s);
-  const ry = Math.atan2(-f.tx, -f.tz);
-  const p = bag.props;
-  p.push(xf(q.x, q.y, q.z, 1, 1, 1, 0, ry, 0));
-  for (const x of [-1.9, 1.9]) p.box(x, 1.6, 0.05, 0.12, 3.2, 0.12, PAL.darkGrey, flatMaterial());
-  p.box(0, 3.4, 0, 4.6, 1.0, 0.08, 0x1d4f9e, flatMaterial());
-  const uv = signSlot("start-sign", drawLabel("Puente Real", "#1d4f9e", "#ffffff", { border: "#ffffff" }));
-  p.quad(new THREE.Matrix4().makeScale(4.5, 0.85, 1).setPosition(0, 3.4, 0.05), 0xffffff, signMaterial(), uv);
-  p.pop();
+  const deck = ctx.track.marks.bridgeDeckStart;
+  for (let s = deck - 8; s >= deck - 40; s -= 2) {
+    const lay = ctx.track.layoutAt(s);
+    let edge = Math.min(lay.left, ctx.wideLayout(s).left);
+    for (const w of lay.sidewalks) edge = Math.min(edge, w.from);
+    const inner = edge - 0.3;
+    const outer = -pavementOuter(ctx, s, -1) + 0.25;
+    if (inner - outer < 0.8) continue;
+    const posts = [inner - 0.2, Math.max(outer, inner - START_SIGN_W + 0.3)];
+    const f = ts.f(s);
+    const feet = posts.map((l) => ts.p(s, l, KERB));
+    if (!feet.every((q) => footSolid(ctx, q.x, q.z, q.y))) continue;
+    const ry = Math.atan2(-f.tx, -f.tz);
+    const top = f.h + KERB + 3.9;
+    const p = bag.props;
+    for (const q of feet) {
+      const y0 = Math.min(q.y, ctx.surfaceAt(q.x, q.z));
+      p.box(q.x, (y0 + top - 0.5) / 2, q.z, 0.12, top - 0.5 - y0, 0.12, PAL.darkGrey, flatMaterial());
+    }
+    // the panel from the runnable edge outwards (local +x is towards the left of the route)
+    const c = ts.p(s, inner - START_SIGN_W / 2, 0);
+    const h = START_SIGN_W * (1.0 / 4.6);
+    p.push(xf(c.x, top - 0.5, c.z, 1, 1, 1, 0, ry, 0));
+    p.box(0, 0, 0, START_SIGN_W, h, 0.08, 0x1d4f9e, flatMaterial());
+    const uv = signSlot("start-sign", drawLabel("Puente Real", "#1d4f9e", "#ffffff", { border: "#ffffff" }));
+    p.quad(new THREE.Matrix4().makeScale(START_SIGN_W - 0.1, h * 0.85, 1).setPosition(0, 0, 0.05), 0xffffff, signMaterial(), uv);
+    p.pop();
+    return;
+  }
 }
 
 

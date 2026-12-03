@@ -1,13 +1,14 @@
 /**
- * The angry waiter. Pure: tracks how far behind the runner he is. Normally far back; right at
- * the heels after a stumble, then he falls back over STUMBLE_WINDOW seconds.
+ * The angry waiter. Pure: tracks how far behind the runner he is. Normally far back. After a
+ * stumble he catches up (eased, quick while still out of frame), stays at the heels for the rest
+ * of STUMBLE_WINDOW, then falls back gradually out of frame.
  */
-import { STUMBLE_WINDOW } from "./tuning";
+import { CHASER_CATCH_UP_TAU, CHASER_CATCH_UP_TIME, CHASER_FALL_BACK_TIME, CHASER_METER_RANGE, CHASER_SIDE_OFFSET, STUMBLE_WINDOW } from "./tuning";
 
 /** Gap (m) when the waiter is "far behind". */
 export const CHASER_FAR = 24;
-/** Gap at the heels after a stumble. */
-export const CHASER_HEELS = 1.7;
+/** Gap at the heels after a stumble (with sideOffset, the runner stays in full view: chaser.test.ts). */
+export const CHASER_HEELS = 2.6;
 /** Gap during the start countdown (in view, behind the runner). */
 export const CHASER_INTRO = 4.5;
 /** Gap when he grabs the runner. */
@@ -20,6 +21,40 @@ const smooth = (t: number): number => {
   return c * c * (3 - 2 * c);
 };
 
+const EDGE = Math.exp(-CHASER_CATCH_UP_TIME / CHASER_CATCH_UP_TAU);
+
+/** Share of the stumble gap still to close `t` s after a stumble: ~e^(-t/TAU), exactly 0 from CATCH_UP_TIME. */
+export function catchUpLeft(t: number): number {
+  if (t >= CHASER_CATCH_UP_TIME) return 0;
+  return (Math.exp(-Math.max(0, t) / CHASER_CATCH_UP_TAU) - EDGE) / (1 - EDGE);
+}
+
+/**
+ * Sideways offset (m) of the waiter from the runner's path at a gap: CHASER_SIDE_OFFSET at the
+ * heels and beyond, closing to 0 at the grab so a catch connects.
+ */
+export function sideOffset(gap: number): number {
+  return CHASER_SIDE_OFFSET * Math.min(1, Math.max(0, (gap - CHASER_GRAB) / (CHASER_HEELS - CHASER_GRAB)));
+}
+
+/**
+ * Which side of the runner the waiter keeps (+1 right, -1 left): towards the middle of the lanes
+ * (`lo`..`hi`, lane centres), away from the nearer edge, so he never leaves the runnable area.
+ * In the middle lane he keeps `prev` (no swapping on every lane change).
+ */
+export function heelsSide(laneX: number, lo: number, hi: number, prev: number): number {
+  const mid = (lo + hi) / 2;
+  if (laneX < mid - 0.5) return 1;
+  if (laneX > mid + 0.5) return -1;
+  return prev;
+}
+
+/** Share of the way back to far behind `t` s into the fall-back (cubic ease-in). */
+export function fallBack(t: number): number {
+  const u = Math.min(1, Math.max(0, t / CHASER_FALL_BACK_TIME));
+  return u * u * u;
+}
+
 export class Chaser {
   gap = CHASER_INTRO;
   private mode: "intro" | "chase" | "stumble" | "grab" | "arrive" = "intro";
@@ -28,12 +63,15 @@ export class Chaser {
   /** Extra metres he drops back by (e.g. while the runner flies). Eased. */
   lag = 0;
   private lagNow = 0;
+  /** How fast the gap is shrinking (m/s; negative while he falls back): his ground speed is the runner's plus this. */
+  closing = 0;
 
   reset(): void {
     this.gap = CHASER_INTRO;
     this.mode = "intro";
     this.since = 0;
     this.from = CHASER_INTRO;
+    this.closing = 0;
   }
 
   /** The run started: he falls back from the intro position. */
@@ -80,6 +118,7 @@ export class Chaser {
   }
 
   update(dt: number): void {
+    const before = this.gap;
     this.since += dt;
     this.lagNow += (this.lag - this.lagNow) * Math.min(1, dt * 0.8);
     switch (this.mode) {
@@ -90,12 +129,10 @@ export class Chaser {
         this.gap = this.from + (CHASER_FAR - this.from) * smooth(this.since / 4);
         break;
       case "stumble": {
-        // Close in fast (0.35 s), hold briefly, then fall back over the rest of the window.
-        const closeIn = smooth(this.since / 0.35);
-        const back = smooth((this.since - 1.2) / (STUMBLE_WINDOW - 1.2));
-        const near = this.from + (CHASER_HEELS - this.from) * closeIn;
-        this.gap = near + (CHASER_FAR - CHASER_HEELS) * back;
-        if (this.since >= STUMBLE_WINDOW) {
+        // Catch up, stay at the heels while a second stumble would catch you, then fall back.
+        const near = CHASER_HEELS + (this.from - CHASER_HEELS) * catchUpLeft(this.since);
+        this.gap = near + (CHASER_FAR - CHASER_HEELS) * fallBack(this.since - STUMBLE_WINDOW);
+        if (this.since >= STUMBLE_WINDOW + CHASER_FALL_BACK_TIME) {
           this.mode = "chase";
           this.since = 10;
           this.from = CHASER_FAR;
@@ -109,6 +146,7 @@ export class Chaser {
         this.gap = this.from + (1.3 - this.from) * smooth(this.since / 1.0);
         break;
     }
+    this.closing = dt > 0 ? (before - this.gap) / dt : 0;
   }
 
   /** Gap including the extra lag. */
@@ -125,9 +163,9 @@ export class Chaser {
     return v;
   }
 
-  /** 0 = far behind, 1 = on your heels. */
+  /** 0 = out of sight behind, 1 = on your heels: the meter follows what the camera shows. */
   get value(): number {
-    return Math.min(1, Math.max(0, 1 - (this.gap - CHASER_HEELS) / (CHASER_FAR - CHASER_HEELS)));
+    return Math.min(1, Math.max(0, 1 - (this.gap - CHASER_HEELS) / CHASER_METER_RANGE));
   }
 }
 

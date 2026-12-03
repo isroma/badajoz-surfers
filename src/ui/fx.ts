@@ -98,17 +98,6 @@ export class Fx {
     if (!this.showing) this.next();
   }
 
-  /** Show now, ahead of the queue, replacing whatever toast is up (warnings). */
-  urgent(o: ToastOptions): void {
-    if (this.showing) {
-      window.clearTimeout(this.showing.timer);
-      this.timers.delete(this.showing.timer);
-    }
-    this.queue = this.queue.filter((q) => !o.key || q.o.key !== o.key);
-    this.queue.unshift({ o, el: this.build(o) });
-    this.next();
-  }
-
   /** Retire the showing toast and bring in the next one. */
   private next(): void {
     const old = this.showing;

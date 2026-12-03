@@ -249,7 +249,7 @@ export class Hud {
     this.minimap.update(zoneIndexOf(this.last.zone), Math.max(0, this.last.progress));
   }
 
-  /** An oncoming vehicle honked: a red line on the top edge (the shell adds a one-line warning). */
+  /** An oncoming vehicle honked: a red line on the top edge (with the horn sound; no text notice). */
   horn(): void {
     pop(this.hornEl, [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], 1100, "linear");
   }

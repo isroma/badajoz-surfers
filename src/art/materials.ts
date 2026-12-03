@@ -1,9 +1,9 @@
 /**
  * Shared materials. Everything in the world is coloured through vertex colours so that whole
  * segments / vehicles merge into a handful of meshes (one per material). All lit materials are
- * Lambert, which the toon light model (./toon/shading.ts) turns into cel shading; there is no
+ * Lambert, which the faceted light model (./toon/shading.ts) lights per face; there is no
  * specular anywhere (docs/design.md, "Materials").
- * `userData.cast` marks materials whose meshes would cast shadows (unused: no shadow maps).
+ * `userData.cast` marks materials whose meshes cast the sun's shadow.
  */
 import * as THREE from "three";
 import { withRim } from "./toon/shading";
@@ -20,9 +20,9 @@ export const SOLID = tag(new THREE.MeshLambertMaterial({ vertexColors: true, fla
 export const FAR = tag(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), false);
 /** Unlit vertex colour: lamps, lit windows, headlights, LED displays. */
 export const GLOW = tag(new THREE.MeshBasicMaterial({ vertexColors: true }), false, false);
-/** Glass: flat toon tones of its vertex colour (dark glass reads as glass in this style). */
+/** Glass: flat faceted tones of its vertex colour (dark glass reads as glass in this style). */
 export const GLASS = tag(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), false);
-/** Painted vehicle bodies: toon with the rim light that lifts them off the road. */
+/** Painted vehicle bodies: faceted, with the rim light that lifts them off the road. */
 export const PAINT = withRim(tag(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), true));
 /** River water (zone scenery fallback; the city's river uses cmats waterMaterial). */
 export const WATER = tag(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), false);

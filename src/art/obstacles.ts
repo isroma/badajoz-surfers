@@ -294,8 +294,17 @@ function FLAT_REMAP(): Map<THREE.Material, THREE.Material> {
 
 let blobTex: THREE.Texture | null = null;
 let blobMat: THREE.MeshBasicMaterial | null = null;
+let blobOpacity = 0.45;
 const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-/** A soft dark blob shadow on the ground (no shadow maps in the flat style). Shared geometry and material. */
+/**
+ * How dark the blobs are: a faint contact shadow where the sun's shadow map draws the real one,
+ * the whole blob at the lightest quality level (no shadow map).
+ */
+export function setBlobShadowStrength(opacity: number): void {
+  blobOpacity = opacity;
+  if (blobMat) blobMat.opacity = opacity;
+}
+/** A soft dark blob shadow on the ground: contact shade under what moves. Shared geometry and material. */
 export function createBlobShadow(width: number, length: number): THREE.Mesh {
   if (!blobMat) {
     const c = document.createElement("canvas");
@@ -310,7 +319,7 @@ export function createBlobShadow(width: number, length: number): THREE.Mesh {
       ctx.fillRect(0, 0, 64, 64);
     }
     blobTex = new THREE.CanvasTexture(c);
-    blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+    blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, opacity: blobOpacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
   }
   const m = new THREE.Mesh(blobGeo, blobMat);
   m.scale.set(width * 1.25, 1, length * 1.2);

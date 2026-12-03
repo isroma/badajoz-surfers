@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import type { ZoneId } from "../../city/data";
+import { PAL } from "../palette";
 import { Acc } from "./acc";
 import { Bag, TS } from "./bag";
 import { drawLabel, farMaterial, foliageMaterial, glassMaterial, glowMaterial, lightPoolMaterial, metalMaterial, propMaterial, setNightMaterials, signMaterial, signSlot } from "./cmats";
@@ -15,7 +16,8 @@ import type { EdgeSample } from "./road";
 import { KERB } from "./road";
 import { hash01 } from "./shared";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
-import { emitTree, type Species, type TreeSpec } from "./trees";
+import { emitTree, treeShadow, type Species, type TreeSpec } from "./trees";
+import { SHADOW_REACH, ShadowProxies } from "./shadows";
 import { buildRelief } from "./relief";
 import { distToSeg, pointInRing } from "./geo";
 import { onAnyCarriageway, ringsOf } from "./roundabouts";
@@ -55,16 +57,41 @@ export function placementBlocked(ctx: CityCtx, ground: GroundLayer, x: number, z
   if (onAnyCarriageway(ctx, x, z, 0.1)) return "carriageway";
   for (const r of ringsOf(ctx)) {
     const d = Math.hypot(x - r.rb.cx, z - r.rb.cz);
-    if (d > r.rb.rInner - 0.3 && d < r.rb.rOuter + 0.5) return "ring";
+    if (d > r.rb.rInner - 0.6 && d < r.rb.rOuter + 0.5) return "ring"; // (a prop's body reaches 0.3 m past its foot)
     // medians end before a ring at their nose: nothing stands on the road beyond it
     if (d < r.rb.rOuter + 2.5 + 12 && lay.median.some((m) => pr.lateral > m.from - 0.3 && pr.lateral < m.to + 0.3)) return "median-end";
   }
   return null;
 }
 
-/** Set while a chunk is dressed: the primitives below refuse blocked spots. */
-let guard: ((x: number, z: number) => boolean) | null = null;
-const blockedAt = (x: number, z: number): boolean => guard !== null && guard(x, z);
+/** How far a posted prop's foot may stand above the drawn surface under it (m). */
+const FOOT_TOL = 0.3;
+
+/**
+ * The footing rule for every posted prop (lamps, signs, signals, benches, bins, shelters): its foot
+ * at height y stands on drawn ground that is solid there (ctx.surfaceAt: the route's own surface
+ * inside its span, a junction's ground, a side street or plaza, else the terrain). Beside a bridge
+ * deck the drawn surface beyond the railing is the river bank or the water far below, so a prop
+ * placed at deck height out there floats: it stands on the deck inside the railing, or not at all.
+ */
+export function footSolid(ctx: CityCtx, x: number, z: number, y: number): boolean {
+  return y - ctx.surfaceAt(x, z) <= FOOT_TOL;
+}
+
+/** Set while a chunk is dressed: the primitives below refuse blocked spots (and, given the foot's
+ *  height, spots where the foot would not stand on the drawn ground). */
+let guard: ((x: number, z: number, y?: number) => boolean) | null = null;
+/** Where the posted props placed while it is set stand (tests: recordFeet). */
+let feet: { x: number; z: number; y: number }[] | null = null;
+export function recordFeet(log: { x: number; z: number; y: number }[] | null): void {
+  feet = log;
+}
+const blockedAt = (x: number, z: number, y?: number): boolean => {
+  const blocked = guard !== null && guard(x, z, y);
+  if (!blocked && y !== undefined) feet?.push({ x, z, y });
+  return blocked;
+};
+const guardFor = (ctx: CityCtx, ground: GroundLayer) => (x: number, z: number, y?: number): boolean => placementBlocked(ctx, ground, x, z) !== null || (y !== undefined && !footSolid(ctx, x, z, y));
 
 export function lampGlowMaterial(): THREE.MeshBasicMaterial {
   return glowMaterial();
@@ -249,12 +276,17 @@ export function buildPermanentDressing(ctx: CityCtx, ground: GroundLayer): THREE
       }
     }
   }
+  // trees near the route cast the sun's shadow through simple proxies in small tiles
+  const proxies = new ShadowProxies();
   for (const t of [...allTrees(ctx, ground), ...extra]) {
     const key = `${Math.floor(t.x / 400)},${Math.floor(t.z / 400)}`;
     let acc = tiles.get(key);
     if (!acc) tiles.set(key, (acc = new Acc({ aSway: 2, aChunk: 1 })));
+    const lat = Math.abs(ctx.track.project(t.x, t.z).lateral);
+    const tc = crownClearOfWalls(ctx, t);
     // trees within ~20 m of the route are seen up close: they get the rounder crown
-    emitTree(acc, crownClearOfWalls(ctx, t), Math.abs(ctx.track.project(t.x, t.z).lateral) < 20);
+    emitTree(acc, tc, lat < 20);
+    if (lat < SHADOW_REACH) treeShadow(proxies, tc);
   }
   for (const acc of tiles.values()) {
     const m = acc.mesh(foliageMaterial(false), "trees");
@@ -263,6 +295,7 @@ export function buildPermanentDressing(ctx: CityCtx, ground: GroundLayer): THREE
       g.add(m);
     }
   }
+  g.add(proxies.build("tree-shadows"));
   void farMaterial;
   return g;
 }
@@ -285,7 +318,7 @@ const IRON = new THREE.Color(0x1d2022);
 
 /** Tall avenue lamp: grey pole with one or two arms. `ry` turns the arm towards the road. */
 function lampAvenue(b: Bag, x: number, y: number, z: number, ry: number, double: boolean, h = 9): void {
-  if (blockedAt(x, z)) return;
+  if (blockedAt(x, z, y)) return;
   const p = b.props;
   const metal = metalMaterial();
   p.cyl(x, y, z, 0.12, h, POLE, 8, metal, 0.07);
@@ -302,7 +335,7 @@ function lampAvenue(b: Bag, x: number, y: number, z: number, ry: number, double:
 }
 
 function lampClassic(b: Bag, x: number, y: number, z: number, h = 4.4): void {
-  if (blockedAt(x, z)) return;
+  if (blockedAt(x, z, y)) return;
   const p = b.props;
   const m = propMaterial(true);
   p.cyl(x, y, z, 0.2, 0.7, IRON, 8, m, 0.13);
@@ -339,7 +372,7 @@ export function pool(b: Bag, x: number, y: number, z: number, r: number): void {
 }
 
 function trafficLight(b: Bag, x: number, y: number, z: number, ry: number): void {
-  if (blockedAt(x, z)) return;
+  if (blockedAt(x, z, y)) return;
   const p = b.props;
   const m = metalMaterial();
   p.cyl(x, y, z, 0.07, 3.2, 0x2b2f33, 6, m);
@@ -354,7 +387,7 @@ function trafficLight(b: Bag, x: number, y: number, z: number, ry: number): void
 }
 
 function bench(b: Bag, x: number, y: number, z: number, ry: number): void {
-  if (blockedAt(x, z)) return;
+  if (blockedAt(x, z, y)) return;
   const p = b.props;
   const m = propMaterial(true);
   const wood = 0x7a5232;
@@ -368,15 +401,37 @@ function bench(b: Bag, x: number, y: number, z: number, ry: number): void {
 }
 
 function bin(b: Bag, x: number, y: number, z: number): void {
-  if (blockedAt(x, z)) return;
+  if (blockedAt(x, z, y)) return;
   const m = propMaterial(true);
-  b.props.cyl(x, y, z, 0.22, 0.85, 0x3d5a3a, 8, m);
-  b.props.cyl(x, y + 0.85, z, 0.24, 0.06, 0x2b2b2b, 8, m);
+  // a chunky faceted bin: six-sided body, a wider lid
+  b.props.cyl(x, y, z, 0.23, 0.9, 0x3d6a3e, 6, m);
+  b.props.cyl(x, y + 0.9, z, 0.26, 0.09, 0x2b2b2b, 6, m);
+}
+
+const POT_CROWN = new THREE.IcosahedronGeometry(1, 0);
+const FRUIT = new THREE.OctahedronGeometry(1, 0);
+
+/** A potted orange tree: a faceted terracotta pot, a short trunk and a crown with its oranges. */
+function pottedOrange(b: Bag, x: number, y: number, z: number, seed: number): void {
+  if (blockedAt(x, z, y)) return;
+  const p = b.props;
+  const m = propMaterial(true);
+  p.cyl(x, y, z, 0.34, 0.55, PAL.pot, 8, m, 0.44);
+  p.cyl(x, y + 0.55, z, 0.46, 0.08, new THREE.Color(PAL.pot).multiplyScalar(0.88), 8, m);
+  p.cyl(x, y + 0.6, z, 0.06, 0.7, PAL.trunk, 5, m);
+  const r = 0.62 + seed * 0.15;
+  const cy = y + 1.55;
+  p.add(POT_CROWN, new THREE.Matrix4().compose(new THREE.Vector3(x, cy, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), seed * 6.28), new THREE.Vector3(r, r * 0.9, r)), PAL.orangeLeaf, m);
+  for (let k = 0; k < 6; k++) {
+    const a = seed * 20 + k * 1.9;
+    const el = -0.2 + 0.25 * (k % 3);
+    p.add(FRUIT, new THREE.Matrix4().makeScale(0.09, 0.09, 0.09).setPosition(x + Math.cos(a) * Math.cos(el) * r * 0.95, cy + Math.sin(el) * r * 0.9, z + Math.sin(a) * Math.cos(el) * r * 0.95), PAL.orangeFruit, m);
+  }
 }
 
 /** Recycling containers in a row at the kerb (yellow, blue, green igloo, grey). */
 function containers(b: Bag, x: number, y: number, z: number, ry: number): void {
-  if (blockedAt(x, z)) return;
+  if (blockedAt(x, z, y)) return;
   const m = propMaterial(true);
   const cols = [0x6b6e70, 0xe3b81f, 0x2b62a8, 0x3c7a3a];
   b.props.push(new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z));
@@ -398,7 +453,7 @@ function containers(b: Bag, x: number, y: number, z: number, ry: number): void {
 }
 
 function busShelter(b: Bag, x: number, y: number, z: number, ry: number, name: string): void {
-  if (blockedAt(x, z)) return;
+  if (blockedAt(x, z, y)) return;
   const p = b.props;
   const m = metalMaterial();
   p.push(new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z));
@@ -417,9 +472,10 @@ function busShelter(b: Bag, x: number, y: number, z: number, ry: number, name: s
 }
 
 function bollard(b: Bag, x: number, y: number, z: number): void {
-  if (blockedAt(x, z)) return;
-  b.props.cyl(x, y, z, 0.09, 0.9, 0x2a2c2e, 6, propMaterial(true));
-  b.props.cyl(x, y + 0.75, z, 0.095, 0.05, 0xd9b24a, 6, propMaterial(true));
+  if (blockedAt(x, z, y)) return;
+  b.props.cyl(x, y, z, 0.12, 0.9, 0x2a2c2e, 6, propMaterial(true));
+  b.props.cyl(x, y + 0.9, z, 0.14, 0.08, 0x2a2c2e, 6, propMaterial(true));
+  b.props.cyl(x, y + 0.72, z, 0.125, 0.06, 0xd9b24a, 6, propMaterial(true));
 }
 
 /** Street name plaque: white on blue enamel (blue on white ceramic in the old town). */
@@ -428,7 +484,7 @@ function plaqueUv(name: string, ceramic: boolean): [number, number, number, numb
 }
 
 function plaque(b: Bag, x: number, y: number, z: number, ry: number, name: string, ceramic: boolean, pole: boolean): void {
-  if (pole && blockedAt(x, z)) return;
+  if (pole && blockedAt(x, z, y)) return;
   const p = b.props;
   if (pole) {
     p.cyl(x, y, z, 0.05, 3.0, 0x3b3f43, 6, metalMaterial());
@@ -454,7 +510,7 @@ export type DressingPass = "road" | "trees" | "furniture" | "relief" | "relief2"
 export function buildChunkDressing(ctx: CityCtx, bag: Bag, ts: TS, chunk: number, s0: number, s1: number, edges: EdgeSample[], ground: GroundLayer, pass: DressingPass): void {
   if (pass === "trees") return; // trees are one permanent, single-LOD layer in the flat style
   if (pass === "furniture") {
-    guard = (x, z) => placementBlocked(ctx, ground, x, z) !== null;
+    guard = guardFor(ctx, ground);
     try {
       chunkDetail(ctx, bag, ts, chunk, s0, s1, edges, ground);
     } finally {
@@ -465,7 +521,7 @@ export function buildChunkDressing(ctx: CityCtx, bag: Bag, ts: TS, chunk: number
   if (pass === "relief" || pass === "relief2") {
     // the facade relief in two halves (one per frame); what stands on the pavement in front of a
     // façade (terrace tables) follows the same placement rule and keeps clear of the tree trunks
-    guard = (x, z) => placementBlocked(ctx, ground, x, z) !== null;
+    guard = guardFor(ctx, ground);
     try {
       const tree = (x: number, z: number): boolean => nearTree(ctx, ground, x, z, 1.6);
       buildRelief(ctx, bag, chunk, s0, s1, pass === "relief" ? 0 : 1, (x, z) => blockedAt(x, z) || tree(x, z), tree);
@@ -476,7 +532,7 @@ export function buildChunkDressing(ctx: CityCtx, bag: Bag, ts: TS, chunk: number
   }
 
   // street lamps (the same placement rule as all furniture: never on a road, in water or a building)
-  guard = (x, z) => placementBlocked(ctx, ground, x, z) !== null;
+  guard = guardFor(ctx, ground);
   try {
     roadPassDressing(ctx, bag, ts, s0, s1, edges);
   } finally {
@@ -504,7 +560,10 @@ function roadPassDressing(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: number
         lampAvenue(bag, p.x, p.y, p.z, heading, true, 10);
       } else {
         const side = Math.round(s / SP) % 2 === 0 ? 1 : -1;
-        const lat = side > 0 ? Math.max(lay.right + 0.5, e.kerbR + 0.4) : Math.min(lay.left - 0.5, e.kerbL - 0.4);
+        let lat = side > 0 ? Math.max(lay.right + 0.5, e.kerbR + 0.4) : Math.min(lay.left - 0.5, e.kerbL - 0.4);
+        // on a deck the lamp stands on the deck's edge beam inside the railing (the deck ends at
+        // outerL/R: beyond it a lamp would stand over the water)
+        if (e.bridge) lat = side > 0 ? Math.min(lat, e.outerR - 0.175) : Math.max(lat, e.outerL + 0.175);
         if (side > 0 && lat > e.outerR - 0.2 && !e.bridge) continue;
         if (side < 0 && lat < e.outerL + 0.2 && !e.bridge) continue;
         const p = ts.p(s, lat, e.pedestrian ? 0 : KERB);
@@ -578,6 +637,7 @@ function chunkDetail(ctx: CityCtx, bag: Bag, ts: TS, _chunk: number, s0: number,
       case "bus_stop":
         if (lat > e.outerR - 1.2 || lat < e.outerL + 1.2) {
           // not enough pavement for a shelter: a pole with the sign
+          if (blockedAt(p.x, p.z, p.y)) break;
           bag.props.cyl(p.x, p.y, p.z, 0.05, 2.9, 0x9aa1a7, 6, metalMaterial());
           bag.props.box(p.x, p.y + 2.7, p.z, 0.5, 0.5, 0.04, 0xc4161c, propMaterial(false), towards);
         } else {
@@ -606,6 +666,7 @@ function chunkDetail(ctx: CityCtx, bag: Bag, ts: TS, _chunk: number, s0: number,
         break;
       case "fountain":
       case "drinking_water":
+        if (blockedAt(p.x, p.z, p.y)) break;
         bag.props.cyl(p.x, p.y, p.z, 0.18, 1.0, 0x7d7a72, 8, propMaterial(true));
         bag.props.box(p.x, p.y + 1.0, p.z, 0.35, 0.12, 0.35, 0x7d7a72, propMaterial(true));
         break;
@@ -623,6 +684,19 @@ function chunkDetail(ctx: CityCtx, bag: Bag, ts: TS, _chunk: number, s0: number,
     if (lat > e.outerR - 0.4) continue;
     const p = ts.p(s, lat, e.pedestrian ? 0 : KERB);
     bin(bag, p.x, p.y, p.z);
+  }
+
+  // potted orange trees along pedestrian streets, beside the runnable lanes where there is room
+  for (let s = Math.ceil(s0 / 22) * 22 + 5; s < s1; s += 22) {
+    const e = nearestEdge(edges, s);
+    if (!e || e.bridge || !e.pedestrian) continue;
+    const lay = e.layout;
+    const side = Math.round(s / 22) % 2 === 0 ? 1 : -1;
+    const lat = side > 0 ? lay.right + 1.0 : lay.left - 1.0;
+    if (side > 0 ? lat > e.outerR - 0.6 : lat < e.outerL + 0.6) continue;
+    if (lay.carriageways.some((c) => lat > c.from - 1 && lat < c.to + 1)) continue;
+    const p = ts.p(s, lat, 0);
+    pottedOrange(bag, p.x, p.y, p.z, hash01(Math.round(s), 71));
   }
 
   // street name plaques where side streets leave

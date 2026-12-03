@@ -1,12 +1,14 @@
 /**
- * Sky dome: an analytic daylight sky (gradient from the zone colours, horizon haze, Mie glow and
- * the sun disc), a soft moving cloud layer from fbm noise projected on a cloud plane, and at night
- * stars, the moon with its halo and the orange glow of the city's lights on the horizon.
- * Fog-free; the engine keeps it centred on the camera. The sun direction comes from `skyState`
- * (set by the city art from the current atmosphere).
+ * Sky dome: a clean blue gradient from the zone colours (deep blue overhead to a pale horizon),
+ * the sun with a soft glow and faint rays fanning out from it, and a ring of faceted low-poly
+ * clouds (one merged mesh, flat colours per face: a sunlit top, cool undersides). At night: stars,
+ * the moon with its halo, the orange glow of the city's lights on the horizon and the same clouds
+ * a step lighter than the sky. Fog-free; the engine keeps it centred on the camera. The sun
+ * direction comes from `skyState` (set by the city art from the current atmosphere).
  */
 import * as THREE from "three";
 import type { SkyDome } from "../contracts";
+import { makeRng } from "./rng";
 
 const RADIUS = 900;
 
@@ -30,49 +32,28 @@ uniform vec3 sunDir;
 uniform vec3 sunCol;
 uniform float night;
 uniform float time;
-uniform float clouds;
 varying vec3 vDir;
 float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float h2(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(h2(i), h2(i + vec2(1, 0)), u.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), u.x), u.y);
-}
-float fbm(vec2 p) {
-  float v = 0.0, a = 0.5;
-  for (int k = 0; k < 5; k++) { v += a * noise(p); p = p * 2.03 + vec2(17.1, 9.2); a *= 0.5; }
-  return v;
-}
 void main() {
   vec3 d = normalize(vDir);
   float h = clamp(d.y, 0.0, 1.0);
-  vec3 col = mix(bottom, top, smoothstep(0.0, 1.0, pow(h, 0.5)));
-  // horizon haze, brighter towards the sun
-  float sd = max(dot(d, normalize(sunDir)), 0.0);
-  col = mix(col, bottom * 1.08 + sunCol * 0.08 * sd, (1.0 - smoothstep(0.0, 0.12, h)) * 0.6);
-  // Mie glow and the sun disc (day only, fades as the sun sets below the horizon)
+  // the gradient: pale at the horizon, clean saturated blue from about 25 degrees up
+  vec3 col = mix(bottom, top, smoothstep(0.0, 1.0, pow(h, 0.42)));
+  vec3 s = normalize(sunDir);
+  float sd = max(dot(d, s), 0.0);
+  // a warm haze along the horizon, brighter towards the sun
+  col = mix(col, bottom * 1.04 + sunCol * 0.1 * sd, (1.0 - smoothstep(0.0, 0.1, h)) * 0.55);
   float day = 1.0 - night;
-  float sunUp = smoothstep(-0.05, 0.08, sunDir.y);
-  col += sunCol * (pow(sd, 6.0) * 0.18 + pow(sd, 60.0) * 0.5) * day * sunUp;
-  col += sunCol * smoothstep(0.99955, 0.9998, sd) * 6.0 * day * sunUp;
-  // toon clouds: fbm on a plane, drifting, cut out with a crisp edge and drawn in two tones (a
-  // lit top towards the sun, a cool underside), like the cel-shaded city below them
-  if (d.y > 0.01) {
-    vec2 uv = d.xz / (d.y + 0.08) * 1.6 + vec2(time * 0.006, time * 0.002);
-    float n = fbm(uv);
-    float th = 0.74 - clouds * 0.2;
-    float aa = fwidth(n) * 0.8 + 0.002;
-    float cov = smoothstep(th - aa, th + aa, n);
-    vec2 toSun = normalize(sunDir.xz + vec2(1e-4)) * 0.06;
-    float m = fbm(uv - toSun);
-    float core = smoothstep(th + 0.05 - aa, th + 0.05 + aa, m);
-    float edge = smoothstep(0.0, 0.16, d.y);
-    // by night the clouds are a step lighter than the sky, lit by the moon and the city's glow
-    vec3 under = mix(mix(bottom, vec3(0.8, 0.83, 0.93), 0.55), mix(top, bottom, 0.6) * 1.25, night);
-    vec3 lit = mix(vec3(1.0) + sunCol * 0.08, bottom * 1.6 + vec3(0.02, 0.02, 0.03), night);
-    col = mix(col, mix(under, lit, core), cov * edge * mix(0.95, 0.8, night));
-  }
+  float sunUp = smoothstep(-0.05, 0.08, s.y);
+  // glow and disc
+  col += sunCol * (pow(sd, 5.0) * 0.16 + pow(sd, 48.0) * 0.45) * day * sunUp;
+  col += sunCol * smoothstep(0.9993, 0.9997, sd) * 5.0 * day * sunUp;
+  // soft rays: a slow fan of light round the sun, fading with the angle from it
+  vec3 ax = normalize(cross(s, abs(s.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+  vec3 ay = cross(s, ax);
+  float a = atan(dot(d, ay), dot(d, ax));
+  float fan = 0.5 + 0.5 * sin(a * 9.0 + time * 0.05) * sin(a * 5.0 - time * 0.03 + 1.3);
+  col += sunCol * smoothstep(0.35, 0.95, fan) * pow(sd, 10.0) * 0.12 * day * sunUp * smoothstep(0.0, 0.05, h);
   if (night > 0.0) {
     vec3 cell = floor(d * 300.0);
     float st = step(0.9984, hash(cell)) * smoothstep(0.1, 0.4, h);
@@ -97,8 +78,77 @@ export function skyUniforms(): Record<string, THREE.IUniform> {
     sunCol: { value: skyState.sunColor },
     night: { value: 0 },
     time: { value: 0 },
-    clouds: { value: 0.5 },
   };
+}
+
+/**
+ * A ring of low-poly clouds round the horizon: each a cluster of flattened icosahedra with a flat
+ * base, coloured per face (lit top, light sides, cool underside), all in one mesh.
+ */
+function cloudGeometry(): THREE.BufferGeometry {
+  const rng = makeRng(4711);
+  const rnd = (): number => rng.next();
+  const ico = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
+  const src = ico.getAttribute("position");
+  const pos: number[] = [];
+  const col: number[] = [];
+  const v = new THREE.Vector3();
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const topC = new THREE.Color(0xffffff);
+  const sideC = new THREE.Color(0xe9f0fa);
+  const underC = new THREE.Color(0xbfcde3);
+  const tmp = new THREE.Color();
+  const CLOUDS = 16;
+  for (let k = 0; k < CLOUDS; k++) {
+    const az = (k / CLOUDS) * Math.PI * 2 + rnd() * 0.3;
+    const dist = 560 + rnd() * 120;
+    const elev = 0.09 + rnd() * 0.22;
+    const cx = Math.cos(az) * dist;
+    const cz = Math.sin(az) * dist;
+    const cy = Math.tan(elev) * dist;
+    const size = 26 + rnd() * 30;
+    const blobs = 4 + Math.floor(rnd() * 4);
+    // along the tangent of the ring, so each cloud is seen broadside
+    const tx = -Math.sin(az);
+    const tz = Math.cos(az);
+    for (let j = 0; j < blobs; j++) {
+      const t = (j / (blobs - 1) - 0.5) * 2;
+      const r = size * (0.55 + 0.45 * (1 - Math.abs(t))) * (0.8 + rnd() * 0.4);
+      const ox = cx + tx * t * size * 1.4 + (rnd() - 0.5) * size * 0.4;
+      const oz = cz + tz * t * size * 1.4 + (rnd() - 0.5) * size * 0.4;
+      const oy = cy + r * 0.25 * rnd();
+      const spin = rnd() * Math.PI;
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(ox, oy, oz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), spin), new THREE.Vector3(r * 1.2, r * 0.62, r));
+      for (let i = 0; i + 2 < src.count; i += 3) {
+        const tri = [a, b, c];
+        for (let q = 0; q < 3; q++) {
+          v.fromBufferAttribute(src, i + q).applyMatrix4(m);
+          // a flat base: nothing hangs below the cloud's floor
+          v.y = Math.max(v.y, cy - r * 0.18);
+          tri[q]!.copy(v);
+        }
+        n.subVectors(b, a).cross(c.clone().sub(a)).normalize();
+        if (!Number.isFinite(n.x)) continue;
+        // per-face tone from the face's normal: lit top, light sides, cool underside
+        const up = n.y;
+        if (up > 0.25) tmp.copy(sideC).lerp(topC, Math.min(1, (up - 0.25) / 0.6));
+        else tmp.copy(underC).lerp(sideC, Math.max(0, (up + 0.6) / 0.85));
+        for (const p of tri) {
+          pos.push(p.x, p.y, p.z);
+          col.push(tmp.r, tmp.g, tmp.b);
+        }
+      }
+    }
+  }
+  ico.dispose();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.computeBoundingSphere();
+  return g;
 }
 
 export function createSkyDome(): SkyDome {
@@ -114,16 +164,27 @@ export function createSkyDome(): SkyDome {
   dome.onBeforeRender = () => {
     uniforms["time"]!.value = (performance.now() - t0) / 1000;
   };
+  const cloudMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, depthWrite: false });
+  cloudMat.userData["perInstance"] = true;
+  const cloudGeo = cloudGeometry();
+  cloudGeo.userData["perInstance"] = true;
+  const clouds = new THREE.Mesh(cloudGeo, cloudMat);
+  clouds.name = "clouds";
+  clouds.renderOrder = -9;
+  clouds.frustumCulled = false;
   const group = new THREE.Group();
   group.name = "sky";
-  group.add(dome);
+  group.add(dome, clouds);
   return {
     mesh: group,
     setColors(topC, bottomC) {
       (uniforms["top"]!.value as THREE.Color).copy(topC);
       (uniforms["bottom"]!.value as THREE.Color).copy(bottomC);
       const lumTop = topC.r * 0.3 + topC.g * 0.59 + topC.b * 0.11;
-      uniforms["night"]!.value = Math.min(1, Math.max(0, (0.06 - lumTop) / 0.045));
+      const night = Math.min(1, Math.max(0, (0.06 - lumTop) / 0.045));
+      uniforms["night"]!.value = night;
+      // by night the clouds are a step lighter than the sky, lit by the moon and the city's glow
+      cloudMat.color.setRGB(1, 1, 1).lerp(new THREE.Color(bottomC).multiplyScalar(1.5).add(new THREE.Color(0.03, 0.03, 0.05)), night);
     },
   };
 }
