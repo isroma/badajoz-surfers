@@ -71,6 +71,8 @@ label.style.cssText = "position:fixed;left:8px;top:8px;color:#fff;font:12px mono
 document.body.appendChild(label);
 
 const updaters: ((dt: number, t: number) => void)[] = [];
+/** A view may take over the frame's render (the art-style prototypes' composite pass). */
+const renderHook: { fn: (() => void) | null } = { fn: null };
 
 function applyAtmosphere(a: Atmosphere): void {
   scene.fog = new THREE.Fog(a.fogColor, a.fogNear, a.fogFar);
@@ -806,7 +808,7 @@ switch (view) {
   case "cityleak":
   case "citycheck":
   case "cityatlas":
-    void showCityView({ renderer, scene, camera, label, params, updaters, controls }, view);
+    void showCityView({ renderer, scene, camera, label, params, updaters, controls, renderHook }, view);
     break;
   default:
     showObstacles();
@@ -840,7 +842,8 @@ renderer.setAnimationLoop(() => {
   time += dt;
   for (const u of updaters) u(dt, time);
   if (!params.get("fly")) controls.update();
-  renderer.render(scene, camera);
+  if (renderHook.fn) renderHook.fn();
+  else renderer.render(scene, camera);
   const info = renderer.info.render;
   label.dataset["calls"] = String(info.calls);
 });
