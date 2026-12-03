@@ -12,7 +12,7 @@ import * as THREE from "three";
 import type { CityLandmark } from "../../city/data";
 import { Acc } from "./acc";
 import { Bag, TS, samples } from "./bag";
-import { drawLabel, flatMaterial, signMaterial, signSlot, glassMaterial, glowMaterial, metalMaterial, paintMaterial, propMaterial } from "./cmats";
+import { drawLabel, flatMaterial, signMaterial, signSlot, glassMaterial, glowMaterial, metalMaterial, paintMaterial, propMaterial, shopGlassUv, windowsMaterial } from "./cmats";
 import { PAL } from "../palette";
 import type { CityCtx } from "./context";
 import { centroid, obb, pointInFlat, ringPoints, signedArea, type P2 } from "./geo";
@@ -484,7 +484,7 @@ function catedral(bag: Bag, fac: Acc, top: Acc, ring: P2[], g0: number, peak: nu
       const a = ring[i]!;
       const b = ring[(i + 1) % ring.length]!;
       const len = Math.hypot(b.x - a.x, b.z - a.z);
-      if (len < 10) continue;
+      if (len < 4) continue;
       const ux = (b.x - a.x) / len;
       const uz = (b.z - a.z) / len;
       let nx = -uz;
@@ -494,15 +494,23 @@ function catedral(bag: Bag, fac: Acc, top: Acc, ring: P2[], g0: number, peak: nu
         nz = -nz;
       }
       const rot = Math.atan2(nx, nz);
-      const n = Math.floor(len / 9);
-      for (let k = 1; k < n; k++) {
-        const t = (k * len) / n;
-        const x = a.x + ux * t;
-        const z = a.z + uz * t;
-        p.box(x + nx * 0.6, g0 + (naveTop - 2 - g0) / 2 - 1, z + nz * 0.6, 1.3, naveTop - 2 - g0 + 2, 1.2, 0xd8c6a2, m, rot);
-        const wx = a.x + ux * (t - len / n / 2);
-        const wz = a.z + uz * (t - len / n / 2);
+      const mx = (a.x + b.x) / 2;
+      const mz = (a.z + b.z) / 2;
+      // a projecting stone plinth and a string course on every wall
+      p.box(mx + nx * 0.15, g0 + 0.4, mz + nz * 0.15, len, 2.2, 0.3, 0xc9b590, m, rot);
+      p.box(mx + nx * 0.12, g0 + 8.2, mz + nz * 0.12, len, 0.45, 0.25, 0xe6d7b6, m, rot);
+      // buttresses every ~9 m, a high slit window and a small one below in every bay
+      const n = Math.max(1, Math.round(len / 9));
+      for (let k = 0; k < n; k++) {
+        const t = ((k + 0.5) * len) / n;
+        const wx = a.x + ux * t;
+        const wz = a.z + uz * t;
         p.box(wx + nx * 0.04, naveTop - 5.5, wz + nz * 0.04, 0.9, 3.2, 0.08, 0x3a2e25, m, rot);
+        p.box(wx + nx * 0.04, g0 + 4.8, wz + nz * 0.04, 0.6, 1.6, 0.08, 0x3a2e25, m, rot);
+        if (k === 0) continue;
+        const x = a.x + ux * ((k * len) / n);
+        const z = a.z + uz * ((k * len) / n);
+        p.box(x + nx * 0.6, g0 + (naveTop - 2 - g0) / 2 - 1, z + nz * 0.6, 1.3, naveTop - 2 - g0 + 2, 1.2, 0xd8c6a2, m, rot);
       }
     }
   }
@@ -617,6 +625,33 @@ export function plazaEspana(ctx: CityCtx, bag: Bag, flat: number[]): void {
 function ayuntamiento(bag: Bag, fac: Acc, top: Acc, ring: P2[], g0: number, plaza: CityLandmark | undefined): void {
   const H = 15;
   extrude(fac, top, ring, g0 - 2, g0 + H, FT.renderWindows, new THREE.Color(0xfffcf4));
+  // every façade gets its windows (the buildings' window sheet on the two upper floors, tall
+  // ground-floor windows lit at night, a plinth and a cornice), so no side reads as a blank wall
+  {
+    const win = bag.acc(windowsMaterial());
+    const [gu0, gv0, gu1, gv1] = shopGlassUv();
+    const white = new THREE.Color(1, 1, 1);
+    const wall = new THREE.Color(0xfffcf4);
+    const plinth = new THREE.Color(0xe9dfc8);
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i]!;
+      const b = ring[(i + 1) % ring.length]!;
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      if (len < 2.5) continue;
+      const ux = (b.x - a.x) / len;
+      const uz = (b.z - a.z) / len;
+      const n = new THREE.Vector3(-uz, 0, ux);
+      const V = (t: number, y: number, off: number): THREE.Vector3 => new THREE.Vector3(a.x + ux * t + n.x * off, g0 + y, a.z + uz * t + n.z * off);
+      const bays = Math.max(1, Math.round(len / 3.4));
+      win.quad(V(0, 5.2, 0.03), V(len, 5.2, 0.03), V(len, 13.6, 0.03), V(0, 13.6, 0.03), [0, 0], [bays / 4, 0], [bays / 4, 3 / 4], [0, 3 / 4], wall, wall, wall, wall, n);
+      fac.quad(V(0, -0.5, 0.12), V(len, -0.5, 0.12), V(len, 0.9, 0.12), V(0, 0.9, 0.12), [0, 0], [0, 0], [0, 0], [0, 0], plinth, plinth, plinth, plinth, n);
+      fac.quad(V(0, 4.6, 0.12), V(len, 4.6, 0.12), V(len, 5.0, 0.12), V(0, 5.0, 0.12), [0, 0], [0, 0], [0, 0], [0, 0], plinth, plinth, plinth, plinth, n);
+      for (let k = 0; k < bays; k++) {
+        const c = ((k + 0.5) * len) / bays;
+        win.quad(V(c - 0.6, 1.3, 0.04), V(c + 0.6, 1.3, 0.04), V(c + 0.6, 3.9, 0.04), V(c - 0.6, 3.9, 0.04), [gu0, gv0], [gu1, gv0], [gu1, gv1], [gu0, gv1], white, white, white, white, n);
+      }
+    }
+  }
   // the edge facing the plaza gets the portico
   const pc = plaza?.footprint?.[0] ? centroid(ringPoints(plaza.footprint[0])) : { x: 2390, z: 420 };
   let best = 0;
