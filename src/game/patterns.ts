@@ -365,7 +365,9 @@ export class PatternBuilder {
   drive(kind: ObstacleKind, lane: number, front: number, k: number): ObstacleDraft | null {
     const def = OBSTACLE_DEFS[kind];
     const d = front + moverEffectiveHalf(kind, k);
-    const o: ObstacleDraft = { kind, lane, x: this.xOf(lane), d, k, seed: this.seedFor(kind), flipped: false };
+    // (a scooter coming towards the runner is a Glovo courier: the art draws even moto seeds so)
+    const seed = kind === "moto" && k > 0 ? this.seedFor(kind) & ~1 : this.seedFor(kind);
+    const o: ObstacleDraft = { kind, lane, x: this.xOf(lane), d, k, seed, flipped: false };
     if (this.ctx.underArch(o.d - 40, o.d + 40) && def.yMax > 2) return null;
     if (k < 0 && isCar(kind)) {
       // Stop at the first real signal or crossing it would reach, else at the zone-end light.
