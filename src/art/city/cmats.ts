@@ -427,13 +427,28 @@ export function drawLabel(text: string, bg: string, fg: string, opts: { serif?: 
     ctx.textBaseline = "middle";
     const face = opts.serif ? "Georgia, serif" : "-apple-system, 'Segoe UI', Roboto, Arial, sans-serif";
     const t = opts.upper ? text.toUpperCase() : text;
-    let size = 56;
-    ctx.font = `800 ${size}px ${face}`;
-    while (ctx.measureText(t).width > w - 36 && size > 18) {
-      size -= 2;
+    const fit = (lines: string[], start: number, min: number): number => {
+      let size = start;
       ctx.font = `800 ${size}px ${face}`;
+      while (lines.some((l) => ctx.measureText(l).width > w - 36) && size > min) {
+        size -= 2;
+        ctx.font = `800 ${size}px ${face}`;
+      }
+      return size;
+    };
+    // a long name goes on two lines (split at the space nearest its middle) rather than shrinking
+    // to an unreadable size or running off the board
+    const one = fit([t], 56, 30);
+    const cut = t.indexOf(" ") < 0 || ctx.measureText(t).width <= w - 36 ? -1 : [...t].reduce((best, ch, i) => (ch === " " && Math.abs(i - t.length / 2) < Math.abs(best - t.length / 2) ? i : best), -1);
+    if (cut < 0) {
+      fit([t], one, 18);
+      ctx.fillText(t, w / 2, h / 2 + 3);
+      return;
     }
-    ctx.fillText(t, w / 2, h / 2 + 3);
+    const lines = [t.slice(0, cut), t.slice(cut + 1)];
+    const size = fit(lines, 40, 16);
+    ctx.fillText(lines[0]!, w / 2, h / 2 + 2 - size * 0.55);
+    ctx.fillText(lines[1]!, w / 2, h / 2 + 4 + size * 0.55);
   };
 }
 

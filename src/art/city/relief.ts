@@ -25,6 +25,8 @@ const SHOPS = new Set(["render", "brick", "modern", "hotel", "casco", "retail"])
 /** Façades this far from the route's centre line (m) get their ground floor, signs and accents:
  *  the far side of a dual carriageway is in view all the time. */
 const REACH = 45;
+/** Widest name board on a building (m). */
+const NAME_BOARD = 7;
 
 function poiLook(cat: string): { bg: string; fg: string; kind: "pharmacy" | "bank" | "bar" | "shop" } {
   if (cat === "amenity:pharmacy") return { bg: "#2f9e5b", fg: "#ffffff", kind: "pharmacy" };
@@ -224,7 +226,8 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       const y0 = Math.max(Math.min(pb.top - 0.8, g + 4.6), Math.min(pb.top - 0.8, g + (st.floors > 0 ? st.Gf - g - 0.2 : 3.2)));
       // a school's name goes high under the roof line, above the street trees
       const y = pb.typ === "school" ? Math.max(y0, pb.top - 1.8) : y0;
-      const w = Math.min(len - 0.6, Math.max(3, pb.name.length * (pb.typ === "school" ? 0.45 : 0.32)));
+      // a board of a real size (at most 7 × 1.3 m): a long name goes on two lines (drawLabel)
+      const w = Math.min(len - 0.6, NAME_BOARD, Math.max(3, pb.name.length * (pb.typ === "school" ? 0.45 : 0.32)));
       const look = nameLook(pb, pb.name);
       p.push(new THREE.Matrix4().makeRotationY(Math.atan2(nx, nz)).setPosition(mx, 0, mz));
       if (pb.typ !== "theatre") textQuad(bag, `bname-${pb.typ}-${pb.name}`, look, 0, y, 0.02, w); // the theatre names itself on the frieze
