@@ -1,5 +1,5 @@
 /**
- * Trees in the flat style (docs/design.md): every tree of the dataset at its real position and
+ * Trees in the toon style (docs/design.md): every tree of the dataset at its real position and
  * height, drawn as one of three low-poly shapes, green only: a round crown (plane trees, orange
  * trees, pines, scrub), a tall crown (poplars, cypresses) and a palm. Soft gentle sway.
  */
@@ -61,7 +61,7 @@ function emitGeo(acc: Acc, g: THREE.BufferGeometry, m: THREE.Matrix4, col: THREE
 const xf = (x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0): THREE.Matrix4 =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry), new THREE.Vector3(sx, sy, sz));
 
-/** Emit one tree (the flat style has a single LOD; `detail` is ignored). */
+/** Emit one tree (a single LOD; `detail` is ignored). */
 export function emitTree(acc: Acc, t: TreeSpec, detail: boolean): void {
   void detail;
   const { x, y, z, h } = t;

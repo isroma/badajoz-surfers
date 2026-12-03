@@ -1,7 +1,7 @@
 /**
- * City materials in the flat style of docs/design.md: a handful of shared Lambert materials
- * coloured through vertex colours. No PBR, no environment maps, no shadow maps. The only
- * textures are the tiny window grid and the text atlas (signs, plaques).
+ * City materials in the toon style of docs/design.md: a handful of shared Lambert materials (cel
+ * shaded by ../toon/shading.ts) coloured through vertex colours. No PBR, no environment maps, no
+ * shadow maps. The only textures are the window sheet and the text atlas (signs, plaques).
  */
 import * as THREE from "three";
 import { PAL } from "../palette";

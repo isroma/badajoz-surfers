@@ -1,5 +1,5 @@
 /**
- * Near-route facade accents in the flat style: one per building typology (balcony slabs with a
+ * Near-route facade accents in the toon style: one per building typology (balcony slabs with a
  * railing band, ground-floor awnings), the real business names as flat signs on the facades
  * (pharmacy crosses, bank and bar fascias), bar terraces where the pavement is wider than the
  * runnable lanes, and a name sign on every named building (schools, churches, the theatre…).

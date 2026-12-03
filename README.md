@@ -48,6 +48,7 @@ npm run check
 ### Dev pages and debug hooks
 
 - `/gallery.html?view=obstacles|actors|pickups|zone&zone=<id>`: look at the art on its own.
+- `/gallery.html?view=citystats&quality=<0-3>`: whole-lap draw calls, triangles and frame time through the toon pipeline; `node tools/capture.mjs <dev-server> <out-dir>` captures gallery views and game frames to JPEG with a local headless Chrome.
 - `/shell-dev.html?screen=menu|hud|pause|gameover|…`: the UI over a fake engine (dev server only).
 - URL params on the game: `?autostart=1`, `?bot=1` (autopilot), `?invincible=1`, `?zone=<id>`, `?seed=<n>`, `?nopause=1`.
 - In the console: `__game.debug` (`setBot`, `setInvincible`, `warp`, `setSpeed`, `stats`) and `__shell` (`resetSave`, `addBellotas`).

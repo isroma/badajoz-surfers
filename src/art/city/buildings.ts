@@ -1,5 +1,5 @@
 /**
- * Buildings in the flat style (docs/design.md): every real footprint extruded to its LiDAR
+ * Buildings in the toon style (docs/design.md): every real footprint extruded to its LiDAR
  * height, a flat wall colour from the building palette (varied per building), a regular grid of
  * flat windows (the tiny shared window texture: u = bays / 4, v = floors / 4), a ground-floor
  * band, a darker band at the base (baked), one accent per typology, a simple roof (flat with a

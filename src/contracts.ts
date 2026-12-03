@@ -303,7 +303,7 @@ export interface ArtApi {
   /** The frame's render path for this renderer (call after configureRenderer). */
   createPipeline(renderer: THREE.WebGLRenderer): RenderPipeline;
   /**
-   * A soft dark blob shadow (no shadow maps in the flat style): a ground quad width x length
+   * A soft dark blob shadow (no shadow maps in the toon style): a ground quad width x length
    * centred under its parent, origin at the ground. Obstacles already include one; the engine
    * attaches one to the runner and the waiter.
    */
