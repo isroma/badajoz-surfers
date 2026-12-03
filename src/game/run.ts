@@ -99,9 +99,10 @@ export const ENDING_TIME = 1.25;
 const GENERATE_AHEAD = 760;
 /** Oncoming vehicles in your lane flash and honk this many seconds before they would reach you. */
 export const HORN_TIME = 1.7;
-/** Turns are announced this far ahead (m); lane endings this far before their taper starts. */
+/** Turns are announced this far ahead (m); lane endings this far before their taper starts (earlier
+ *  than turns: the lane count changing is announced before the first arrow board, issue #40). */
 export const TURN_NOTICE = 120;
-export const LANE_END_NOTICE = 120;
+export const LANE_END_NOTICE = 200;
 
 export const SCORE = {
   perMetre: 1,

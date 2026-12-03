@@ -2,8 +2,9 @@
  * Route guidance (docs/design.md, "Guide arrows"): sun-yellow chevron boards on the outside of
  * every bend in `track.turns` (round the island on roundabouts), yellow arrows painted on the
  * runnable road lanes ~40 m before, red-and-white barriers closing the side streets and the
- * roundabout exits the route does not take, and 60 m barrier tapers + merge arrows where a lane
- * ends (`track.transitions`). Built per chunk, flat material + the text atlas.
+ * roundabout exits the route does not take, and where a lane ends (`track.transitions`) a funnel
+ * of red-and-white roadworks fences along the engine's taper, with arrow boards at the taper and
+ * FENCE_WARN m before it, and merge arrows painted in the lane. Built per chunk, flat material + the text atlas.
  */
 import * as THREE from "three";
 import { PAL } from "../palette";
@@ -135,7 +136,7 @@ export function buildGuides(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: numb
       const lay = ctx.wideLayout(as);
       const bend = straightRing ? 0 : t.direction === "left" ? -1 : 1;
       lay.kinds.forEach((k, i) => {
-        if (k !== "road" || lay.flow[i] !== 1) return;
+        if (k !== "road") return;
         arrow(bag, ts, as, lay.offsets[i]!, bend, SUN);
       });
     }
@@ -176,57 +177,39 @@ export function buildGuides(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: numb
     const y = ctx.streetLevel(cx, cz, j.s) - 0.13;
     barrierRow(bag, cx - dz * half, y, cz + dx * half, cx + dz * half, cz - dx * half);
   }
-  // --- lanes that end (and begin): the surface funnels into the neighbour along the eased edge --
-  for (const m of mergesIn(tr, s0, s1)) {
-    const a = Math.max(m.s0, s0);
-    const b = Math.min(m.s1, s1);
-    if (b - a < 0.5) continue;
+  // --- lanes that end: a physical funnel of roadworks fences (vallas de obra) along the eased
+  // edge, announced by red-and-white arrow boards at the taper and ~70 m before it -------------
+  for (const m of mergesIn(tr, s0 - FENCE_WARN - 10, s1 + 10)) {
+    if (m.begins) continue; // a lane that opens needs no closure: it simply widens out
     const road = m.kind === "road";
-    // raised only beside a carriageway (on a pedestrian street the floor is flush), and never
-    // inside a ring's footprint (the ring object draws its own lanes)
-    const raisedKind = (m.kind === "sidewalk" || m.kind === "median") && m.layout.carriageways.length > 0;
-    const y = raisedKind ? KERB + 0.06 : 0.016;
-    const colRoad = new THREE.Color(PAL.roadOff);
-    const colWalk = m.kind === "median" ? new THREE.Color(PAL.grass) : new THREE.Color(PAL.pavement);
-    const acc = bag.acc(paintMaterial());
-    const step = 2;
-    for (let s = a; s < b - 1e-6; s += step) {
-      const t = Math.min(b, s + step);
-      const e0 = mergeEdgeAt(m, s);
-      const e1 = mergeEdgeAt(m, t);
-      {
-        const q = ts.p((s + t) / 2, (e0 + m.edgeFull) / 2, 0);
-        if (inRingFootprint(ctx, q.x, q.z)) continue; // the ring object owns that ground
-      }
-      // a road lane funnelling into a street without carriageway (shared / pedestrian street) is
-      // drawn in that street's surface, not in asphalt tones
-      const lw = Math.min(e0, m.edgeFull);
-      const hw2 = Math.max(e0, m.edgeFull);
-      const onAsphalt = road && tr.layoutAt(s).carriageways.some((c) => c.to > lw && c.from < hw2);
-      const col = onAsphalt ? colRoad : colWalk;
-      // the vanished part of the lane: no longer looks runnable
-      const A = ts.p(s, e0, y);
-      const B = ts.p(s, m.edgeFull, y);
-      const C = ts.p(t, m.edgeFull, y);
-      const D = ts.p(t, e1, y);
-      const up = new THREE.Vector3(0, 1, 0);
-      const n = new THREE.Vector3().subVectors(B, A).cross(new THREE.Vector3().subVectors(D, A));
-      if (Math.abs(m.edgeFull - e0) > 0.02 || Math.abs(m.edgeFull - e1) > 0.02) {
-        if (n.y > 0) acc.quad(A, B, C, D, [0, 0], [0, 0], [0, 0], [0, 0], col, col, col, col, up);
-        else acc.quad(A, D, C, B, [0, 0], [0, 0], [0, 0], [0, 0], col, col, col, col, up);
-      }
-      // the closing line along the eased edge: painted only (nothing solid inside layout.left..right)
-      const lineCol = onAsphalt ? (Math.round(s / step) % 2 === 1 ? new THREE.Color(PAL.white) : new THREE.Color(PAL.danger)) : new THREE.Color(PAL.kerb);
-      const L0 = ts.p(s, e0, y + 0.004);
-      const L1 = ts.p(s, e0 - m.side * 0.25, y + 0.004);
-      const L2 = ts.p(t, e1 - m.side * 0.25, y + 0.004);
-      const L3 = ts.p(t, e1, y + 0.004);
-      const nl = new THREE.Vector3().subVectors(L1, L0).cross(new THREE.Vector3().subVectors(L3, L0));
-      if (nl.y > 0) acc.quad(L0, L1, L2, L3, [0, 0], [0, 0], [0, 0], [0, 0], lineCol, lineCol, lineCol, lineCol, up);
-      else acc.quad(L0, L3, L2, L1, [0, 0], [0, 0], [0, 0], [0, 0], lineCol, lineCol, lineCol, lineCol, up);
+    const yBase = (m.kind === "sidewalk" || m.kind === "median") && m.layout.carriageways.length > 0 ? KERB : 0;
+    // fences: one panel per FENCE_PANEL m, just outside the ending lane's eased outer edge
+    const first = Math.ceil(m.s0 / FENCE_PANEL) * FENCE_PANEL;
+    for (let s = first; s < m.s1 - 0.5; s += FENCE_PANEL) {
+      if (!inChunk(s)) continue;
+      const t = Math.min(m.s1, s + FENCE_PANEL);
+      const la = mergeEdgeAt(m, s) + m.side * 0.3;
+      const lb = mergeEdgeAt(m, t) + m.side * 0.3;
+      const A = ts.p(s, la, yBase);
+      const B = ts.p(t, lb, yBase);
+      if (inRingFootprint(ctx, A.x, A.z) || inRingFootprint(ctx, B.x, B.z)) continue; // the ring object owns that ground
+      fencePanel(bag, A, B, Math.round(s / FENCE_PANEL));
+    }
+    // the arrow boards: on the closed side, just beyond the lane's full-width outer edge, pointing
+    // to the lane that continues
+    for (const back of [4, FENCE_WARN]) {
+      const sb = m.s0 - back;
+      if (!inChunk(sb)) continue;
+      const lay = ctx.wideLayout(sb);
+      const lat = m.edgeFull + m.side * 1.45;
+      // never inside a runnable lane at that point (the closing lane is still full width there)
+      if (lay.offsets.some((o, k) => Math.abs(lat - o) < (lay.widths[k] ?? 0) / 2 + 1.25)) continue;
+      const p = ts.p(sb, lat, yBase);
+      if (inRingFootprint(ctx, p.x, p.z)) continue;
+      arrowBoard(bag, ts, sb, p, -m.side as 1 | -1, back === 4 ? 1 : 0.85);
     }
     // merge arrows in road lanes, pointing to the lane that continues
-    if (road && !m.begins) {
+    if (road) {
       for (const ds of [8, 32]) {
         const sa = m.s0 + ds;
         // centred on the lane where it really is (the engine's offset): never astride a lane line
@@ -236,8 +219,92 @@ export function buildGuides(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: numb
   }
 }
 
+/** Length of one roadworks fence panel along the funnel (m). */
+const FENCE_PANEL = 2;
+/** The early arrow board stands this far before the taper (read from 80 m+ before that). */
+const FENCE_WARN = 70;
+
+/**
+ * One roadworks fence panel (valla de obra) from A to B on the ground: red and white blocks on a
+ * white frame with low feet, 1.1 m tall. Red and white only (the deliberate closure colours).
+ */
+function fencePanel(bag: Bag, A: THREE.Vector3, B: THREE.Vector3, k: number): void {
+  const b = bag.props;
+  const m = flatMaterial();
+  const len = Math.hypot(B.x - A.x, B.z - A.z);
+  if (len < 0.2) return;
+  const ry = Math.atan2(B.x - A.x, B.z - A.z) + Math.PI / 2;
+  const cx = (A.x + B.x) / 2;
+  const cz = (A.z + B.z) / 2;
+  const y = Math.min(A.y, B.y);
+  const w = len * 0.94;
+  // two rows of alternating blocks (offset by one), so it reads as striped from any distance
+  for (const [row, yy] of [[0, 0.55], [1, 0.9]] as const) {
+    const n = 2;
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n - 0.5;
+      const x = cx + (B.x - A.x) * t;
+      const z = cz + (B.z - A.z) * t;
+      const red = (i + k + row) % 2 === 0;
+      b.box(x, y + yy, z, (w / n) * 0.98, 0.3, 0.06, red ? PAL.danger : PAL.white, m, ry);
+    }
+  }
+  // white frame posts and feet at the panel's ends
+  for (const t of [-0.5, 0.5]) {
+    const x = cx + (B.x - A.x) * t * 0.94;
+    const z = cz + (B.z - A.z) * t * 0.94;
+    b.box(x, y + 0.55, z, 0.06, 1.1, 0.06, PAL.white, m, ry);
+    b.box(x, y + 0.04, z, 0.12, 0.08, 0.55, PAL.white, m, ry);
+  }
+}
+
+export function arrowBoardDraw(dir: 1 | -1): (ctx: CanvasRenderingContext2D, w: number, h: number) => void {
+  return (ctx, w, h) => {
+    ctx.fillStyle = "#e5484d";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, 8);
+    ctx.fillRect(0, h - 8, w, 8);
+    // three white chevrons pointing to `dir` (+1 right, −1 left as the runner sees it)
+    for (let k = 0; k < 3; k++) {
+      const cx = w / 2 + (k - 1) * 110;
+      ctx.beginPath();
+      ctx.moveTo(cx - dir * 30, 16);
+      ctx.lineTo(cx + dir * 30, h / 2);
+      ctx.lineTo(cx - dir * 30, h - 16);
+      ctx.lineTo(cx - dir * 2, h - 16);
+      ctx.lineTo(cx + dir * 58, h / 2);
+      ctx.lineTo(cx - dir * 2, 16);
+      ctx.closePath();
+      ctx.fill();
+    }
+  };
+}
+
+/** A red-and-white arrow board (panel direccional) at p, facing the approaching runner. */
+function arrowBoard(bag: Bag, ts: TS, s: number, p: THREE.Vector3, dir: 1 | -1, scale: number): void {
+  const f = ts.f(s);
+  const ry = Math.atan2(-f.tx, -f.tz); // +Z faces the approaching runner
+  const b = bag.props;
+  const m = flatMaterial();
+  const W = 2.4 * scale;
+  const H = 1.0 * scale;
+  const yc = 1.3 + H / 2;
+  b.push(new THREE.Matrix4().makeRotationY(ry).setPosition(p.x, p.y, p.z));
+  for (const x of [-W * 0.35, W * 0.35]) {
+    b.box(x, 0.65, 0, 0.08, 1.3, 0.08, PAL.white, m);
+    b.box(x, 0.04, 0, 0.5, 0.08, 0.5, PAL.white, m);
+  }
+  b.box(0, yc, -0.04, W + 0.08, H + 0.08, 0.05, PAL.white, m);
+  const uv = signSlot(`arrow-board-${dir}`, arrowBoardDraw(dir));
+  b.quad(new THREE.Matrix4().makeScale(W, H, 1).setPosition(0, yc, 0), 0xffffff, signMaterial(true), uv);
+  b.pop();
+}
+
 /** Chevron boards into the text atlas (prewarm). */
 export function prewarmGuideText(): void {
   signSlot("chevron-left", chevronDraw("left"));
   signSlot("chevron-right", chevronDraw("right"));
+  signSlot("arrow-board-1", arrowBoardDraw(1));
+  signSlot("arrow-board--1", arrowBoardDraw(-1));
 }
