@@ -43,9 +43,9 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
   const over = (x: number, z: number, nearS: number): boolean => overRunnable(ctx, x, z, nearS);
   const p = bag.props;
   const m = flatMaterial();
-  const facing = (pb: PreparedBuilding, a: { x: number; z: number }, d: { x: number; z: number }): number => {
+  const facing = (pb: PreparedBuilding, a: { x: number; z: number }, d: { x: number; z: number }, minCos = 0.35): number => {
     const len = Math.hypot(d.x - a.x, d.z - a.z);
-    return toRoute(ctx, (a.x + d.x) / 2, (a.z + d.z) / 2, -(d.z - a.z) / len, (d.x - a.x) / len, pb.src.s);
+    return toRoute(ctx, (a.x + d.x) / 2, (a.z + d.z) / 2, -(d.z - a.z) / len, (d.x - a.x) / len, pb.src.s, minCos);
   };
   for (const pb of ctx.buildings) {
     if (pb.chunk !== chunk || pb.src.dist > REACH || pb.upperRing) continue;
@@ -65,7 +65,9 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       if (len < 1.8 || ctx.isParty(pb.index, a.x, a.z, d.x, d.z)) continue;
       const toRoad = facing(pb, a, d);
       if (toRoad < 0 || toRoad > REACH) continue;
-      if (len >= 2.5 && len / (1 + toRoad * 0.1) > bestScore) {
+      // the name sign goes on a wall in the street line, square to the route (within ~25°), never on
+      // a short wall stepping out of it at an angle
+      if (len >= 2.5 && len / (1 + toRoad * 0.1) > bestScore && facing(pb, a, d, 0.9) >= 0) {
         bestScore = len / (1 + toRoad * 0.1);
         bestEdge = i;
       }
@@ -269,7 +271,8 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
   for (const poi of ctx.city.pois) {
     if (poi.s < s0 || poi.s >= s1 || poi.dist > REACH || !plausibleName(poi.name)) continue;
     const at = poiFacade(ctx, poi);
-    if (!at) continue;
+    // (a building that shows its own name, a church or a school, is not named again by its POI)
+    if (!at || at.pb.name === poi.name) continue;
     const w = signWidth(poi);
     if (placed.some((q) => Math.abs(Math.sin(q.ry - at.ry)) < 0.2 && Math.cos(q.ry - at.ry) > 0 && Math.hypot(q.x - at.x, q.z - at.z) < (q.w + w) / 2 + 0.3)) continue;
     if (poiSign(ctx, bag, poi, at, blocked, tree)) placed.push({ x: at.x, z: at.z, ry: at.ry, w });
@@ -313,8 +316,11 @@ export function poiFacade(ctx: CityCtx, poi: CityPoi): FacadeSpot | null {
       const nx = -uz;
       const nz = ux;
       const toRoad = toRoute(ctx, px, pz, nx, nz, poi.s);
-      if (toRoad < 0 || toRoad > REACH || dist >= bestD) continue;
-      bestD = dist;
+      // a wall in the street line (square to the route) is preferred: a short wall stepping out
+      // of it at an angle takes the sign only when it is 8 m nearer than any wall in the line
+      const score = dist + (toRoute(ctx, px, pz, nx, nz, poi.s, 0.9) < 0 ? 8 : 0);
+      if (toRoad < 0 || toRoad > REACH || score >= bestD) continue;
+      bestD = score;
       best = { x: px + nx * 0.06, z: pz + nz * 0.06, ry: Math.atan2(nx, nz), g: footOf(ctx, pb, i, t / len), pb };
     }
   }
@@ -322,11 +328,11 @@ export function poiFacade(ctx: CityCtx, poi: CityPoi): FacadeSpot | null {
 }
 
 /** Distance from a façade point to the route's centre line when the façade (normal n) faces the
- *  route, its normal within ~70° of the way to the route; else -1. */
-function toRoute(ctx: CityCtx, x: number, z: number, nx: number, nz: number, nearS: number): number {
+ *  route, the cosine between its normal and the way to the route above minCos (0.35: ~70°); else -1. */
+function toRoute(ctx: CityCtx, x: number, z: number, nx: number, nz: number, nearS: number, minCos = 0.35): number {
   const fr = ctx.track.frameAt(ctx.track.project(x, z, nearS).s);
   const dist = Math.hypot(fr.x - x, fr.z - z);
-  return dist > 0.01 && ((fr.x - x) * nx + (fr.z - z) * nz) / dist > 0.35 ? dist : -1;
+  return dist > 0.01 && ((fr.x - x) * nx + (fr.z - z) * nz) / dist > minCos ? dist : -1;
 }
 
 /** Over the runnable surface (with a 0.2 m margin, widened across stretch boundaries). */
