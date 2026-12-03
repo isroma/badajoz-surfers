@@ -6,7 +6,7 @@
  * shared by every instance of a look; bones, springs and blend state are per instance.
  * Animation: authored procedural clips cross-faded in `update`, feet planted by solving the pelvis
  * height, a landing absorb, blinking/saccades and spring-driven secondary motion (hood, strings,
- * apron, scarf, plumes). The runner also owns the patinete and the carrying stork.
+ * apron, scarf, plumes). The runner also owns the BiBa bike and the carrying stork.
  */
 import * as THREE from "three";
 import type { Actor, ActorAnim, OutfitId } from "../contracts";
@@ -15,7 +15,7 @@ import { CHAR } from "./characters/material";
 import { B, instantiate } from "./characters/rig";
 import { FACE_CHANNELS, FX, faceGeometry } from "./characters/face";
 import {
-  FACE, GMASK, GROUND, HX, HY, HZ, LIFT, NCH, ROLLK, SPIN, addLanding, evalClip, smooth, type Clip, type ClipCtx,
+  BIKE_BB, BIKE_CRANK, FACE, GMASK, GROUND, HX, HY, HZ, LIFT, NCH, ROLLK, SPIN, addLanding, evalClip, smooth, type Clip, type ClipCtx,
 } from "./characters/anim";
 import { StorkRig, createStork } from "./characters/stork";
 import { HUMAN_BONES } from "./outfits";
@@ -47,42 +47,63 @@ function faceFor(look: Look): THREE.BufferGeometry {
   return g;
 }
 
-/** Deck top height of the patinete. */
-const DECK = 0.15;
-let SCOOTER: THREE.BufferGeometry | null = null;
-function scooterGeometry(): THREE.BufferGeometry {
-  if (SCOOTER) return SCOOTER;
+let BIKE: THREE.BufferGeometry | null = null;
+/**
+ * The BiBa bike (Badajoz's public bikes, the 2026 e-bikes): a step-through frame in black with red
+ * panels, a black wire basket at the front. The rider sits on the saddle (hips at the rig's rest
+ * height) and pedals round the bottom bracket (BIKE_BB, BIKE_CRANK: the ride clip's pedal circle).
+ */
+function bikeGeometry(): THREE.BufferGeometry {
+  if (BIKE) return BIKE;
   const b = new SkinBuilder(null);
-  const GRAPHITE = 0x262a31;
-  const TEAL = 0x18c29c;
+  const RED = 0xd8262e;
+  const BLACK = 0x1c1d21;
   const zr = (z: number, y: number, w: number, up: number, down: number, e = 4): Ring => ({ c: v3(0, y, z), x: v3(1, 0, 0), y: v3(0, 1, 0), rx: w, ryP: up, ryN: down, e });
-  b.add(loft([zr(0.42, 0.125, 0.07, 0.018, 0.018), zr(0.36, 0.127, 0.088, 0.022, 0.022), zr(-0.3, 0.127, 0.088, 0.022, 0.022), zr(-0.37, 0.13, 0.07, 0.024, 0.02)], 20, 0.4, 0.5), (p, out) => {
-    if (p.y > DECK - 0.006) out.set(0x14161a);
-    else if (Math.abs(p.y - 0.127) < 0.006) out.set(TEAL);
-    else out.set(GRAPHITE);
-  }, null, { rough: 0.45 });
-  for (const z of [-0.43, 0.45]) {
+  const rod = (path: THREE.Vector3[], r: number, colour: number, rough = 0.45): void => {
+    b.add(tube(path, [[0, r], [1, r]], 8, Math.max(2, path.length * 3), { capA: 0.5, capB: 0.5 }), colour, null, { rough });
+  };
+  const R = 0.33;
+  const rear = v3(0, R, 0.52);
+  const front = v3(0, R, -0.6);
+  const bb = v3(0, BIKE_BB[0], BIKE_BB[1]);
+  for (const c of [rear, front]) {
     const ring: THREE.Vector3[] = [];
-    for (let i = 0; i <= 20; i++) {
-      const a = (i / 20) * Math.PI * 2;
-      ring.push(v3(0, 0.085 + Math.cos(a) * 0.058, z + Math.sin(a) * 0.058));
+    for (let i = 0; i <= 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      ring.push(v3(0, c.y + Math.cos(a) * (R - 0.02), c.z + Math.sin(a) * (R - 0.02)));
     }
-    b.add(tube(ring, [[0, 0.03, 0.026], [1, 0.03, 0.026]], 10, 20, { up: v3(1, 0, 0), capA: -1, capB: -1 }), 0x151515, null, { rough: 0.85 });
-    b.add(ellipsoid(v3(0, 0.085, z), 0.034, 0.045, 0.045, 12, 8), z < 0 ? TEAL : 0x8a9099, null, { rough: 0.3 });
+    b.add(tube(ring, [[0, 0.028, 0.024], [1, 0.028, 0.024]], 8, 24, { up: v3(1, 0, 0), capA: -1, capB: -1 }), 0x151515, null, { rough: 0.85 });
+    // spokes as two thin crossed discs' edges, and the hub
+    rod([v3(0, c.y + R - 0.05, c.z), v3(0, c.y - R + 0.05, c.z)], 0.006, 0x9aa0a8);
+    rod([v3(0, c.y, c.z + R - 0.05), v3(0, c.y, c.z - R + 0.05)], 0.006, 0x9aa0a8);
+    b.add(ellipsoid(c, 0.04, 0.05, 0.05, 10, 6), c === front ? BLACK : 0x8a9099, null, { rough: 0.3 });
   }
-  // rear mudguard with the tail light
-  b.add(tube([v3(0, 0.15, 0.36), v3(0, 0.17, 0.44), v3(0, 0.15, 0.52)], [[0, 0.04, 0.006], [1, 0.035, 0.006]], 8, 8, { up: v3(0, 1, 0), capA: 0.3, capB: 0.3 }), GRAPHITE, null, { rough: 0.5 });
-  b.add(ellipsoid(v3(0, 0.155, 0.53), 0.025, 0.012, 0.01, 8, 5), 0xff2a2a, null, { rough: 0.15, shade: 0 });
-  // stem, fork, handlebar, grips, lamp
-  b.add(tube([v3(0, 0.085, -0.43), v3(0, 0.2, -0.4), v3(0, 0.6, -0.41), v3(0, 1.0, -0.43)], [[0, 0.018], [0.15, 0.024], [1, 0.019]], 10, 10, { capA: 0.5, capB: 0.5 }), GRAPHITE, null, { rough: 0.4 });
-  b.add(tube([v3(-0.25, 1.0, -0.43), v3(0, 1.005, -0.43), v3(0.25, 1.0, -0.43)], [[0, 0.013], [1, 0.013]], 8, 8, { capA: 0.5, capB: 0.5 }), GRAPHITE, null, { rough: 0.4 });
-  for (const s of [-1, 1]) {
-    b.add(tube([v3(s * 0.16, 1.0, -0.43), v3(s * 0.27, 1.0, -0.43)], [[0, 0.02], [1, 0.02]], 10, 3, { capA: 0.6, capB: 0.8 }), 0x111214, null, { rough: 0.8 });
-  }
-  b.add(ellipsoid(v3(0, 0.93, -0.455), 0.035, 0.028, 0.02, 10, 6), 0xfff6d8, null, { rough: 0.1, shade: 0 });
-  b.add(ellipsoid(v3(0, 1.02, -0.42), 0.04, 0.012, 0.03, 10, 5), 0x0c2b2a, null, { rough: 0.15 });
-  SCOOTER = b.build(false);
-  return SCOOTER;
+  // step-through down tube and seat tube in red (the panels), chain and seat stays in black
+  rod([v3(0, 0.74, -0.5), v3(0, 0.42, -0.34), bb], 0.045, RED);
+  rod([bb, v3(0, 0.84, 0.03)], 0.034, RED);
+  b.add(ellipsoid(v3(0, 0.46, 0.2), 0.03, 0.12, 0.16, 12, 8, new THREE.Euler(-0.5, 0, 0)), RED, null, { rough: 0.4 });
+  rod([bb, rear], 0.016, BLACK);
+  rod([rear, v3(0, 0.72, 0.05)], 0.015, BLACK);
+  // motor and battery round the bottom bracket, crank arms
+  b.add(ellipsoid(bb, 0.07, 0.075, 0.09, 12, 8), BLACK, null, { rough: 0.5 });
+  rod([v3(0.08, bb.y + BIKE_CRANK, bb.z), v3(0.08, bb.y - BIKE_CRANK, bb.z)], 0.014, 0x8a9099);
+  // saddle on its post
+  rod([v3(0, 0.82, 0.03), v3(0, 0.88, 0.05)], 0.016, BLACK);
+  b.add(loft([zr(0.16, 0.89, 0.09, 0.03, 0.02), zr(0.02, 0.9, 0.07, 0.03, 0.02), zr(-0.1, 0.9, 0.03, 0.025, 0.02)], 12, 0.5, 0.5), BLACK, null, { rough: 0.7 });
+  // fork, head tube, stem, handlebar and grips
+  rod([front, v3(0, 0.74, -0.5)], 0.02, BLACK);
+  rod([v3(0, 0.72, -0.5), v3(0, 0.96, -0.46)], 0.036, RED);
+  rod([v3(0, 0.96, -0.46), v3(0, 1.02, -0.4)], 0.02, BLACK);
+  rod([v3(-0.28, 1.02, -0.38), v3(0, 1.02, -0.4), v3(0.28, 1.02, -0.38)], 0.014, BLACK);
+  for (const s of [-1, 1]) rod([v3(s * 0.2, 1.02, -0.385), v3(s * 0.29, 1.02, -0.38)], 0.02, 0x111214, 0.8);
+  // the front basket (black wire: a dark box) with the lamp under it
+  b.add(loft([zr(-0.53, 0.98, 0.17, 0.12, 0.1, 6), zr(-0.82, 0.98, 0.17, 0.12, 0.1, 6)], 16, 0, 0), BLACK, null, { rough: 0.9 });
+  b.add(ellipsoid(v3(0, 0.84, -0.6), 0.04, 0.03, 0.025, 10, 6), 0xfff6d8, null, { rough: 0.1, shade: 0 });
+  // mudguards (red behind, as on the real bikes) and the tail light
+  rod([v3(0, 0.5, 0.3), v3(0, 0.66, 0.52), v3(0, 0.5, 0.78)], 0.03, RED);
+  b.add(ellipsoid(v3(0, 0.62, 0.72), 0.03, 0.02, 0.015, 8, 5), 0xff2a2a, null, { rough: 0.15, shade: 0 });
+  BIKE = b.build(false);
+  return BIKE;
 }
 
 // ---------------------------------------------------------------------------
@@ -163,14 +184,12 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
   const hipsRest = hips.position.clone();
   const legChain = [B.hips, B.thighL, B.shinL, B.footL, B.toeL, B.thighR, B.shinR, B.footR, B.toeR].map(bone);
 
-  // patinete
+  // the BiBa bike (the "patinete" power-up): the rider sits on its saddle, over the hips
   let scooter: THREE.Mesh | null = null;
   if (!waiter) {
-    scooter = new THREE.Mesh(scooterGeometry(), CHAR);
+    scooter = new THREE.Mesh(bikeGeometry(), CHAR);
     scooter.castShadow = true;
     scooter.visible = false;
-    // the rider stands over the front half of the deck, hands on the bar
-    scooter.position.z = 0.16;
     root.add(scooter);
   }
 
@@ -454,7 +473,6 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
         pose[FACE + FX.blink] = Math.max(pose[FACE + FX.blink] ?? 0, bk);
       }
       if (fade >= fadeDur && Math.abs(pose[SPIN] ?? 0) > Math.PI * 2 - 1e-3) pose[SPIN] = 0;
-      bodyGroup.position.y = riding && !carried ? DECK : 0;
       apply(stepT);
       updateStork(stepT);
     },

@@ -1,7 +1,7 @@
 /**
  * Dev gallery for the procedural art (gallery.html). URL params:
  *   ?view=obstacles                         every obstacle kind x a few seeds, with collision boxes
- *   ?view=actors&anim=run                   runner + waiter animating (keys 1-8 switch the anim, R toggles the scooter)
+ *   ?view=actors&anim=run                   runner + waiter animating (keys 1-8 switch the anim, R toggles the BiBa bike)
  *       &solo=runner|waiter &outfit=<id> &carry=1 &ride=1 &night=1 &cam=front|back|side|three|chase|face
  *   ?view=sheet&anim=run&who=runner|waiter  contact sheet: n frames of a clip side by side (&n, &dur, &start, &cam, &prev)
  *   ?view=outfits                           every outfit, front and back rows (&anim, &ride=1)

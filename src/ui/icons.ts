@@ -32,15 +32,15 @@ export const ICON_JAMON = wrap(`
   <ellipse cx="22" cy="44" rx="4" ry="3" fill="#D9545E"/>
   <path d="M46 10 L53 4 L60 10 L54 16 Z" fill="${INK}"/>`);
 
+/** The BiBa bike (the "patinete" power-up): Badajoz's public bike, red step-through frame and a front basket. */
 export const ICON_PATINETE = wrap(`
-  <path d="M46 46 L40 11" stroke="${INK}" stroke-width="8"/>
-  <path d="M46 46 L40 11" stroke="#2FB5A6" stroke-width="4"/>
-  <path d="M33 10 H48" stroke="${INK}" stroke-width="7"/>
-  <rect x="10" y="41" width="36" height="8" rx="4" fill="#2FB5A6" stroke="${INK}" stroke-width="3.5"/>
-  <circle cx="14" cy="51" r="7" fill="#3A3A48" stroke="${INK}" stroke-width="3.5"/>
-  <circle cx="48" cy="51" r="7" fill="#3A3A48" stroke="${INK}" stroke-width="3.5"/>
-  <circle cx="14" cy="51" r="2.5" fill="#FFF4DC"/><circle cx="48" cy="51" r="2.5" fill="#FFF4DC"/>
-  <path d="M50 22 L57 18" stroke="#FFC53D" stroke-width="3.5"/>`);
+  <circle cx="14" cy="44" r="11" fill="none" stroke="${INK}" stroke-width="5"/>
+  <circle cx="50" cy="44" r="11" fill="none" stroke="${INK}" stroke-width="5"/>
+  <path d="M14 44 L28 44 L22 26 M28 44 L44 22 L50 44" fill="none" stroke="${INK}" stroke-width="8"/>
+  <path d="M14 44 L28 44 L22 26 M28 44 L44 22 L50 44" fill="none" stroke="#E0303A" stroke-width="4"/>
+  <path d="M16 24 H28" stroke="${INK}" stroke-width="5"/>
+  <path d="M40 16 H50" stroke="${INK}" stroke-width="5"/>
+  <rect x="47" y="15" width="14" height="10" rx="2" fill="#3A3A48" stroke="${INK}" stroke-width="3"/>`);
 
 export const ICON_WAITER = wrap(`
   <path d="M10 64 C10 52 20 46 32 46 C44 46 54 52 54 64 Z" fill="#FFF4DC" stroke="${INK}" stroke-width="3.5"/>
