@@ -700,21 +700,23 @@ function ayuntamiento(bag: Bag, fac: Acc, top: Acc, ring: P2[], g0: number, plaz
 // ---------------------------------------------------------------------------------------------
 
 /**
- * The Alcazaba's almohad curtain (tapial, merlons, square towers) or the 17th-century bastioned
- * enclosure (Hornabeque del Puente de Palmas, the baluartes, San Cristóbal: masonry, cordon, no
- * merlons). Medieval: the OSM way of the Alcazaba enclosure, and any way whose two ends lie on it.
+ * The 17th-century bastioned front (masonry, a cordon, no merlons) or the medieval tapial curtain
+ * (merlons, square towers) that every other wall keeps. One rule: a wall is bastioned when its OSM
+ * name says it is one of the 17th-century works (baluarte, hornabeque, fuerte, revellín, the Puerta
+ * de Trinidad) or when all of it lies within 50 m of one (their unnamed pieces). The OSM ways carry
+ * no other tag that tells the two apart.
  */
-function medievalWall(walls: NonNullable<CityLandmark["walls"]>, wi: number): boolean {
-  const ref = walls.find((w) => /alcazaba/i.test(w.name ?? ""));
+const BASTIONED = /baluarte|hornabeque|fuerte|revell[ií]n|trinidad/i;
+function bastionedWall(walls: NonNullable<CityLandmark["walls"]>, wi: number): boolean {
   const w = walls[wi]!;
-  if (!ref) return false;
-  if (w === ref) return true;
-  const near = (x: number, z: number): boolean => {
-    for (let i = 0; i + 3 < ref.line.length; i += 2) if (distToSeg(x, z, ref.line[i]!, ref.line[i + 1]!, ref.line[i + 2]!, ref.line[i + 3]!) < 40) return true;
+  if (BASTIONED.test(w.name ?? "")) return true;
+  const named = walls.filter((q) => BASTIONED.test(q.name ?? ""));
+  const near = (x: number, z: number): boolean => named.some((r) => {
+    for (let i = 0; i + 3 < r.line.length; i += 2) if (distToSeg(x, z, r.line[i]!, r.line[i + 1]!, r.line[i + 2]!, r.line[i + 3]!) < 50) return true;
     return false;
-  };
-  const n = w.line.length;
-  return n >= 4 && near(w.line[0]!, w.line[1]!) && near(w.line[n - 2]!, w.line[n - 1]!);
+  });
+  for (let i = 0; i + 1 < w.line.length; i += 2) if (!near(w.line[i]!, w.line[i + 1]!)) return false;
+  return w.line.length >= 4;
 }
 
 function murallas(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, detail: boolean, only = -1): void {
@@ -745,7 +747,7 @@ function murallas(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, detail: boolean, o
     const near = w.dist < 120;
     const thick = 2.4;
     if (detail && !near) continue;
-    const medieval = medievalWall(lm.walls, wi);
+    const medieval = !bastionedWall(lm.walls, wi);
     // which pieces stand (a wall the route passes through, as at the Puente de Palmas bridgehead,
     // leaves a gap)
     const keep = raw.slice(0, -1).map((a, i) => {
