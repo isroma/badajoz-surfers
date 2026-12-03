@@ -443,7 +443,8 @@ export class Run {
     if (ev.landed) cfg.emit({ type: "land" });
     if (ev.rolled) {
       this.rolls++;
-      cfg.emit({ type: "roll" });
+      if (this.active("patinete")) cfg.emit({ type: "roll", crouch: true });
+      else cfg.emit({ type: "roll" });
     }
     if (ev.laneChanged) cfg.emit({ type: "lane" });
     if (ev.edgeBump) cfg.fx({ type: "bump", dir: ev.bumpDir });

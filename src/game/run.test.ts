@@ -114,6 +114,19 @@ describe("run", () => {
     expect(events.some((e) => e.type === "crash")).toBe(true);
   });
 
+  it("a roll on the patinete is a crouch; spamming roll is one roll", () => {
+    const { run, events } = startRunning(8);
+    for (let i = 0; i < 6; i++) {
+      run.push("roll");
+      ticks(run, 0.05);
+    }
+    run.powerups.push({ kind: "patinete", remaining: 10, duration: 10 });
+    ticks(run, 1);
+    run.push("roll");
+    ticks(run, 0.05);
+    expect(events.filter((e) => e.type === "roll")).toEqual([{ type: "roll" }, { type: "roll", crouch: true }]);
+  });
+
   it("collecting the seven letters completes the word", () => {
     const { run, events } = startRunning(5);
     const p = run.player.p;
