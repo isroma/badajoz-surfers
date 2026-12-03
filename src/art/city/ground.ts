@@ -10,6 +10,7 @@ import { PAL } from "../palette";
 import { groundMaterial, terrainMaterial, waterMaterial } from "./cmats";
 import { widthOf } from "./network";
 import { ringsOf } from "./roundabouts";
+import { junctionRadius } from "./junctions";
 import type { CityCtx } from "./context";
 import { Grid, pointInFlat } from "./geo";
 import { newFrame } from "./track";
@@ -178,7 +179,7 @@ export function buildGround(ctx: CityCtx): GroundLayer {
     for (let i = 0; i < nx * nz; i++) if (under[i] && kind[i] !== 2) H[i] = H[i]! - 0.3;
     for (const ring of ringsOf(ctx)) {
       const r = { cx: ring.rb.cx, cz: ring.rb.cz, y: Math.min(ring.y, ...ring.samples.map((q) => q[1])) };
-      const R = ring.rb.rOuter + 3 + STEP * 0.5;
+      const R = junctionRadius(ring.rb) + STEP * 0.5;
       const ix0 = Math.max(0, Math.floor((r.cx - R - x0) / STEP));
       const iz0 = Math.max(0, Math.floor((r.cz - R - z0) / STEP));
       for (let iz = iz0; iz <= Math.min(nz - 1, iz0 + Math.ceil((2 * R) / STEP) + 1); iz++) {
@@ -334,6 +335,13 @@ export function buildGround(ctx: CityCtx): GroundLayer {
   for (const a of city.water) {
     const big = isRiver(a);
     if (big) continue;
+    // a pond in a roundabout's island is the roundabout's basin (roundabouts.ts), or left out
+    {
+      let px = 0, pz = 0;
+      const pn = a.ring.length / 2;
+      for (let i = 0; i < pn; i++) { px += a.ring[i * 2]! / pn; pz += a.ring[i * 2 + 1]! / pn; }
+      if (ringsOf(ctx).some((r) => Math.hypot(px - r.rb.cx, pz - r.rb.cz) < r.rb.rInner)) continue;
+    }
     // small water (fountains, ponds) never lies on the route's surface
     {
       let cx = 0;

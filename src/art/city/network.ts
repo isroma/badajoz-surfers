@@ -18,7 +18,8 @@ import type { CityCtx } from "./context";
 import { Grid, pointInFlat } from "./geo";
 import type { GroundLayer } from "./ground";
 import { newFrame } from "./track";
-import { ARM_LEN, inRingFootprint, ringsOf, type Ring } from "./roundabouts";
+import { ARM_LEN, clipOutsideJunctions, ringsOf } from "./roundabouts";
+import { junctionRingAt } from "./junctions";
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const NEAR = 50;
@@ -94,9 +95,6 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     }
     return false;
   };
-  const armWays = new Map<number, Ring>();
-  for (const r of rings) for (const arm of r.rb.arms) for (const w of arm.osmWays) armWays.set(w, r);
-  let curArm: Ring | undefined;
   const streets = ctx.city.streets.filter((st) => !st.onRoute && !st.tunnel && !isRingWay(st));
   // index the near vehicle streets' centrelines (pavements must not cross another street)
   const segGrid = new Grid<Seg>(30);
@@ -135,10 +133,19 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     const c1x = (A0.x + A1.x + B1.x) / 3, c1z = (A0.z + A1.z + B1.z) / 3;
     const c2x = (A0.x + B1.x + B0.x) / 3, c2z = (A0.z + B1.z + B0.z) / 3;
     if (onRoute(c1x, c1z, 0.3) || onRoute(c2x, c2z, 0.3) || onRoute((c1x + c2x) / 2, (c1z + c2z) / 2, 0.3)) return;
-    const mxx = (c1x + c2x) / 2;
-    const mzz = (c1z + c2z) / 2;
-    if (inRingFootprint(ctx, mxx, mzz, 0.5)) return;
-    if (curArm && Math.hypot(mxx - curArm.rb.cx, mzz - curArm.rb.cz) < curArm.rb.rOuter + ARM_LEN) return;
+    // a junction owns its whole domain: stop exactly at its circle
+    if ([A0, A1, B1, B0].some((q) => junctionRingAt(ctx, q.x, q.z, 0.05))) {
+      const poly = clipOutsideJunctions(ctx, [A0, A1, B1, B0]);
+      if (poly !== null) {
+        for (let t = 1; t + 1 < poly.length; t++) {
+          const P0 = poly[0]!, P1 = poly[t]!, P2 = poly[t + 1]!;
+          const up = (P1.z - P0.z) * (P2.x - P0.x) - (P1.x - P0.x) * (P2.z - P0.z);
+          if (up > 0) acc.tri(P0, P1, P2, [0, 0], [0, 0], [0, 0], col, UP);
+          else acc.tri(P0, P2, P1, [0, 0], [0, 0], [0, 0], col, UP);
+        }
+        return;
+      }
+    }
     const cy = (A1.z - A0.z) * (B0.x - A0.x) - (A1.x - A0.x) * (B0.z - A0.z);
     if (cy < 0) acc.quad(A0, B0, B1, A1, [0, 0], [0, 0], [0, 0], [0, 0], col, col, col, col, UP);
     else acc.quad(A0, A1, B1, B0, [0, 0], [0, 0], [0, 0], [0, 0], col, col, col, col, UP);
@@ -151,7 +158,17 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     const A1 = A0.clone().setY(a.y + KERB_H);
     const kx = (A0.x + B0.x) / 2;
     const kz = (A0.z + B0.z) / 2;
-    if (onRoute(kx, kz, 0.3) || inRingFootprint(ctx, kx, kz, 0.5) || (curArm && Math.hypot(kx - curArm.rb.cx, kz - curArm.rb.cz) < curArm.rb.rOuter + ARM_LEN)) return;
+    if (onRoute(kx, kz, 0.3)) return;
+    // a junction owns its whole domain: the kerb stops exactly at its circle
+    const ja = junctionRingAt(ctx, A0.x, A0.z), jb = junctionRingAt(ctx, B0.x, B0.z);
+    if (ja && jb) return;
+    const jr = ja ?? jb;
+    if (jr) {
+      const R = jr.rb.rOuter + ARM_LEN;
+      const da = Math.hypot(A0.x - jr.rb.cx, A0.z - jr.rb.cz), db = Math.hypot(B0.x - jr.rb.cx, B0.z - jr.rb.cz);
+      const t = Math.max(0, Math.min(1, (R - da) / (db - da || 1)));
+      if (ja) { A0.lerp(B0, t); A1.lerp(B1, t); } else { B0.lerpVectors(A0, B0, t); B1.lerpVectors(A1, B1, t); }
+    }
     // face the road centre (one winding)
     const n = new THREE.Vector3().subVectors(B0, A0).cross(new THREE.Vector3(0, 1, 0));
     const towards = new THREE.Vector3(a.x - A0.x, 0, a.z - A0.z);
@@ -170,7 +187,6 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     for (let i = 0; i + 1 < st.pts.length; i += 2) raw.push({ x: st.pts[i]!, z: st.pts[i + 1]! });
     if (raw.length < 2) return;
     useTile(raw[0]!.x, raw[0]!.z);
-    curArm = armWays.get(st.osmWay);
     const w = widthOf(st);
     // 8 m pieces, and 2 m pieces only where the street comes within 30 m of the route, so a side
     // street stops cleanly at the route's span without densifying whole streets

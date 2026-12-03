@@ -12,7 +12,8 @@ import { SURFACE_COLOUR, flatMaterial, groundMaterial, paintMaterial, solidGroun
 import type { CityCtx } from "./context";
 import { hash01 } from "./shared";
 import { laneOffsetAt, merges as engineMerges } from "../../game/lanes";
-import { clipOutsideRings, inRingFootprint, onAnyCarriageway, ringsOf } from "./roundabouts";
+import { clipOutsideJunctions, inRingFootprint, onAnyCarriageway } from "./roundabouts";
+import { junctionRadius, junctionRingAt } from "./junctions";
 import { GROUND_SCALE, type GroundName } from "./textures";
 import { PAL } from "../palette";
 import type { LaneLayout, TrackStretch } from "./track";
@@ -84,8 +85,8 @@ class RoadPainter {
       const cxq = (p0.x + p1.x + p2.x + p3.x) / 4;
       const czq = (p0.z + p1.z + p2.z + p3.z) / 4;
       if (this.exclude !== null && this.exclude(cxq, czq, 10)) {
-        // near a roundabout: cut the strip across into ≤ 1.5 m pieces so it stops exactly at the
-        // ring's footprint (a wide piece dropped whole left bare ground at the mouths)
+        // near a junction: cut the strip across into ≤ 1.5 m pieces so it stops exactly at the
+        // junction's domain circle (a wide piece dropped whole left bare ground at the mouths)
         const w = Math.max(L1(s0) - L0(s0), L1(s1) - L0(s1));
         const k = Math.max(1, Math.ceil(w / 1.5));
         for (let j = 0; j < k; j++) {
@@ -96,8 +97,8 @@ class RoadPainter {
           const q3 = this.ts.p(s1, la(j / k, s1), Y(s1));
           const cOut = j === 0 ? colOuter ?? col : col;
           if (!this.offRoad && this.exclude !== null) {
-            // stop exactly at the ring's footprint circle (no sliver of bare ground, no overlap)
-            const poly = clipOutsideRings(this.ctxRef!, [q0, q1, q2, q3]);
+            // stop exactly at the junction's domain circle (no sliver of bare ground, no overlap)
+            const poly = clipOutsideJunctions(this.ctxRef!, [q0, q1, q2, q3]);
             if (poly !== null) {
               for (let t = 1; t + 1 < poly.length; t++) {
                 const A = poly[0]!, B = poly[t]!, C = poly[t + 1]!;
@@ -129,9 +130,30 @@ class RoadPainter {
       const b = this.ts.p(s1, Lf(s1), y0, this.b);
       const c = this.ts.p(s1, Lf(s1), y1, this.c);
       const d = this.ts.p(s0, Lf(s0), y1, this.d);
-      if (this.owned((a.x + b.x) / 2, (a.z + b.z) / 2, a, b)) continue;
-      const u0 = s0 / 2;
-      const u1 = s1 / 2;
+      let u0 = s0 / 2;
+      let u1 = s1 / 2;
+      if (this.ctxRef) {
+        // stop exactly at a junction's domain circle (the junction draws its own kerbs inside)
+        const ja = junctionRingAt(this.ctxRef, a.x, a.z);
+        const jb = junctionRingAt(this.ctxRef, b.x, b.z);
+        if (ja && jb) continue;
+        const jr = ja ?? jb;
+        if (jr) {
+          const R = junctionRadius(jr.rb);
+          const da = Math.hypot(a.x - jr.rb.cx, a.z - jr.rb.cz);
+          const db = Math.hypot(b.x - jr.rb.cx, b.z - jr.rb.cz);
+          const t = Math.max(0, Math.min(1, (R - da) / (db - da || 1)));
+          if (ja) {
+            a.lerp(b, t);
+            d.lerp(c, t);
+            u0 += (u1 - u0) * t;
+          } else {
+            b.lerpVectors(a, b, t);
+            c.lerpVectors(d, c, t);
+            u1 = u0 + (u1 - u0) * t;
+          }
+        }
+      }
       if (dir > 0) acc.quad(a, b, c, d, [u0, y0], [u1, y0], [u1, y1], [u0, y1], col);
       else acc.quad(b, a, d, c, [u1, y0], [u0, y0], [u0, y1], [u1, y1], col);
     }
@@ -146,54 +168,45 @@ class RoadPainter {
     this.strip(g, ss, (s) => (dir > 0 ? Lf(s) - w : Lf(s)), (s) => (dir > 0 ? Lf(s) : Lf(s) + w), high + 0.012, 1.2, new THREE.Color(0.92, 0.9, 0.86));
   }
 
-  /** Paint rectangle in track space (s0..s1 along, l0..l1 across). */
-  /** A rounded, kerbed nose closing a median of half-width hw centred on lateral c at s (towards dir·s). */
-  nose(s: number, c: number, hw: number, dir: 1 | -1, top?: THREE.Color): void {
-    const r = Math.max(0.3, hw - 0.22);
-    const f = this.ts.f(s);
-    const o = this.ts.p(s, c, 0);
-    const grass = this.bag.acc(flatMaterial());
-    const kerbC = new THREE.Color(0.82, 0.8, 0.77);
-    const lawn = top ?? new THREE.Color(SURFACE_COLOUR.grass);
-    const n = 10;
-    const pt = (a: number, rr: number, dy: number): THREE.Vector3 => {
-      // a = 0 … π sweeps from one median edge round the front to the other
-      const along = Math.sin(a) * rr * dir;
-      const across = -Math.cos(a) * rr;
-      return new THREE.Vector3(o.x + f.tx * along + f.nx * across, o.y + dy, o.z + f.tz * along + f.nz * across);
-    };
-    for (let k = 0; k < n; k++) {
-      const a0 = (k / n) * Math.PI;
-      const a1 = ((k + 1) / n) * Math.PI;
-      const C = new THREE.Vector3(o.x, o.y + KERB + 0.03, o.z);
-      const A = pt(a0, r, KERB + 0.03), B = pt(a1, r, KERB + 0.03);
-      const nn = new THREE.Vector3().subVectors(A, C).cross(new THREE.Vector3().subVectors(B, C));
-      if (nn.y > 0) grass.tri(C, A, B, [0, 0], [0, 0], [0, 0], lawn, UP);
-      else grass.tri(C, B, A, [0, 0], [0, 0], [0, 0], lawn, UP);
-      // kerb top and face round the nose
-      const A1 = pt(a0, r + 0.22, KERB + 0.05), B1 = pt(a1, r + 0.22, KERB + 0.05);
-      const A0 = pt(a0, r, KERB + 0.05), B0 = pt(a1, r, KERB + 0.05);
-      const nk = new THREE.Vector3().subVectors(A1, A0).cross(new THREE.Vector3().subVectors(B0, A0));
-      if (nk.y > 0) grass.quad(A0, A1, B1, B0, [0, 0], [0, 0], [0, 0], [0, 0], kerbC, kerbC, kerbC, kerbC, UP);
-      else grass.quad(A0, B0, B1, A1, [0, 0], [0, 0], [0, 0], [0, 0], kerbC, kerbC, kerbC, kerbC, UP);
-      const F0 = pt(a0, r + 0.22, 0), F1 = pt(a1, r + 0.22, 0);
-      grass.quad(F0, F1, B1, A1, [0, 0], [0, 0], [0, 0], [0, 0], kerbC);
-      grass.quad(F1, F0, A1, B1, [0, 0], [0, 0], [0, 0], [0, 0], kerbC);
-    }
-  }
-
-  /** Distance (m) from the route at s to the nearest roundabout's footprint (∞ when none). */
-  ringGap: (s: number, l?: number) => number = () => Infinity;
-  /** Ground the roundabout objects own (inside a ring's footprint the route draws nothing). */
+  /** Ground the junctions own (inside a junction's domain the route draws no ground: junctions.ts). */
   exclude: ((x: number, z: number, margin: number) => boolean) | null = null;
+  /** Paint stops at a ring's footprint (the ring object paints its own lanes inside). */
+  paintExclude: ((x: number, z: number, margin: number) => boolean) | null = null;
+  /** Paint also stops at the junction domains (paint tied to the straight kerbs): "clip" exactly at the
+   *  domain circle (thin lines), "square" at the last whole piece outside it (tints end square across). */
+  stopAtJunction: false | "clip" | "square" = false;
   ctxRef: CityCtx | null = null;
-  /** Centroid inside the footprint, or any corner inside the ring's outer kerb (+0.4 m). */
+  /** Centroid inside the junction domain, or any corner well inside it. */
   private owned(x: number, z: number, ...corners: THREE.Vector3[]): boolean {
-    // runnable-lane tints (offRoad paint) stay on top of the roundabout object
-    // runnable tints too: a pedestrian lane entering a ring stops at its footprint (the ring object
-    // draws the ring's own lanes and walk-R)
     if (this.exclude === null) return false;
     return this.exclude(x, z, -1) || corners.some((c) => this.exclude!(c.x, c.z, -3.2));
+  }
+  /** Paint: inside a ring's footprint (or, while stopAtJunction, any corner inside a junction's domain). */
+  private paintOwned(x: number, z: number, ...corners: THREE.Vector3[]): boolean {
+    if (this.stopAtJunction && this.exclude !== null && (this.exclude(x, z, 0) || corners.some((c) => this.exclude!(c.x, c.z, 0)))) return true;
+    if (this.paintExclude === null) return false;
+    return this.paintExclude(x, z, -1) || corners.some((c) => this.paintExclude!(c.x, c.z, -3.2));
+  }
+  /** The part of segment a-b outside every junction's domain (props along the route stop at its circle), or null. */
+  outsideJunctions(a: THREE.Vector3, b: THREE.Vector3, margin = 0.5): [THREE.Vector3, THREE.Vector3] | null {
+    if (!this.ctxRef) return [a, b];
+    const ja = junctionRingAt(this.ctxRef, a.x, a.z, margin);
+    const jb = junctionRingAt(this.ctxRef, b.x, b.z, margin);
+    if (ja && jb) return null;
+    const jr = ja ?? jb;
+    if (!jr) return [a, b];
+    // (props have a width: they stop `margin` short of the circle)
+    const R = junctionRadius(jr.rb) + margin;
+    const da = Math.hypot(a.x - jr.rb.cx, a.z - jr.rb.cz);
+    const db = Math.hypot(b.x - jr.rb.cx, b.z - jr.rb.cz);
+    const t = Math.max(0, Math.min(1, (R - da) / (db - da || 1)));
+    const m = a.clone().lerp(b, t);
+    return ja ? [m, b] : [a, m];
+  }
+  /** Inside a junction's domain at (s, l). */
+  inJunction(s: number, l = 0): boolean {
+    const q = this.ts.p(s, l, 0);
+    return this.exclude !== null && this.exclude(q.x, q.z, 0);
   }
 
   /** While true, paint is clipped to the carriageways actually laid at each s (road markings never on paving). */
@@ -235,7 +248,23 @@ class RoadPainter {
       const b = this.ts.p(ss[i]!, l1, Yp(ss[i]!), this.b);
       const c = this.ts.p(ss[i + 1]!, l1, Yp(ss[i + 1]!), this.c);
       const d = this.ts.p(ss[i + 1]!, l0, Yp(ss[i + 1]!), this.d);
-      if (this.owned((a.x + b.x + c.x + d.x) / 4, (a.z + b.z + c.z + d.z) / 4, a, b, c, d)) continue;
+      if (this.stopAtJunction === "square" && this.exclude !== null && [a, b, c, d].some((q) => this.exclude!(q.x, q.z, 0))) continue;
+      if (this.stopAtJunction === "clip" && this.ctxRef && this.exclude !== null && [a, b, c, d].some((q) => this.exclude!(q.x, q.z, 0.5))) {
+        // stop exactly at the junction's domain circle
+        const poly = clipOutsideJunctions(this.ctxRef, [a.clone(), b.clone(), c.clone(), d.clone()]);
+        if (poly === null) {
+          acc.quad(a, b, c, d, [a.x / 2, a.z / 2], [b.x / 2, b.z / 2], [c.x / 2, c.z / 2], [d.x / 2, d.z / 2], col, col, col, col, UP);
+          continue;
+        }
+        for (let t = 1; t + 1 < poly.length; t++) {
+          const A = poly[0]!, B = poly[t]!, C = poly[t + 1]!;
+          const nn = new THREE.Vector3().subVectors(B, A).cross(new THREE.Vector3().subVectors(C, A));
+          if (nn.y > 0) acc.tri(A, B, C, [A.x / 2, A.z / 2], [B.x / 2, B.z / 2], [C.x / 2, C.z / 2], col, UP);
+          else acc.tri(A, C, B, [A.x / 2, A.z / 2], [C.x / 2, C.z / 2], [B.x / 2, B.z / 2], col, UP);
+        }
+        continue;
+      }
+      if (this.paintOwned((a.x + b.x + c.x + d.x) / 4, (a.z + b.z + c.z + d.z) / 4, a, b, c, d)) continue;
       acc.quad(a, b, c, d, [a.x / 2, a.z / 2], [b.x / 2, b.z / 2], [c.x / 2, c.z / 2], [d.x / 2, d.z / 2], col, col, col, col, UP);
     }
   }
@@ -247,7 +276,7 @@ class RoadPainter {
     const v = p.map(([s, l]) => this.ts.p(s, l, 0.006));
     const [a, b, c] = v;
     if (!a || !b || !c) return;
-    if (this.owned((a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3, a, b, c)) return;
+    if (this.paintOwned((a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3, a, b, c)) return;
     const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
     const [q, r] = n.y > 0 ? [b, c] : [c, b];
     acc.tri(a, q, r, [a.x / 2, a.z / 2], [q.x / 2, q.z / 2], [r.x / 2, r.z / 2], col, UP);
@@ -286,16 +315,42 @@ function innerExtents(lay: LaneLayout): [number, number] {
   return [lo, hi];
 }
 
+/**
+ * Lateral extent (m, positive) of the route's outer pavement on one side at s, before smoothing:
+ * out to the real wall when one is close by, else a few metres beyond the layout. The junctions
+ * (junctions.ts) pave the same span inside their domain.
+ */
+export function pavementOuter(ctx: CityCtx, sIn: number, side: 1 | -1): number {
+  const tr = ctx.track;
+  const s = ctx.wrapS(sIn);
+  const st = tr.stretches[tr.stretchIndexAt(s)]!;
+  const lay = st.layout;
+  const sec = st.section;
+  const ped = lay.carriageways.length === 0;
+  const [lo, hi] = innerExtents(lay);
+  const zone = tr.zoneAt(s).id;
+  const edge = side > 0 ? hi : -lo;
+  if (sec.bridge !== null && ctx.city.meta.bridges.some((bq) => bq.name === sec.bridge && s >= bq.fromS - 1 && s <= bq.toS + 1)) return edge + 0.35;
+  // out to the real wall (track.walls) when there is one close by: one surface wall to wall
+  const wi = Math.min(tr.walls.left.length - 1, Math.max(0, Math.floor(s)));
+  const f = side > 0 ? tr.walls.right[wi]! : tr.walls.left[wi]!;
+  let w: number;
+  // a far façade beside a road is not reached by one huge pavement: past 6 m the ground (with its
+  // dressing) takes over; streets without carriageway still pave wall to wall
+  if (Math.abs(f) > edge - 0.05 && Math.abs(f) < 16 && (ped || Math.abs(f) < edge + 6)) w = Math.max(edge, Math.abs(f)) + 0.3;
+  else if (!ped && Math.abs(f) >= edge + 6 && Math.abs(f) < 16) w = edge + 3.5;
+  else w = edge + (ped ? 1.5 : zone === "puente-real" || zone === "margen-derecha" ? 2.5 : 3.5);
+  // keep the inner edge of a tight curve from folding over itself
+  const k = tr.frameAt(s).curvature;
+  if (k * side > 0.002) return Math.min(w, 0.85 / Math.abs(k));
+  return w;
+}
+
 export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: number): RoadResult {
   const P = new RoadPainter(bag, ts, (s) => ctx.wideLayout(s));
-  P.exclude = (x, z, margin) => inRingFootprint(ctx, x, z, margin) !== null;
+  P.exclude = (x, z, margin) => junctionRingAt(ctx, x, z, margin) !== null;
+  P.paintExclude = (x, z, margin) => inRingFootprint(ctx, x, z, margin) !== null;
   P.ctxRef = ctx;
-  P.ringGap = (s, l = 0) => {
-    const q = ts.p(s, l, 0);
-    let gap = Infinity;
-    for (const r of ringsOf(ctx)) gap = Math.min(gap, Math.hypot(q.x - r.rb.cx, q.z - r.rb.cz) - (r.rb.rOuter + 2.5));
-    return gap;
-  };
   const edges: EdgeSample[] = [];
   const hyd = groundMaterial("hydraulic");
   for (const { a, b, st } of piecesOf(ctx, s0, s1)) {
@@ -337,28 +392,8 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
         return v1;
       };
     };
-    const curvatureLimit = (s: number, side: 1 | -1, want: number): number => {
-      // keep the inner edge of a tight curve from folding over itself
-      const k = ts.f(s).curvature;
-      if (k * side > 0.002) return Math.min(want, 0.85 / Math.abs(k));
-      return want;
-    };
-
     // --- pavement out to the facades ---------------------------------------------------------
-    const outer = (s: number, side: 1 | -1): number => {
-      const edge = side > 0 ? hi : -lo;
-      if (deckAt(s)) return edge + 0.35;
-      // out to the real wall (track.walls) when there is one close by: one surface wall to wall
-      const wi = Math.min(ctx.track.walls.left.length - 1, Math.max(0, Math.floor(s)));
-      const f = side > 0 ? ctx.track.walls.right[wi]! : ctx.track.walls.left[wi]!;
-      let w: number;
-      // a far façade beside a road is not reached by one huge pavement: past 6 m the ground (with its
-      // dressing) takes over; streets without carriageway still pave wall to wall
-      if (Math.abs(f) > edge - 0.05 && Math.abs(f) < 16 && (ped || Math.abs(f) < edge + 6)) w = Math.max(edge, Math.abs(f)) + 0.3;
-      else if (!ped && Math.abs(f) >= edge + 6 && Math.abs(f) < 16) w = edge + 3.5;
-      else w = edge + (ped ? 1.5 : zone === "puente-real" || zone === "margen-derecha" ? 2.5 : 3.5);
-      return curvatureLimit(s, side, w);
-    };
+    const outer = (s: number, side: 1 | -1): number => pavementOuter(ctx, s, side);
     const smooth = (side: 1 | -1): number[] => {
       const raw = ss.map((s) => outer(s, side));
       // median of 5, then limit how fast the pavement edge may move (no jagged, stepped edges)
@@ -470,28 +505,21 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
       const lane = lay.kinds.findIndex((k, i) => (k as string) === "median" && lay.offsets[i]! > m.from && lay.offsets[i]! < m.to);
       const mk = sec.medianKind;
       if (bridge || w < 2.2 || (mk !== null && mk !== "planting" && mk !== "promenade" && mk !== "unmapped")) {
-        // hard median: also ends before a roundabout (road surface beyond it)
-        const away = (q: number): boolean => bridge || (P.ringGap(q, m.from) >= 4 && P.ringGap(q, m.to) >= 4);
-        for (const run of runsOf(ss, away)) {
-          if (m.to - m.from < 0.8) {
-            // too narrow for a kerbed island: a painted hatched gore between the carriageways
-            for (let q = run[0]!; q < run[run.length - 1]! - 1e-6; q += 3) {
-              P.paint(q, Math.min(q + 3, run[run.length - 1]!), m.from, m.from + 0.12);
-              P.paint(q, Math.min(q + 3, run[run.length - 1]!), m.to - 0.12, m.to);
-              P.paintTri([[q, m.from], [q + 0.6, m.from], [q + 1.5, m.to]]);
-            }
-            continue;
+        // hard median (it runs on into a junction's domain, where the junction ends it in a nose)
+        if (m.to - m.from < 0.8) {
+          // too narrow for a kerbed island: a painted hatched gore between the carriageways
+          P.stopAtJunction = "clip";
+          for (let q = ss[0]!; q < ss[ss.length - 1]! - 1e-6; q += 3) {
+            P.paint(q, Math.min(q + 3, ss[ss.length - 1]!), m.from, m.from + 0.12);
+            P.paint(q, Math.min(q + 3, ss[ss.length - 1]!), m.to - 0.12, m.to);
+            if (!P.inJunction(q + 1.5, (m.from + m.to) / 2)) P.paintTri([[q, m.from], [q + 0.6, m.from], [q + 1.5, m.to]]);
           }
-          P.strip(groundMaterial("granite"), run, m.from, m.to, KERB + 0.04, 2, new THREE.Color(0.86, 0.85, 0.82));
-          P.face(solidGroundMaterial("granite"), run, m.from, 0, KERB + 0.04, -1);
-          P.face(solidGroundMaterial("granite"), run, m.to, 0, KERB + 0.04, 1);
-          // where the island begins or ends towards a ring: a rounded, kerbed nose (a splitter)
-          for (const [end, dirN] of [[run[0]!, -1], [run[run.length - 1]!, 1]] as const) {
-            if (away(end + dirN * 2.5)) continue;
-            P.nose(end, (m.from + m.to) / 2, (m.to - m.from) / 2, dirN, new THREE.Color(0.86, 0.85, 0.82));
-          }
+          P.stopAtJunction = false;
+          continue;
         }
-        for (const run of runsOf(ss, (q) => !away(q))) P.strip(surfMat, run, m.from, m.to, 0, GROUND_SCALE[surf]);
+        P.strip(groundMaterial("granite"), ss, m.from, m.to, KERB + 0.04, 2, new THREE.Color(0.86, 0.85, 0.82));
+        P.face(solidGroundMaterial("granite"), ss, m.from, 0, KERB + 0.04, -1);
+        P.face(solidGroundMaterial("granite"), ss, m.to, 0, KERB + 0.04, 1);
       } else if (lane >= 0) {
         // runnable boulevard: albero promenade in the lane width, planting either side
         const lc = lay.offsets[lane]!;
@@ -504,20 +532,11 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
         P.kerb(ss, m.from + 0.22, -1, 0, KERB + 0.05);
         P.kerb(ss, m.to, 1, 0, KERB + 0.05);
       } else {
-        // a real median: lawn between kerbs; it ENDS before a roundabout at a rounded, kerbed nose,
-        // and the carriageway surface continues where it stopped (nothing reaches the ring's mouth)
-        const mid = (m.from + m.to) / 2;
-        const away = (q: number): boolean => P.ringGap(q, mid) >= 3 + (m.to - m.from) / 2 && P.ringGap(q, m.from) >= 3 && P.ringGap(q, m.to) >= 3;
-        for (const run of runsOf(ss, away)) {
-          P.strip(groundMaterial("grass"), run, m.from + 0.22, m.to - 0.22, KERB + 0.03, GROUND_SCALE.grass);
-          P.kerb(run, m.from + 0.22, -1, 0, KERB + 0.05);
-          P.kerb(run, m.to, 1, 0, KERB + 0.05);
-          for (const [end, dirN] of [[run[0]!, -1], [run[run.length - 1]!, 1]] as const) {
-            if (away(end + dirN * 2.5)) continue; // a nose only where the ring comes next
-            P.nose(end, mid, (m.to - m.from) / 2, dirN);
-          }
-        }
-        for (const run of runsOf(ss, (q) => !away(q))) P.strip(surfMat, run, m.from, m.to, 0, GROUND_SCALE[surf]);
+        // a real median: lawn between kerbs (inside a junction's domain the junction ends it in a
+        // rounded, kerbed nose before the ring: junctions.ts)
+        P.strip(groundMaterial("grass"), ss, m.from + 0.22, m.to - 0.22, KERB + 0.03, GROUND_SCALE.grass);
+        P.kerb(ss, m.from + 0.22, -1, 0, KERB + 0.05);
+        P.kerb(ss, m.to, 1, 0, KERB + 0.05);
       }
     }
 
@@ -587,13 +606,14 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
   if (big) {
     for (const c of lay.carriageways) {
       // at the very kerb: an edge line never lies inside the outer lanes
-      // (not at a ring's mouth: the ring's own kerb lines take over there)
+      // (they follow the straight kerbs: they stop at a junction's domain, whose kerbs curve)
+      P.stopAtJunction = "clip";
       for (let q = a; q < b - 1e-6; q += 2) {
         const q1 = Math.min(b, q + 2);
-        if (P.ringGap((q + q1) / 2) < 6) continue;
         P.paint(q, q1, c.from + 0.05, c.from + 0.2);
         P.paint(q, q1, c.to - 0.2, c.to - 0.05);
       }
+      P.stopAtJunction = false;
     }
   }
   const ourCw = lay.carriageways.find((c) => c.from <= 0.01 && c.to >= -0.01) ?? lay.carriageways[0];
@@ -647,7 +667,7 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
   for (const f of ctx.city.furniture) {
     if (f.type !== "bus_stop" || f.s < a || f.s >= b || f.lateral > 0 || f.lateral < -12 || !ourCw) continue;
     // a kerb line only: no zig-zag inside the runner's lane
-    if (P.ringGap(f.s) > 12) P.paint(f.s - 9, f.s + 9, ourCw.from + 0.05, ourCw.from + 0.2, YELLOW);
+    if (!P.inJunction(f.s - 9, ourCw.from) && !P.inJunction(f.s + 9, ourCw.from)) P.paint(f.s - 9, f.s + 9, ourCw.from + 0.05, ourCw.from + 0.2, YELLOW);
   }
   // manholes and kerb drains
   const grey = new THREE.Color(0.32, 0.31, 0.3);
@@ -706,7 +726,8 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
     P.paint(a, b, l.to - 0.07, l.to, RUN_EDGE, yRun + 0.005);
   }
   P.offRoad = false;
-  // carriageway the runner cannot use
+  // carriageway the runner cannot use (the tint follows the straight kerbs: it stops square before a junction)
+  P.stopAtJunction = "square";
   for (const c of lay.carriageways) {
     const cover = lanes.filter((l) => l.kind === "road" && l.to > c.from && l.from < c.to);
     const lo = Math.min(...cover.map((l) => l.from), c.to);
@@ -717,6 +738,7 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
       if (c.to - hi > 0.4) P.paint(a, b, hi, c.to, OFF);
     }
   }
+  P.stopAtJunction = false;
   // separation: railing beyond the runnable edge where more (non-runnable) pavement continues
   const p = P.bag.props;
   const m = flatMaterial();
@@ -728,9 +750,9 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
     for (let k = 0; k + 1 < ss.length; k += 1) {
       const s0 = ss[k]!;
       const s1 = ss[k + 1]!;
-      const A = P.ts.p(s0, edge + side * 0.15, KERB);
-      const B = P.ts.p(s1, edge + side * 0.15, KERB);
-      if (P.exclude?.(A.x, A.z, -1) || P.exclude?.(B.x, B.z, -1) || P.ringGap(s0, edge) < 8) continue; // the roundabout's own ground and mouth
+      const AB = P.outsideJunctions(P.ts.p(s0, edge + side * 0.15, KERB), P.ts.p(s1, edge + side * 0.15, KERB));
+      if (!AB) continue; // the junction's own ground
+      const [A, B] = AB;
       if (P.ctxRef && (onAnyCarriageway(P.ctxRef, A.x, A.z, 0.1) || onAnyCarriageway(P.ctxRef, B.x, B.z, 0.1))) continue; // never on a road
       p.beam([A.x, A.y + 0.9, A.z], [B.x, B.y + 0.9, B.z], 0.06, PAL.darkGrey, m);
       if (k % 2 === 0) p.beam([A.x, A.y, A.z], [A.x, A.y + 0.92, A.z], 0.06, PAL.darkGrey, m);
@@ -748,9 +770,9 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
       // not where a neighbouring stretch makes this carriageway runnable (boundary blends)
       const wl = P.wide(ss[k]!);
       if (at > wl.left - 0.5 && at < wl.right + 0.5 && !lay.median.some((md) => at > md.from && at < md.to)) continue;
-      const A = P.ts.p(ss[k]!, at, KERB);
-      const B = P.ts.p(ss[k + 1]!, at, KERB);
-      if (P.exclude?.(A.x, A.z, -1) || P.ringGap(ss[k]!, at) < 8) continue; // the hedge stops before a ring's mouth
+      const AB = P.outsideJunctions(P.ts.p(ss[k]!, at, KERB), P.ts.p(ss[k + 1]!, at, KERB));
+      if (!AB) continue; // inside a junction the junction plants its medians
+      const [A, B] = AB;
       p.beam([A.x, A.y + 0.4, A.z], [B.x, B.y + 0.4, B.z], 0.7, HEDGE, m);
     }
   }
@@ -764,32 +786,13 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
     for (let k = 0; k + 1 < ss.length; k++) {
       const wl = P.wide(ss[k]!);
       if (wl.offsets.some((o, j) => Math.abs(mid - o) < (wl.widths[j] ?? 0) / 2 + w / 2 + 0.2)) continue;
-      const A = P.ts.p(ss[k]!, mid, KERB);
-      const B = P.ts.p(ss[k + 1]!, mid, KERB);
-      if (P.exclude?.(A.x, A.z, -1) || P.ringGap(ss[k]!) < 8) continue; // the hedge stops before the nose
+      const AB = P.outsideJunctions(P.ts.p(ss[k]!, mid, KERB), P.ts.p(ss[k + 1]!, mid, KERB));
+      if (!AB) continue; // inside a junction the junction plants the median up to its nose
+      const [A, B] = AB;
       p.beam([A.x, A.y + 0.4, A.z], [B.x, B.y + 0.4, B.z], w, HEDGE, m);
     }
   }
   void b;
-}
-
-/** Consecutive runs of samples where pred holds (each run shares its end samples with the next). */
-function runsOf(ss: number[], pred: (s: number) => boolean): number[][] {
-  const out: number[][] = [];
-  let cur: number[] = [];
-  for (let i = 0; i < ss.length; i++) {
-    const ok = pred(ss[i]!);
-    if (ok) cur.push(ss[i]!);
-    else {
-      if (cur.length) {
-        cur.push(ss[i]!);
-        if (cur.length > 1) out.push(cur);
-      }
-      cur = [];
-    }
-  }
-  if (cur.length > 1) out.push(cur);
-  return out;
 }
 
 const mergeCache = new WeakMap<object, readonly { s0: number; s1: number; fromStretch: number; lane: number; into: number }[]>();
