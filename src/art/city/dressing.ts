@@ -227,7 +227,8 @@ export function buildPermanentDressing(ctx: CityCtx, ground: GroundLayer): THREE
     const key = `${Math.floor(t.x / 400)},${Math.floor(t.z / 400)}`;
     let acc = tiles.get(key);
     if (!acc) tiles.set(key, (acc = new Acc({ aSway: 2, aChunk: 1 })));
-    emitTree(acc, t, false);
+    // trees within ~20 m of the route are seen up close: they get the rounder crown
+    emitTree(acc, t, Math.abs(ctx.track.project(t.x, t.z).lateral) < 20);
   }
   for (const acc of tiles.values()) {
     const m = acc.mesh(foliageMaterial(false), "trees");
