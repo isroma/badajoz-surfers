@@ -47,7 +47,7 @@ const LAP = [
   ["elvas-roundabout", "s=7530"],
 ];
 const SETS = {
-  lap: LAP.flatMap(([n, q]) => [[`${n}-day`, `view=city&${q}`], [`${n}-night`, `view=city&${q}&lap=2`]]),
+  lap: LAP.flatMap(([n, q]) => [[`${n}-day`, `view=city&${q}&actors=1`], [`${n}-night`, `view=city&${q}&lap=2&actors=1`]]),
   places: ["bridge", "sinforiano", "plaza-alta"].flatMap((p) => [
     [`${p}-close`, `view=city&place=${p}&cam=close`],
     [`${p}-close-night`, `view=city&place=${p}&cam=close&lap=2`],
