@@ -48,26 +48,28 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
   let windows = true;
   switch (t) {
     case "brick":
+      // Valdepasillas blocks: brick facades (a little varied per block), a pale rendered plinth
       accentKind = "brick";
-      wall.lerp(c(PAL.brick), 0.55);
-      ground = c(PAL.buildings[2]);
+      wall.copy(c(PAL.brick)).lerp(c(PAL.buildings[2]), 0.08 + 0.14 * hash01(pb.index, 11));
+      accent = c(PAL.brick).multiplyScalar(0.86);
+      ground = c(PAL.buildings[1]);
       break;
     case "render":
       accentKind = r < 0.5 ? "balconies" : "awnings";
       break;
     case "casco":
-      wall.setHex(0xfbf8f1);
+      wall.setHex(PAL.whitewash);
       accentKind = "albero";
       accent = c(PAL.albero);
       ground = c(PAL.albero);
       roof = c(PAL.terracotta);
       break;
     case "plazaAlta":
-      // the red and white painted houses over the arcades
-      wall.setHex(0xfbf8f1);
+      // the almagra red and white painted houses over the arcades
+      wall.setHex(PAL.whitewash);
       accentKind = "brick";
-      accent = c(PAL.danger);
-      ground = c(0xfbf8f1);
+      accent = c(PAL.almagra);
+      ground = c(PAL.whitewash);
       roof = c(PAL.terracotta);
       break;
     case "modern":
@@ -82,7 +84,7 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
       windows = t === "retail";
       break;
     case "school":
-      wall.setHex(0xf2e6d6);
+      wall.setHex(PAL.buildings[1]);
       accentKind = "brick";
       accent = c(PAL.brick);
       ground = c(PAL.brick);
@@ -95,13 +97,13 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
       roof = c(PAL.terracotta);
       break;
     case "hospital":
-      wall.setHex(0xfcf8f1);
+      wall.setHex(PAL.whitewash);
       accentKind = "glass";
       accent = c(PAL.glass);
       break;
     case "theatre":
     case "public":
-      wall.setHex(0xf7efe3);
+      wall.setHex(PAL.buildings[0]);
       ground = c(PAL.stone);
       accentKind = "none";
       break;
