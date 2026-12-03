@@ -39,7 +39,7 @@ export function textQuad(bag: Bag, key: string, draw: (ctx: CanvasRenderingConte
   bag.props.quad(new THREE.Matrix4().makeScale(w, w * (96 / 512), 1).setPosition(x, y, z), 0xffffff, signMaterial(lit), uv);
 }
 
-export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s1: number, part: 0 | 1 | null = null): void {
+export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s1: number, part: 0 | 1 | null = null, blocked: (x: number, z: number) => boolean = () => false): void {
   const over = (x: number, z: number, nearS: number): boolean => overRunnable(ctx, x, z, nearS);
   const p = bag.props;
   const m = flatMaterial();
@@ -260,7 +260,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
   for (const poi of ctx.city.pois) {
     if (poi.s < s0 || poi.s >= s1 || poi.dist > REACH || !plausibleName(poi.name)) continue;
     const at = poiFacade(ctx, poi);
-    if (at) poiSign(ctx, bag, poi, at);
+    if (at) poiSign(ctx, bag, poi, at, blocked);
   }
 }
 
@@ -317,7 +317,7 @@ export function overRunnable(ctx: CityCtx, x: number, z: number, nearS: number):
   return pr.lateral > lay.left - 0.2 && pr.lateral < lay.right + 0.2;
 }
 
-function poiSign(ctx: CityCtx, bag: Bag, poi: CityPoi, at: FacadeSpot): void {
+function poiSign(ctx: CityCtx, bag: Bag, poi: CityPoi, at: FacadeSpot, blocked: (x: number, z: number) => boolean): void {
   const p = bag.props;
   const m = flatMaterial();
   const look = poiLook(poi.category);
@@ -331,29 +331,43 @@ function poiSign(ctx: CityCtx, bag: Bag, poi: CityPoi, at: FacadeSpot): void {
     p.box(0, 3.45, 1.0, 0.1, 0.26, 0.8, 0x2fd35a, glowMaterial());
   }
   p.pop();
-  // bar and café terraces, only where the pavement is wider than the runnable lanes
+  // bar and café terraces: a row of tables along the bar's own façade, on the pavement in front of
+  // it, each one only where the final geometry has room for it (see terraceSpots)
   if (look.kind === "bar") {
-    const pr = ctx.track.project(at.x, at.z, poi.s);
-    const lay = ctx.wideLayout(pr.s);
-    const side = pr.lateral > 0 ? 1 : -1;
-    const runEdge = side > 0 ? lay.right + 0.5 : lay.left - 0.5;
-    const room = Math.abs(pr.lateral - runEdge);
-    // parasols (r 1.3 m) stay ≥ 1.5 m clear of the runnable edge
-    if (room > 3.0) {
-      const fr = ctx.track.frameAt(pr.s);
-      for (let k = -1; k <= 1; k++) {
-        const lat = pr.lateral - side * Math.min(room - 1.5, 1.6);
-        const sx = fr.x + fr.nx * lat + fr.tx * k * 2.6;
-        const sz = fr.z + fr.nz * lat + fr.tz * k * 2.6;
-        if (onAnyCarriageway(ctx, sx, sz, 1.4)) continue; // a terrace never stands on a street
-        const y = at.g;
-        p.cyl(sx, y, sz, 0.04, 0.72, PAL.darkGrey, 5, m);
-        p.cyl(sx, y + 0.72, sz, 0.38, 0.04, 0xfcf8f1, 8, m);
-        p.cyl(sx, y + 0.76, sz, 0.03, 1.6, 0xfcf8f1, 4, m);
-        p.cone(sx, y + 2.2, sz, 1.3, 0.45, k === 0 ? PAL.red : 0xfcf8f1, 6, m);
-      }
+    for (const t of terraceSpots(ctx, at, poi.s, blocked)) {
+      p.cyl(t.x, t.y, t.z, 0.04, 0.72, PAL.darkGrey, 5, m);
+      p.cyl(t.x, t.y + 0.72, t.z, 0.38, 0.04, 0xfcf8f1, 8, m);
+      p.cyl(t.x, t.y + 0.76, t.z, 0.03, 1.6, 0xfcf8f1, 4, m);
+      p.cone(t.x, t.y + 2.2, t.z, 1.3, 0.45, t.k === 0 ? PAL.red : 0xfcf8f1, 6, m);
     }
   }
+}
+
+/**
+ * Where a bar's terrace tables go: 1.8 m out from its façade (parasol r 1.3 m), one every 2.8 m
+ * along it, each standing on the final pavement surface at the façade's own base height. A spot is
+ * dropped when it (or its parasol's rim) is blocked (a lane, a street, a building, a tree, the
+ * river), comes within 1.5 m of the runnable surface, or where the ground there is not at the
+ * façade's base (a terrace never floats or sinks).
+ */
+export function terraceSpots(ctx: CityCtx, at: FacadeSpot, nearS: number, blocked: (x: number, z: number) => boolean): { x: number; z: number; y: number; k: number }[] {
+  const nx = Math.sin(at.ry);
+  const nz = Math.cos(at.ry);
+  const out: { x: number; z: number; y: number; k: number }[] = [];
+  for (let k = -1; k <= 1; k++) {
+    const x = at.x + nx * 1.8 + nz * k * 2.8;
+    const z = at.z + nz * 1.8 - nx * k * 2.8;
+    const rim = [0, 1, 2, 3, 4, 5].map((j) => [x + Math.cos(j * 1.047) * 1.5, z + Math.sin(j * 1.047) * 1.5] as const);
+    if (blocked(x, z) || onAnyCarriageway(ctx, x, z, 1.4)) continue;
+    if (overRunnable(ctx, x, z, nearS) || rim.some(([rx, rz]) => overRunnable(ctx, rx, rz, nearS) || blocked(rx, rz))) continue;
+    // the drawn surface there: the route's pavement inside the route's span, else the drawn ground
+    const pr = ctx.track.project(x, z, nearS);
+    const span = ctx.routeSpan(pr.s);
+    const surface = pr.lateral > span.lo && pr.lateral < span.hi ? ctx.streetLevel(x, z, nearS) : ctx.groundAt(x, z);
+    if (Math.abs(surface - at.g) > 0.15) continue;
+    out.push({ x, z, y: at.g, k });
+  }
+  return out;
 }
 
 /** Pharmacy crosses blink at night (called every frame by the city). */
