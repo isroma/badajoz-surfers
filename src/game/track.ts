@@ -24,13 +24,15 @@ import {
   type RewardSlot,
 } from "./patterns";
 import { createRng, type Rng } from "./rng";
-import { PLAIN_JUMP, PLAIN_ROLL, narrowPoints, unfairPoints } from "./fairness";
+import { PLAIN_JUMP, PLAIN_ROLL, narrowPoints, roofOnlyRows, unfairPoints } from "./fairness";
 import type { ObstacleSpawn, PickupSpawn } from "./spawns";
 import { collides, drivesThrough, flowAllows, footprintOf, lateralOverlap, lifetime, sweep } from "./traffic";
 import {
   FLIGHT_DESCENT_TIME,
   FLIGHT_MIN_DISTANCE,
   FLIGHT_SPEED_FACTOR,
+  FORCED_FROM,
+  ROOF_ONLY_GAIN,
   PATTERN_BREATH,
   PATTERN_JITTER,
   START_SPEED,
@@ -271,6 +273,8 @@ export class TrackGenerator {
   /** Zone serials that already got their finale / roof route. */
   private finaleSerial = -1;
   private roofSerial = -1;
+  /** A roof route with an open lane beside it has been placed: roof-only rows may follow. */
+  private roofShown = false;
   /** Scripted tutorial steps (empty when there is no tutorial). */
   readonly tutorial: TutorialStep[] = [];
   /** Distance where the tutorial is over ("complete"). */
@@ -385,6 +389,8 @@ export class TrackGenerator {
     this.queues.clear();
     this.lastStatic.clear();
     this.flights.length = 0;
+    // (nothing generated before is ever seen: the run shows its first roof route again)
+    this.roofShown = false;
     this.fresh = false;
     this.cursor = distance + ZONE_MARGIN;
     this.nextPowerupAt = this.cursor + this.rng.range(60, 160);
@@ -434,6 +440,7 @@ export class TrackGenerator {
       lightAt,
       live,
       holdOncoming: false,
+      roofOnly: this.roofShown && difficulty >= FORCED_FROM ? ROOF_ONLY_GAIN * difficulty : 0,
       lastStatic: (lane) => this.lastStatic.get(laneOffset(layout, lane)) ?? -Infinity,
       canDrive: (o) => this.canDrive(o, layout),
       clearOfTraffic: (o) => {
@@ -695,7 +702,10 @@ export class TrackGenerator {
     }
     for (const m of this.movers) if (m.d < from - 60 || m.d > to + 60) continue; else if (!near.includes(m)) near.push(m);
     const course = this.course();
-    return unfairPoints(near, from, to, { layout: this.layoutFn, track: course?.track ?? null, speed: speedAt }, 1).length > 0;
+    const opts = { layout: this.layoutFn, track: course?.track ?? null, speed: speedAt };
+    // (no roof-only row before the run has shown a roof route with an open lane beside it)
+    if (!this.roofShown && roofOnlyRows(near, from, to, opts).length > 0) return true;
+    return unfairPoints(near, from, to, opts, 1).length > 0;
   }
 
   /**
@@ -892,7 +902,10 @@ export class TrackGenerator {
       if (pylon && name === PYLON_SET_PIECE) {
         this.pylonDone = true;
         this.finaleSerial = span.serial; // (it stands in for the bridge's finale on lap 1)
-      } else if (name === "rampRoof") this.roofSerial = span.serial;
+      } else if (name === "rampRoof") {
+        this.roofSerial = span.serial;
+        this.roofShown = true;
+      }
       this.commit(name, b, limit, easy, span);
       if (name === "finale") {
         // The finale closes the zone's traffic; what is left of the zone (a plaza, a paseo)
