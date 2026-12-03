@@ -126,7 +126,7 @@ describe("lane layouts", () => {
         run.tick(TICK);
         laneCounts.add(changing(run.player.p).offsets.length);
       }
-      expect(laneCounts.has(4)).toBe(true);
+      expect(laneCounts.has(4), `${human ? "human-like" : "autopilot"}: ${run.phase} at ${run.player.p.toFixed(0)} ${run.crashedOn ?? ""}`).toBe(true);
       // Nothing generated straddles a layout change.
       for (const o of run.gen.obstacles) {
         if (OBSTACLE_DEFS[o.kind].lanes === 3) continue; // Full width: centred on the road.

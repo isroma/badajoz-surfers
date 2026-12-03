@@ -22,7 +22,19 @@ import { laneIndices, laneKind, laneOffset, laneWidth, runnableSpan, centreLane,
 import type { Rng } from "./rng";
 import { BRAKE_DISTANCE, meetingPoint, whenAhead, type ObstacleSpawn, type PickupSpawn, type Trajectory, type VehicleRole } from "./spawns";
 import { footprintOf, sweep, lateralOverlap, collides } from "./traffic";
-import { EARLY_GAP, RUNNER_HALF_DEPTH, WELCOME_GAP, WELCOME_RAMP, WELCOME_UNTIL, jumpAirtime, jumpApexTime, jumpHeightAt } from "./tuning";
+import {
+  DOUBLE_FORCED_FROM,
+  FILLER_WEIGHT_DROP,
+  FORCED_FROM,
+  FORCED_WEIGHT_GAIN,
+  RUNNER_HALF_DEPTH,
+  WELCOME_GAP,
+  WELCOME_UNTIL,
+  jumpAirtime,
+  jumpApexTime,
+  jumpHeightAt,
+  rowGapTime,
+} from "./tuning";
 
 export type ObstacleDraft = Omit<ObstacleSpawn, "id">;
 export type PickupDraft = Omit<PickupSpawn, "id">;
@@ -194,7 +206,7 @@ export class PatternBuilder {
 
   /** Extra run-up (metres) for the line to move from the entry lane to `lane`: 0.45 s per lane (a lane change takes ~0.24 s). */
   approach(lane: number): number {
-    const lanes = Math.abs(lane - this.ctx.entryLane) + (this.ctx.lap === 1 && this.start < 1500 && lane !== this.ctx.entryLane ? 0.5 : 0);
+    const lanes = Math.abs(lane - this.ctx.entryLane);
     const across = Math.abs(this.xOf(lane) - this.xOf(this.ctx.entryLane)) > 3.8 * lanes ? 0.2 : 0;
     return this.s(0.45 * lanes + across);
   }
@@ -417,9 +429,14 @@ export class PatternBuilder {
       const o = this.drive(kind, lane, front, k);
       if (o) return this.endOf(o);
     }
-    if (isCar(kind) && this.flow(lane) === 1 && this.isLive(lane)) {
-      const o = this.drive(kind, lane, front, this.laneSpeed(lane));
-      if (o) return this.endOf(o);
+    if (this.flow(lane) === 1 && this.isLive(lane)) {
+      // A live lane takes a car of the traffic (whatever was asked for), a shorter one if that
+      // cannot drive there (it would brake for a light too early, or close on the traffic).
+      for (const k of isCar(kind) ? [kind, "coche" as const] : (["coche"] as const)) {
+        const o = this.drive(k, lane, front, this.laneSpeed(lane));
+        if (o) return this.endOf(o);
+        if (k === "coche") break;
+      }
     }
     if (isCar(kind) && this.flow(lane) === -1 && !this.ctx.easy && !this.ctx.holdOncoming && this.start > 300) {
       // Oncoming: one speed per lane (the first vehicle's), so they never close up on each other.
@@ -699,17 +716,14 @@ function shuffled<T>(rng: Rng, items: readonly T[]): T[] {
   return out;
 }
 
-/** The first 1.5 km of a first lap: forced jumps are rare, rows are spaced out. */
-function firstStretch(b: PatternBuilder): boolean {
-  return b.ctx.lap === 1 && b.start < 1500;
+/** Rows may force a jump or a roll on the line (the difficulty is past FORCED_FROM). */
+function forcing(b: PatternBuilder): boolean {
+  return !b.ctx.easy && b.ctx.difficulty >= FORCED_FROM;
 }
 
-/** Gap after a row: one reaction window, longer when the line needed an action there. */
+/** Gap after a row: one reaction window, longer when the line needed an action there (tuning.ts rowGapTime). */
 function rowGap(b: PatternBuilder, action: boolean): number {
-  // Early on (low difficulty) rows breathe a little more, and more still on the first 1.5 km.
-  const early = 0.25 * (1 - b.ctx.difficulty) + (firstStretch(b) ? 0.2 : 0);
-  // (+0.12 s: a lane change now takes ~0.24 s, not 0.125)
-  const gap = b.ctx.reaction + (action ? 0.35 : 0.05) + 0.12 + early;
+  const gap = rowGapTime(b.ctx.difficulty, action);
   // Two-lane streets: the other lane stays free for TWO_LANE_GAP s around each obstacle (the
   // generator checks it: track.ts TWO_LANE_FREE).
   return b.s(b.ctx.layout.offsets.length === 2 ? Math.max(gap, TWO_LANE_GAP) : gap);
@@ -758,8 +772,7 @@ const single: PatternFn = (b) => {
   const kind = b.pick(role === "low" ? pal.low : role === "wall" ? pal.wall : pal.over);
   const front = b.start + b.approach(lane);
   const end = role === "wall" ? b.wall(kind, lane, front) : b.place(kind, lane, front);
-  const gentle = firstStretch(b);
-  if (role !== "wall" && rng.chance(gentle ? 0.3 : 0.55)) {
+  if (role !== "wall" && rng.chance(0.3 + 0.5 * b.ctx.difficulty)) {
     b.line = lane;
     lineCell(b, lane, kind, front);
     if (role === "low") b.slot(lane, front + OBSTACLE_DEFS[kind].length / 2, 2.4, true);
@@ -774,17 +787,19 @@ const single: PatternFn = (b) => {
 /** Every lane blocked but one gap (sometimes with a barrier to jump or a scaffold to roll under). */
 const twoBlock: PatternFn = (b) => {
   const { rng, ctx } = b;
-  const gap = b.nearLane(ctx.entryLane);
+  // A forced row runs its line through a lane without traffic (clutter to jump or roll).
+  const quiet = b.clutter.filter((l) => palette(b, l).low.length > 0);
+  const gap = forcing(b) && quiet.length > 0 && rng.chance(0.5 + 0.5 * ctx.difficulty) ? b.nearLane(ctx.entryLane, quiet) : b.nearLane(ctx.entryLane);
   const front = b.start;
   let rowEnd = front;
   for (const l of b.otherLanes(gap)) {
     const walls = palette(b, l).wall;
     // Sidewalks and medians are a cluttered refuge, not a wall: often left open.
-    if (!b.isRoad(l) && rng.chance(0.4)) continue;
+    if (!b.isRoad(l) && rng.chance(0.4 * (1 - ctx.difficulty))) continue;
     rowEnd = Math.max(rowEnd, b.wall(b.pick(walls), l, front));
   }
   b.line = gap;
-  if (!ctx.easy && !b.isLive(gap) && ctx.lap + ctx.difficulty > 1.2 && rng.chance(0.35 + 0.35 * ctx.difficulty)) {
+  if (forcing(b) && !b.isLive(gap) && rng.chance(0.5 + 0.5 * ctx.difficulty)) {
     const pg = palette(b, gap);
     const kind = rng.chance(0.6) || pg.over.length === 0 ? b.pick(pg.low) : b.pick(pg.over);
     b.place(kind, gap, front);
@@ -798,7 +813,7 @@ const twoBlock: PatternFn = (b) => {
 /** Cars leaving one gap that shifts lane row by row (driving ones in the traffic lanes). */
 const slalom: PatternFn = (b) => {
   const { rng, ctx } = b;
-  const rows = ctx.zone === "puente-real" && ctx.lap === 1 ? 3 : 3 + Math.round(ctx.difficulty * 2);
+  const rows = 3 + Math.round(ctx.difficulty * 3);
   let gap = rng.pick(b.lanes);
   let front = b.start;
   for (let r = 0; r < rows; r++) {
@@ -981,8 +996,8 @@ const arcValla: PatternFn = (b) => {
   b.line = lane;
   lineCell(b, lane, kind, front);
   b.slot(lane, front + OBSTACLE_DEFS[kind].length / 2, 2.5, true);
-  // Blocking every other lane forces the jump: not on the first 1.5 km, never on wide streets.
-  if (!ctx.easy && !firstStretch(b) && b.n <= 3 && rng.chance(0.3 + 0.5 * ctx.difficulty)) {
+  // Blocking every other lane forces the jump (from FORCED_FROM; not on the widest streets).
+  if (forcing(b) && b.n <= 4 && rng.chance(0.5 + 0.5 * ctx.difficulty)) {
     for (const l of b.otherLanes(lane)) {
       const pl = palette(b, l);
       if ((rng.chance(0.5) || b.isLive(l)) && pl.wall.length > 0) b.wall(b.pick(pl.wall), l, front);
@@ -1021,7 +1036,8 @@ const andamioRoll: PatternFn = (b) => {
 const oncoming: PatternFn = (b) => {
   const { rng, ctx } = b;
   let front = b.start + 6;
-  const waves = ctx.difficulty > 0.35 && rng.chance(0.6) ? 2 : 1;
+  // A convoy of waves as it gets harder.
+  const waves = 1 + (ctx.difficulty > 0.25 && rng.chance(0.6) ? 1 : 0) + (ctx.difficulty > 0.6 && rng.chance(0.4) ? 1 : 0);
   // A lane keeps the same kind of vehicle (same speed) so traffic never overtakes itself.
   const laneKind = new Map<number, ObstacleKind>();
   let line = ctx.entryLane;
@@ -1102,7 +1118,7 @@ const overtake: PatternFn = (b) => {
     const kind: ObstacleKind = rng.chance(0.3) && bigOk ? "bus" : "coche";
     b.platoon(other, front + rng.range(0, b.s(0.5)), [kind, "coche"], b.laneSpeed(other), [rng.range(3, 6)]);
   }
-  if (b.flow(pass) === -1 && !ctx.easy && rng.chance(0.35 + 0.45 * ctx.difficulty)) {
+  if (b.flow(pass) === -1 && !ctx.easy && rng.chance(0.5 + 0.5 * ctx.difficulty)) {
     const options = palette(b, pass).movers.filter(([kk]) => oncomingLane(b, pass, kk));
     if (options.length > 0) {
       const kind = rng.weighted(options);
@@ -1115,13 +1131,28 @@ const overtake: PatternFn = (b) => {
   return true;
 };
 
-/** Barrier or banner across all lanes (two in a row when it gets harder). */
+/**
+ * Barrier or banner across all lanes: a forced jump or roll. Sometimes a dodge first (a vehicle
+ * in your lane), and two in a row once the difficulty is past DOUBLE_FORCED_FROM.
+ */
 const fullBarrier: PatternFn = (b) => {
   const { rng, ctx } = b;
   const pal = palette(b);
-  const lane = ctx.entryLane;
+  let lane = ctx.entryLane;
   let front = b.start;
-  const count = !ctx.easy && ctx.difficulty > 0.3 && rng.chance(0.45) ? 2 : 1;
+  if (rng.chance(0.25 + 0.3 * ctx.difficulty)) {
+    // Dodge, then jump: a vehicle (or clutter) in the entry lane, the line steps aside.
+    const walls = palette(b, lane).wall;
+    const side = b.neighbours(lane).filter((l) => l !== lane);
+    if (walls.length > 0 && side.length > 0) {
+      const end = b.wall(b.pick(walls), lane, front + b.s(0.2));
+      const to = rng.pick(side);
+      b.trail(to, front - b.s(0.3), end + 1);
+      lane = to;
+      front = end + rowGap(b, false);
+    }
+  }
+  const count = !ctx.easy && ctx.difficulty >= DOUBLE_FORCED_FROM && rng.chance(0.3 + 0.4 * ctx.difficulty) ? 2 : 1;
   for (let i = 0; i < count; i++) {
     const kind = b.pick(pal.full);
     const end = b.place(kind, 0, front);
@@ -1169,7 +1200,7 @@ const trafficJam: PatternFn = (b) => {
   }
   b.line = free;
   const pf = palette(b, free);
-  if (ctx.difficulty > 0.25 && !b.isLive(free) && pf.low.length > 0) {
+  if (forcing(b) && !b.isLive(free) && pf.low.length > 0) {
     const step = b.s(1.05);
     let g = front + b.s(0.4);
     let placed = 0;
@@ -1204,7 +1235,7 @@ const lowZigzag: PatternFn = (b) => {
     const end = b.place(kind, lane, front);
     if (lane === line) {
       // Jump/roll it, or step aside.
-      if (!firstStretch(b) && rng.chance(0.5)) lineCell(b, lane, kind, front);
+      if (forcing(b) && rng.chance(0.35 + 0.4 * ctx.difficulty)) lineCell(b, lane, kind, front);
       else {
         line = rng.pick(b.otherLanes(lane));
         b.trail(line, front - 1, end + 1);
@@ -1222,7 +1253,7 @@ const lowZigzag: PatternFn = (b) => {
 /** Rows of terraces, containers, scaffolds and parked scooters: old-street clutter. */
 const mixedRows: PatternFn = (b) => {
   const { rng, ctx } = b;
-  const rows = rng.int(2, 2 + Math.round(ctx.difficulty * 3));
+  const rows = rng.int(2 + Math.round(ctx.difficulty), 2 + Math.round(ctx.difficulty * 3));
   let front = b.start;
   let line = ctx.entryLane;
   for (let r = 0; r < rows; r++) {
@@ -1233,7 +1264,7 @@ const mixedRows: PatternFn = (b) => {
     let lineKind: ObstacleKind | null = null;
     // Early on the line prefers a free lane (fewer forced jumps); later it may run through clutter.
     const freeLanes = b.lanes.filter((l) => !lanes.includes(l));
-    const preferFree = rng.chance(0.8 - 0.5 * ctx.difficulty);
+    const preferFree = rng.chance(0.75 - 0.6 * ctx.difficulty);
     const newLine =
       preferFree && freeLanes.length > 0
         ? freeLanes.reduce((a, l) => (Math.abs(l - line) < Math.abs(a - line) ? l : a))
@@ -1274,7 +1305,7 @@ const finale: PatternFn = (b) => {
   b.ignoreLive = true;
   let gap = ctx.entryLane;
   let front = b.start;
-  // The welcoming first kilometre of lap 1: a second lane beside the gap stays open too, and rows
+  // The warm-up of lap 1 (WELCOME_UNTIL): a second lane beside the gap stays open too, and rows
   // are WELCOME_GAP s apart.
   const welcome = ctx.lap === 1 && b.start < WELCOME_UNTIL;
   for (let r = 0; r < rows; r++) {
@@ -1296,17 +1327,14 @@ const finale: PatternFn = (b) => {
     }
     b.trail(gap, front - b.s(0.45), front + rowLen + 1, 0.9, 1.5);
     b.line = gap;
-    // Lap 1: an extra beat between rows, and the gap only shifts every other row.
-    const firstLap = ctx.lap === 1;
-    const early = ctx.lap === 1 && b.start < WELCOME_RAMP;
-    front += rowLen + Math.max(rowGap(b, true) + (firstLap ? b.s(0.25) : 0), welcome ? b.s(WELCOME_GAP + 0.1) : early ? b.s(EARLY_GAP + 0.1) : 0);
-    if (!firstLap || r % 2 === 1) gap = rng.pick(b.neighbours(gap));
+    front += rowLen + Math.max(rowGap(b, true), welcome ? b.s(WELCOME_GAP + 0.1) : 0);
+    gap = rng.pick(b.neighbours(gap));
   }
   const kind = pal.full.some(([k]) => k === "valla-larga") || pal.full.length === 0 ? "valla-larga" : rng.weighted(pal.full);
   // A beat to line up the jump over the closing barrier (left out where traffic would cross it,
-  // and on the first 1.5 km: no forced jumps there). Lap 1 gets a longer run-up.
-  front += b.s(ctx.lap === 1 ? 0.6 : 0.35);
-  if (!firstStretch(b) && b.clearOfTraffic(kind, 0, front)) {
+  // and before FORCED_FROM).
+  front += b.s(FINALE_RUN_UP);
+  if (forcing(b) && b.clearOfTraffic(kind, 0, front)) {
     b.place(kind, 0, front);
     for (const l of b.lanes) lineCell(b, l, kind, front);
   } else for (const l of b.lanes) b.trail(l, front - 2, front + 6);
@@ -1314,6 +1342,9 @@ const finale: PatternFn = (b) => {
   b.line = gap;
   return true;
 };
+
+/** Seconds of run-up before the finale's closing barrier (track.ts sizes the finale with it). */
+export const FINALE_RUN_UP = 0.4;
 
 /**
  * A city bus standing at a real bus stop in the kerb lane (it pulled in before you arrive): the
@@ -1404,6 +1435,11 @@ export type PatternName = keyof typeof PATTERNS;
  */
 const REWEIGHT: Partial<Record<PatternName, number>> = { carHop: 0.5, trafficJam: 0.5, overtake: 3.2, oncoming: 1.2 };
 
+/** Patterns whose rows force a jump or a roll on the line (more of them as the difficulty grows). */
+const FORCED_PATTERNS: ReadonlySet<PatternName> = new Set<PatternName>(["fullBarrier", "arcValla", "andamioRoll", "twoBlock"]);
+/** Patterns that only ask for a dodge (fewer of them as the difficulty grows). */
+const FILLER_PATTERNS: ReadonlySet<PatternName> = new Set<PatternName>(["single", "overtake"]);
+
 export function patternWeights(ctx: PatternContext): Weights<PatternName> {
   const kinds = ctx.layout.kinds ?? [];
   const foot = kinds.filter((k) => k === "sidewalk" || k === "pedestrian").length;
@@ -1412,18 +1448,22 @@ export function patternWeights(ctx: PatternContext): Weights<PatternName> {
   const city: [PatternName, number][] = [
     ["crowd", pedestrianStreet ? 5 : foot > 0 ? 1.2 : 0],
   ];
-  return [...zoneWeights(ctx).map(([n, w]): [PatternName, number] => [n, w * (REWEIGHT[n] ?? 1)]), ...city];
+  // The difficulty shifts weight from filler to rows that force a jump or a roll (none of the
+  // street-wide ones before FORCED_FROM).
+  const d = ctx.difficulty;
+  const scale = (n: PatternName): number =>
+    n === "fullBarrier" && d < FORCED_FROM ? 0 : FORCED_PATTERNS.has(n) ? 1 + FORCED_WEIGHT_GAIN * d : FILLER_PATTERNS.has(n) ? 1 - FILLER_WEIGHT_DROP * d : 1;
+  return [...zoneWeights(ctx).map(([n, w]): [PatternName, number] => [n, w * (REWEIGHT[n] ?? 1) * scale(n)]), ...city];
 }
 
 function zoneWeights(ctx: PatternContext): Weights<PatternName> {
   const d = ctx.difficulty;
-  const tutorial = ctx.zone === "puente-real" && ctx.lap === 1;
   switch (ctx.zone) {
     case "puente-real":
       return [
-        ["single", tutorial ? 4 : 2], ["twoBlock", 3], ["arcValla", tutorial ? 2 : 3], ["lowZigzag", 3], ["slalom", 2],
-        ["carHop", 1.2], ["fullBarrier", 1], ["andamioRoll", 0.5], ["oncoming", tutorial ? 0.5 : 2],
-        ["overtake", tutorial ? 1.5 : 3], ["trafficJam", tutorial ? 0 : 1],
+        ["single", 2], ["twoBlock", 3], ["arcValla", 3], ["lowZigzag", 3], ["slalom", 2],
+        ["carHop", 1.2], ["fullBarrier", 1], ["andamioRoll", 0.5], ["oncoming", 2],
+        ["overtake", 3], ["trafficJam", 1],
       ];
     case "valdepasillas":
       return [

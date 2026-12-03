@@ -90,22 +90,54 @@ export const OBSTACLE_SHRINK_TOP = 0.05;
 /** Clipping an obstacle by less than this (feet below its top, or head above its bottom) is a stumble, not a crash. */
 export const MARGINAL_CLIP = 0.3;
 
-// --- Run --------------------------------------------------------------------------------------
-export const START_SPEED = 11;
+// --- Run: the difficulty curve ----------------------------------------------------------------
+// Everything that makes the run harder is driven by distance (never reset at a new lap) through
+// these knobs: the planned speed, and a 0..1 difficulty that sets the row and pattern gaps, the
+// reaction window, how often a row forces a jump or a roll, and the number of rows per pattern.
+
+/** Planned speed (m/s) by distance before the plateau: a ramp felt within the first minute. */
+export const SPEED_RAMP: readonly (readonly [number, number])[] = [[0, 12], [1000, 18], [3000, 22]];
+export const START_SPEED = 12;
 /**
- * The opening of lap 1 (track.ts), from the bridge head:
- * - until WELCOME_UNTIL m a warm-up: dodges only in the road lanes (clutter on the pavement),
- *   two neighbouring lanes passable, rows WELCOME_GAP s apart, oncoming traffic only on the far
- *   side;
- * - from there jumps and rolls are fair, rows EARLY_GAP s apart, until WELCOME_RAMP m where the
- *   density is back to normal.
+ * Past the ramp the speed approaches SPEED_PLATEAU over SPEED_PLATEAU_SCALE m. (Lap 4's speed
+ * sizes the lane tapers and blends, lanes.ts GEOMETRY_LAP: 23.5 + 3 × LAP_SPEED_BONUS keeps it.)
  */
-export const WELCOME_UNTIL = 250;
-export const WELCOME_RAMP = 900;
-export const WELCOME_GAP = 2.2;
-export const EARLY_GAP = 1.6;
-/** Metres over which the first lap eases from START_SPEED to START_SPEED + 4. */
-export const GENTLE_RAMP = 2000;
+export const SPEED_PLATEAU = 23.5;
+export const SPEED_PLATEAU_SCALE = 2500;
+/** Each completed lap adds this much (eased in over LAP_BONUS_EASE m)... */
+export const LAP_SPEED_BONUS = 2;
+/** ...up to a cap that rises by lap: SPEED_CAP + SPEED_CAP_PER_LAP × laps, never over SPEED_MAX. */
+export const SPEED_CAP = 24;
+export const SPEED_CAP_PER_LAP = 2.5;
+export const SPEED_MAX = 34;
+
+/** Difficulty (0..1) by distance; it keeps rising into lap 2 and stays at 1 after. */
+export const DIFFICULTY_RAMP: readonly (readonly [number, number])[] = [[0, 0], [500, 0.2], [2000, 0.5], [6000, 0.8], [12000, 1]];
+/** Rows that force a jump or a roll (street-wide barriers, blocked neighbours) from this difficulty (≈ 500 m)... */
+export const FORCED_FROM = 0.2;
+/** ...and two forced actions in sequence (a fair gap apart) from this one (≈ 2 km). */
+export const DOUBLE_FORCED_FROM = 0.5;
+/** Patterns that force a jump or a roll weigh 1 + FORCED_WEIGHT_GAIN × difficulty times more... */
+export const FORCED_WEIGHT_GAIN = 4;
+/** ...and single-obstacle filler 1 − FILLER_WEIGHT_DROP × difficulty times as much. */
+export const FILLER_WEIGHT_DROP = 0.8;
+/** Seconds between forced actions on the intended line, at difficulty 0 and 1. */
+export const REACTION_EASY = 0.65;
+export const REACTION_HARD = 0.5;
+/** Extra seconds between rows at difficulty 0 (none at 1: rows come down to the reaction window). */
+export const ROW_BREATH = 0.35;
+/** Extra seconds between patterns at difficulty 0, and a random extra up to PATTERN_JITTER s (both shrink to a third at 1). */
+export const PATTERN_BREATH = 0.35;
+export const PATTERN_JITTER = 0.35;
+
+/**
+ * The warm-up of lap 1 (track.ts), from the bridge head: until WELCOME_UNTIL m dodges only in
+ * the road lanes (clutter on the pavement), two neighbouring lanes passable (an obvious open
+ * lane), rows WELCOME_GAP s apart, oncoming traffic only on the far side. After it only the
+ * fairness rule (fairness.ts) and the difficulty curve apply.
+ */
+export const WELCOME_UNTIL = 200;
+export const WELCOME_GAP = 1.8;
 export const PATINETE_SPEED_FACTOR = 1.25;
 export const STUMBLE_SLOWDOWN = 0.65; // speed factor right after a stumble, recovers over ~1 s
 export const STUMBLE_WINDOW = 8; // a second stumble within this many seconds = caught
@@ -149,10 +181,22 @@ export function lapAt(distance: number): number {
   return Math.max(1, Math.floor(distance / LAP_LENGTH) + 1);
 }
 
+/** Piecewise-linear lookup in a sorted [x, y] table (clamped at both ends). */
+function lookup(table: readonly (readonly [number, number])[], x: number): number {
+  const first = table[0];
+  if (!first || x <= first[0]) return first ? first[1] : 0;
+  for (let i = 1; i < table.length; i++) {
+    const a = table[i - 1]!;
+    const b = table[i]!;
+    if (x <= b[0]) return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
+  }
+  return table[table.length - 1]![1];
+}
+
 /**
- * Planned running speed (without power-ups) at a distance. The real lap is 8.2 km: the first one
- * builds slowly (11 m/s at the start, ~18 at the first roundabouts' end, ~22 by the old town at
- * 5 km); each later lap starts faster and caps higher.
+ * Planned running speed (without power-ups) at a distance: 12 m/s at the start, 18 by 1 km, 22
+ * by 3 km, then towards SPEED_PLATEAU; each later lap starts faster (LAP_SPEED_BONUS) and caps
+ * higher.
  */
 export function speedAt(distance: number): number {
   const d = Math.max(0, distance);
@@ -162,11 +206,11 @@ export function speedAt(distance: number): number {
   // step in speed at the lap seam).
   const e = Math.min(1, w / LAP_BONUS_EASE);
   const laps = lap - 1 - (lap > 1 ? 1 - e * e * (3 - 2 * e) : 0);
-  const cap = Math.min(34, 24 + 2.5 * laps);
-  // Gentle over the first 2 km (11 → 15 m/s), then towards ~23 by the end of the lap.
-  const first = lap === 1 && w < GENTLE_RAMP ? START_SPEED + 4 * (w / GENTLE_RAMP) : NaN;
-  const ramp = Number.isFinite(first) ? first : START_SPEED + 4 + 8.5 * (1 - Math.exp(-Math.max(0, d - GENTLE_RAMP) / 2500)) + 2 * laps;
-  return Math.min(Math.min(cap, ramp) * paceAt(d), bendCapAt(d));
+  const cap = Math.min(SPEED_MAX, SPEED_CAP + SPEED_CAP_PER_LAP * laps);
+  const rampEnd = SPEED_RAMP[SPEED_RAMP.length - 1]!;
+  const base =
+    d <= rampEnd[0] ? lookup(SPEED_RAMP, d) : rampEnd[1] + (SPEED_PLATEAU - rampEnd[1]) * (1 - Math.exp(-(d - rampEnd[0]) / SPEED_PLATEAU_SCALE));
+  return Math.min(Math.min(cap, base + LAP_SPEED_BONUS * laps) * paceAt(d), bendCapAt(d));
 }
 
 /** Speed cap through bends so the camera's yaw stays under its cap (course.ts `Bends.cap`). */
@@ -184,14 +228,29 @@ export function paceAt(distance: number): number {
 /** Metres over which a new lap's speed bonus eases in. */
 export const LAP_BONUS_EASE = 400;
 
-/** 0..1 difficulty at a distance (full difficulty during the second lap). */
+/** A fixed difficulty for every distance (debug `?difficulty=<0..1>`), or null for the curve. */
+let difficultyOverride: number | null = null;
+export function setDifficultyOverride(value: number | null): void {
+  difficultyOverride = value === null || !Number.isFinite(value) ? null : Math.min(1, Math.max(0, value));
+}
+
+/** 0..1 difficulty at a distance (DIFFICULTY_RAMP: full difficulty from 12 km, half-way through lap 2). */
 export function difficultyAt(distance: number): number {
-  return Math.min(1, Math.max(0, distance) / 12000);
+  return difficultyOverride ?? lookup(DIFFICULTY_RAMP, Math.max(0, distance));
 }
 
 /** Minimum time between two forced actions on the intended line. */
 export function reactionWindow(difficulty: number): number {
-  return 0.65 - 0.12 * difficulty;
+  return REACTION_EASY - (REACTION_EASY - REACTION_HARD) * difficulty;
+}
+
+/**
+ * Seconds between two rows of a pattern (from the end of one row's footprint to the front of
+ * the next): the reaction window, more after an action on the line (landing, getting up), a lane
+ * change, and ROW_BREATH that shrinks to nothing as the difficulty grows.
+ */
+export function rowGapTime(difficulty: number, action: boolean): number {
+  return reactionWindow(difficulty) + (action ? 0.35 : 0.05) + 0.12 + ROW_BREATH * (1 - difficulty);
 }
 
 // --- Zone schedule ----------------------------------------------------------------------------
