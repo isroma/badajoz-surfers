@@ -16,7 +16,7 @@ import { KERB } from "./road";
 import { hash01 } from "./shared";
 import { emitTree, type Species, type TreeSpec } from "./trees";
 import { buildRelief } from "./relief";
-import { pointInRing } from "./geo";
+import { distToSeg, pointInRing } from "./geo";
 import { onAnyCarriageway, ringsOf } from "./roundabouts";
 import { buildCar } from "../vehicles";
 
@@ -165,6 +165,26 @@ export function allTrees(ctx: CityCtx, ground: GroundLayer): TreeSpec[] {
   return treeCache;
 }
 
+/**
+ * A crown never grows into a building: its radius is cut to the distance from the trunk to the
+ * nearest wall (less 0.3 m), down to the 1 m smallest crown. (Palms keep their fronds.)
+ */
+export function crownClearOfWalls(ctx: CityCtx, t: TreeSpec): TreeSpec {
+  if (t.sp === "palm" || t.sp === "washingtonia") return t;
+  const reach = t.r + 0.3;
+  let room = reach;
+  for (const pb of ctx.buildingGrid.query(t.x - reach, t.z - reach, t.x + reach, t.z + reach)) {
+    for (const ring of [pb.ring, ...pb.extra]) {
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i]!;
+        const b = ring[(i + 1) % ring.length]!;
+        room = Math.min(room, distToSeg(t.x, t.z, a.x, a.z, b.x, b.z));
+      }
+    }
+  }
+  return room < reach ? { ...t, r: Math.max(1, room - 0.3) } : t;
+}
+
 /** A tree trunk stands within r of (x, z). */
 export function nearTree(ctx: CityCtx, ground: GroundLayer, x: number, z: number, r: number): boolean {
   return allTrees(ctx, ground).some((t) => Math.abs(t.x - x) < r && Math.abs(t.z - z) < r && Math.hypot(t.x - x, t.z - z) < r);
@@ -233,7 +253,7 @@ export function buildPermanentDressing(ctx: CityCtx, ground: GroundLayer): THREE
     let acc = tiles.get(key);
     if (!acc) tiles.set(key, (acc = new Acc({ aSway: 2, aChunk: 1 })));
     // trees within ~20 m of the route are seen up close: they get the rounder crown
-    emitTree(acc, t, Math.abs(ctx.track.project(t.x, t.z).lateral) < 20);
+    emitTree(acc, crownClearOfWalls(ctx, t), Math.abs(ctx.track.project(t.x, t.z).lateral) < 20);
   }
   for (const acc of tiles.values()) {
     const m = acc.mesh(foliageMaterial(false), "trees");
