@@ -7,7 +7,7 @@ describe("city art: the route's own surfaces win", () => {
     const { createTrack, validateCity } = await import("../../city");
     const { buildContext } = await import("./context");
     const { buildGround } = await import("./ground");
-    const { buildNetwork } = await import("./network");
+    const { buildNetwork, UNDER_DECK, deckNear } = await import("./network");
     const city = validateCity(JSON.parse(readFileSync("public/data/city.json", "utf8")));
     const track = createTrack(city);
     const ctx = buildContext(city, track);
@@ -33,6 +33,8 @@ describe("city art: the route's own surfaces win", () => {
         const pr = track.project(v.x, v.z);
         if (Math.abs(pr.lateral) >= 40) continue;
         const sp = ctx.routeSpan(pr.s);
+        // (a street passing under a route deck, below its girder, is not on the route's surface)
+        if (v.y < track.frameAt(pr.s).h - UNDER_DECK + 0.5 && deckNear(ctx, v.x, v.z)?.under) continue;
         if (pr.lateral > sp.lo + 0.3 && pr.lateral < sp.hi - 0.3) add(pr.s, `${m.name} lat=${pr.lateral.toFixed(1)} at s=${pr.s.toFixed(1)} span ${sp.lo.toFixed(1)}..${sp.hi.toFixed(1)}`);
       }
     });
