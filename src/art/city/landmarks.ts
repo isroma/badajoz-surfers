@@ -978,7 +978,9 @@ function puentePalmas(ctx: CityCtx, bag: Bag, fac: Acc, ts: TS): void {
   // classic iron lamps on the parapets between the refuges
   for (let s = a + 10; s < b - 14; s += 24) {
     for (const side of [1, -1]) {
-      if (Math.abs(((s + (side > 0 ? 0 : 12) - a - SPAN / 2) % (2 * SPAN)) - 0) < 6) continue; // a refuge lamp is here
+      // a refuge lamp is here (refuges every second pier: the distance to the nearest one, either way)
+      const r = (((s + (side > 0 ? 0 : 12) - a - SPAN / 2) % (2 * SPAN)) + 2 * SPAN) % (2 * SPAN);
+      if (Math.min(r, 2 * SPAN - r) < 6) continue;
       const q = ts.p(s + (side > 0 ? 0 : 12), side * (half + 0.2), 1.05);
       p.cyl(q.x, q.y, q.z, 0.12, 0.5, 0x1d2022, 8, m);
       p.cyl(q.x, q.y + 0.5, q.z, 0.06, 2.8, 0x1d2022, 6, m);
