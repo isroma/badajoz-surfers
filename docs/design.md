@@ -87,12 +87,13 @@ One full-screen pass after the scene (`src/art/toon/pipeline.ts`) draws the ink.
 - **Shop fronts:** blocks along the wider streets get framed shop windows on the ground floor (dark glass with a reflection, a door here and there, a frame in the shop's colour) and awnings in real shop colours; narrow old-town streets get doors and barred windows.
 - **Arcades:** Plaza Alta's arches show their soffit and jambs in shade, the dark walk behind and the shop fronts at the back.
 - **Landmarks** get careful, recognisable models in the same style: Puente Real (deck, white pylon, cable fan), the cathedral, Plaza Alta, the Alcazaba walls and Torre de Espantaperros, Puerta de Palmas, Puente de Palmas, the Siglo XXI tower.
-- **Trees:** a few crown shapes (round, tall, palm), green only, toon clumps.
+- **Trees:** a few crown shapes (round, tall, palm), green only, toon clumps; trees within 20 m of the route get a rounder 80-face crown.
 
 ## Vehicles, obstacles and pickups
 
 - Same toon light and ink as the city, plus the rim. Saturated vehicle colours from the palette; city buses red and white, taxis white with the green band.
-- Barriers keep their red and white stripes; obstacles stand out by colour, outline and rim, never by being bigger than real.
+- Barriers keep their red and white stripes; obstacles stand out by colour, outline and rim, never by being bigger than real (the roadworks arrow boards are the one exception, see "The road and the route").
+- The broken-down car shows its bonnet up, a red-and-white warning triangle behind it and its amber hazard lights.
 - The bellota is toon gold with its own warm glow and the rim: it reads in shade and at night.
 
 ## Characters
@@ -104,7 +105,7 @@ The runner, the waiter, the pedestrians and the stork share the toon light with 
 - The **runnable surface is always visually distinct**: road lanes are the dark road colour with white lines; runnable sidewalk, median and pedestrian lanes are the albero runnable colour. Everything not runnable is a different colour **and** separated by a kerb, a hedge, a railing or a barrier (outlined). If it looks like a lane, the runner can use it; if the runner cannot use it, it does not look like a lane.
 - **The runner runs against the traffic** (issue #40), as trains come at you in the genre: on every dual carriageway it is on the carriageway whose traffic comes towards it (the left-hand one), on two-way streets in the left-hand lane, and it goes round every roundabout clockwise, against the ring traffic. The other carriageway of a dual road is drawn but never runnable. Only a few single one-way streets in San Francisco and the old town are run with their traffic. Road arrows and give-way lines face the traffic, so in the runner's lanes they point at the runner.
 - **Three lanes wherever the street allows**: the carriageway's lanes plus the real pavement on the kerb side (on Puente Real: the footpath on the deck's outer edge and the two oncoming lanes). Two lanes only where the street really is narrower (the old town, one-lane rings and carriageways).
-- **Lanes are stable.** A lane keeps its position across junctions and around roundabouts; the runner is never moved sideways by the game. When a lane really ends, it is closed with a funnel of red-and-white roadworks fences (vallas de obra) along the taper, a red-and-white arrow board at the taper and another about 70 m before it, painted merge arrows, and the HUD warns 200 m before the taper. Fences and boards are geometry, so they are outlined; the boards' arrows glow a little, by day and by night, so a closure reads from 80 m.
+- **Lanes are stable.** A lane keeps its position across junctions and around roundabouts; the runner is never moved sideways by the game. When a lane really ends, it is closed with a funnel of red-and-white roadworks fences (vallas de obra) along the taper, a red-and-white arrow board at the taper and another about 70 m before it, painted merge arrows, and the HUD warns 200 m before the taper. Fences and boards are geometry, so they are outlined. The arrow boards are drawn larger than real (3.4 × 1.45 m), unlit-bright with an ink frame and two glowing amber lamps, cantilevered over the closing lane above the clearance from a post at its outer edge, so a closure reads from 80 m in the chase camera, also in narrow streets and at night.
 - **Guide arrows:** before every bend sharper than a gentle curve, and at every roundabout entry and exit, sun-yellow chevrons stand on the outside of the turn pointing the way (outlined), and yellow arrows are painted on the road (never outlined). Wrong exits are closed with barriers.
 - **The other direction's lanes** of a two-way street (traffic going the runner's way) are set off by a solid double line.
 - **Obstacles pop from the background**: saturated colour, ink silhouette and rim light against the calmer city.
