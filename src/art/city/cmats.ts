@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 import { PAL } from "../palette";
+import { setTerraceNight } from "../pedestrians";
 import { LOD_VERTEX, LOD_VERTEX_PARS, SWAY_VERTEX, SWAY_VERTEX_PARS, U, tagMat } from "./shared";
 import type { GroundName } from "./textures";
 import { withPaving, withWallPattern } from "./paving";
@@ -269,6 +270,7 @@ export function setPoolsAllowed(on: boolean): void {
 
 /** Night: windows glow in their warm tones (the emissive map's colours), lamps brighten, light pools appear. */
 export function setNightMaterials(night: boolean): void {
+  setTerraceNight(night);
   const w = windowsMaterial();
   w.emissive.setHex(night ? 0xffffff : 0x000000);
   w.emissiveIntensity = night ? 1.0 : 0;

@@ -5,11 +5,14 @@
 import * as THREE from "three";
 import { Acc } from "./acc";
 import { Builder } from "../geom";
+import { terraceOccupants, type TerraceSeat } from "../pedestrians";
 import { newFrame, type Track, type TrackFrame } from "./track";
 
 export class Bag {
   private readonly accs = new Map<THREE.Material, Acc>();
   readonly props = new Builder();
+  /** People at the chunk's bar terraces (one static mesh, ../pedestrians.ts). */
+  readonly seats: TerraceSeat[] = [];
   acc(mat: THREE.Material, extras?: Record<string, number>): Acc {
     let a = this.accs.get(mat);
     if (!a) this.accs.set(mat, (a = new Acc(extras)));
@@ -26,6 +29,9 @@ export class Bag {
       if (m) target.add(m);
     }
     this.props.build(false, target);
+    const people = terraceOccupants(this.seats);
+    if (people) target.add(people);
+    this.seats.length = 0;
     for (const c of target.children) c.matrixAutoUpdate = false;
     return target;
   }

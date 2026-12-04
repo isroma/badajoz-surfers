@@ -18,7 +18,7 @@ import { art } from "./art";
 import { showCityView } from "./gallery-city";
 import { actorDebug, createStork } from "./art/characters";
 import { StorkRig } from "./art/characters/stork";
-import { PEDESTRIAN_STRIDE } from "./art/pedestrians";
+import { PEDESTRIAN_STRIDE, tableSeats, terraceOccupants, type TerraceSeat } from "./art/pedestrians";
 import { SOLID, setHazardPhase } from "./art/materials";
 import { Builder } from "./art/geom";
 import { Acc } from "./art/city/acc";
@@ -477,7 +477,27 @@ function showPeople(): void {
   const side = params.get("face") === "side";
   const frames = Number(params.get("frames") ?? "0");
   const lines: string[] = [];
-  if (frames > 0) {
+  if (params.get("terrace") === "1") {
+    // terrace customers (#47): four tables, every seat taken, chairs drawn with them
+    const seats: TerraceSeat[] = [];
+    for (let k = 0; k < 4; k++) {
+      const x = (k - 1.5) * 2.4;
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.04, 12), new THREE.MeshLambertMaterial({ color: 0xfcf8f1 }));
+      t.position.set(x, 0.74, 0);
+      scene.add(t);
+      seats.push(...tableSeats(x + k * 0.013, 0, 0, 1, 0, 0, 1, 0.62, 1, true).map((s) => ({ ...s, x: s.x - k * 0.013 })));
+    }
+    const mesh = terraceOccupants(seats);
+    if (mesh) {
+      scene.add(mesh);
+      const tris = (mesh.geometry.index?.count ?? 0) / 3;
+      lines.push(`${seats.length} terrace customers: 1 draw call, ${tris} tris (${Math.round(tris / seats.length)} each)`);
+    }
+    if (!params.get("cam")) {
+      camera.position.set(0, 1.8, 5.5);
+      controls.target.set(0, 0.7, 0);
+    }
+  } else if (frames > 0) {
     const who = Number(params.get("who") ?? "0");
     const cycle = PEDESTRIAN_STRIDE * 2;
     for (let k = 0; k < frames; k++) {

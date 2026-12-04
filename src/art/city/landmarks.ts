@@ -23,6 +23,7 @@ import type { GroundLayer } from "./ground";
 import { T, xf, type Builder } from "../geom";
 import { patRect, patUv, type PatKind } from "./paving";
 import { merlons } from "../landmarks/casco";
+import { tableSeats } from "../pedestrians";
 /** Flat wall colours of the landmark surfaces (the old atlas tile names). */
 const FT = { stone: PAL.stone, stonePlain: PAL.stone, tapial: 0xd8a466, renderWindows: 0xfcf8f1, glassShop: 0xfcf8f1 } as const;
 
@@ -681,6 +682,8 @@ function plazaAltaDressing(ctx: CityCtx, bag: Bag): void {
         p.cyl(x, y + 0.76, z, 0.03, 1.6, 0xfcf8f1, 4, m);
         p.cone(x, y + 2.2, z, 1.3, 0.45, k === 1 ? PAL.almagra : 0xfcf8f1, 6, m);
         for (const s of [-1, 1]) p.box(x + ux * s * 0.6, y + 0.45, z + uz * s * 0.6, 0.42, 0.05, 0.42, 0x9aa0a6, m);
+        // customers on those chairs (#47), 30-70 % of them by terrace
+        bag.seats.push(...tableSeats(x, y, z, ux, uz, nx, nz, 0.6, 0.3 + 0.4 * hash01(pb.index * 3 + i, 87), false));
       }
     }
   }
@@ -1353,6 +1356,8 @@ function barElPuente(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, tsIn: TS): void
     } else {
       p.cyl(q.x - 0.1, q.y + 0.76, q.z, 0.035, 0.12, 0xe8b84a, 8, m);
       p.cyl(q.x + 0.15, q.y + 0.76, q.z + 0.1, 0.1, 0.02, 0xffffff, 10, m);
+      // the other customers, on the two chairs (#47)
+      bag.seats.push(...tableSeats(q.x, q.y, q.z, Math.cos(ry), Math.sin(ry), -Math.sin(ry), Math.cos(ry), 0.65, 0.6, false));
     }
   }
 }
