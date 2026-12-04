@@ -18,6 +18,7 @@ import { inMouth, mouthKeep, mouthsOf } from "./mouths";
 import { GROUND_SCALE, type GroundName } from "./textures";
 import { PAL } from "../palette";
 import type { LaneLayout, TrackStretch } from "./track";
+import { reportArrow } from "./arrows";
 
 export const KERB = 0.13;
 /** Lane and kerb geometry eases over this length after a stretch boundary (src/city TRANSITION_LENGTH). */
@@ -827,6 +828,9 @@ function arrow(P: RoadPainter, s: number, l: number, dir: 1 | -1 = 1): void {
   const base = s + dir * 3.2;
   P.paint(Math.min(s, base), Math.max(s, base), l - 0.08, l + 0.08);
   P.paintTri(dir > 0 ? [[base, l - 0.4], [base, l + 0.4], [tip, l]] : [[base, l + 0.4], [base, l - 0.4], [tip, l]]);
+  const f = P.ts.f(s + dir * 2.5);
+  const m = P.ts.p(s + dir * 2.5, l, 0);
+  reportArrow({ x: m.x, z: m.z, ux: f.tx * dir, uz: f.tz * dir, what: "approach" });
 }
 
 const RUN = new THREE.Color(PAL.runnable);

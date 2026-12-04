@@ -1,18 +1,16 @@
 /**
  * Route guidance (docs/design.md, "Guide arrows"): sun-yellow chevron boards on the outside of
- * every bend in `track.turns` (round the island on roundabouts), yellow arrows painted on the
- * runnable road lanes ~40 m before, and red-and-white barriers closing the side streets and the
- * roundabout exits the route does not take. Built per chunk, flat material + the text atlas.
+ * every bend in `track.turns` (round the island on roundabouts) and red-and-white barriers closing
+ * the side streets and the roundabout exits the route does not take. Nothing is painted on the
+ * carriageway to guide the runner: arrows there are road markings for the traffic (arrows.ts). Built per chunk, flat material + the text atlas.
  */
 import * as THREE from "three";
 import { PAL } from "../palette";
 import type { Bag, TS } from "./bag";
-import { flatMaterial, paintMaterial, signMaterial, signSlot } from "./cmats";
+import { flatMaterial, signMaterial, signSlot } from "./cmats";
 import type { CityCtx } from "./context";
 import { onAnyCarriageway } from "./roundabouts";
 import { junctionRingAt } from "./junctions";
-
-const SUN = new THREE.Color(PAL.sun);
 
 export function chevronDraw(dir: "left" | "right"): (ctx: CanvasRenderingContext2D, w: number, h: number) => void {
   return (ctx, w, h) => {
@@ -72,29 +70,6 @@ function barrierRow(bag: Bag, ax: number, ay: number, az: number, bx: number, bz
   }
 }
 
-/** Painted arrow (in track space) at s in a lane centred on `lat`; `bend` -1 left, 0 straight, +1 right. */
-function arrow(bag: Bag, ts: TS, s: number, lat: number, bend: number, col: THREE.Color): void {
-  const acc = bag.acc(paintMaterial());
-  const P = (ds: number, dl: number): THREE.Vector3 => ts.p(s + ds, lat + dl, 0.008);
-  const up = new THREE.Vector3(0, 1, 0);
-  const quad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3): void => acc.quad(a, b, c, d, [0, 0], [0, 0], [0, 0], [0, 0], col, col, col, col, up);
-  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3): void => {
-    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
-    if (n.y > 0) acc.tri(a, b, c, [0, 0], [0, 0], [0, 0], col, up);
-    else acc.tri(a, c, b, [0, 0], [0, 0], [0, 0], col, up);
-  };
-  // shaft
-  quad(P(0, -0.12), P(0, 0.12), P(3, 0.12), P(3, -0.12));
-  if (bend === 0) {
-    tri(P(3, -0.45), P(3, 0.45), P(4.8, 0));
-    return;
-  }
-  // a bent head towards the turn
-  const sgn = bend;
-  quad(P(3, -0.12), P(3, 0.12), P(4.2, 0.12 + sgn * 0.6), P(4.2, -0.12 + sgn * 0.6));
-  tri(P(3.9, sgn * 0.15), P(4.5, sgn * 1.05), P(5.0, sgn * 0.35));
-}
-
 export function buildGuides(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: number): void {
   const tr = ctx.track;
   const L = tr.lapLength;
@@ -106,7 +81,6 @@ export function buildGuides(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: numb
   for (const t of tr.turns ?? []) {
     // roundabouts carry their own island signs and chevrons (roundabouts.ts)
     if (t.roundabout || t.direction === "straight") continue;
-    const straightRing = false;
     const dir: "left" | "right" = t.direction;
     // chevron boards along the bend, every 9 m, on the outside (island side on roundabouts)
     const a = t.roundabout && t.entryS !== null ? t.entryS : t.s;
@@ -114,7 +88,7 @@ export function buildGuides(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: numb
     for (let s = a; s <= b; s += 9) {
       if (!inChunk(s)) continue;
       const lay = ctx.wideLayout(s);
-      if (lay.carriageways.length === 0) continue; // pedestrian streets and plazas: painted arrows only
+      if (lay.carriageways.length === 0) continue; // pedestrian streets and plazas: the lane bands guide
       const islandSide = t.roundabout || dir === "right" ? -1 : 1;
       const outside = t.roundabout ? -1 : dir === "right" ? -1 : 1;
       void islandSide;
@@ -125,16 +99,6 @@ export function buildGuides(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: numb
     if (t.roundabout && t.exitS !== null && inChunk(t.exitS - 4)) {
       const lay = ctx.wideLayout(t.exitS - 4);
       board(bag, ts, t.exitS - 4, lay.left - 2.6, "right", ctx);
-    }
-    // painted arrows ~40 m before, in every own road lane
-    const as = t.s - 40;
-    if (inChunk(as)) {
-      const lay = ctx.wideLayout(as);
-      const bend = straightRing ? 0 : t.direction === "left" ? -1 : 1;
-      lay.kinds.forEach((k, i) => {
-        if (k !== "road") return;
-        arrow(bag, ts, as, lay.offsets[i]!, bend, SUN);
-      });
     }
   }
   // --- side streets the route does not take: closed with barriers ---------------------------

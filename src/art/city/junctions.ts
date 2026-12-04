@@ -28,6 +28,7 @@ import { newFrame, type LaneLayout } from "./track";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { widthOf } from "./network";
 import { pavementOuter } from "./road";
+import { RING_CIRCULATION } from "./arrows";
 
 /** Arms belong to the junction this far beyond the ring's outer kerb; the street network takes over from there. */
 export const ARM_LEN = 14;
@@ -77,7 +78,6 @@ export function ringsOf(ctx: CityCtx): Ring[] {
   for (const rb of ctx.city.roundabouts ?? []) {
     let h = 0;
     let n = 0;
-    let cross = 0;
     const samples: [number, number][] = [];
     const L = tr.lapLength;
     const len = (((rb.passToS - rb.passFromS) % L) + L) % L;
@@ -88,11 +88,11 @@ export function ringsOf(ctx: CityCtx): Ring[] {
       if (Math.hypot(rx, rz) > rb.rOuter + 1) continue;
       h += f.h;
       n++;
-      cross += rx * f.tz - rz * f.tx;
       samples.push([Math.atan2(rz, rx), f.h]);
     }
-    // (the runner goes round against the ring traffic, issue #40: the traffic turns the other way)
-    out.push({ rb, y: n ? h / n : rb.h, dir: cross >= 0 ? -1 : 1, samples });
+    // the ring's real circulation (anticlockwise on the map, arrows.ts), whichever way the route
+    // goes round (it goes against it, issue #40: tested in arrows.test.ts)
+    out.push({ rb, y: n ? h / n : rb.h, dir: RING_CIRCULATION, samples });
   }
   ringCache.set(ctx, out);
   return out;
