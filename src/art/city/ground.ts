@@ -12,11 +12,15 @@ import { JUNCTION_EASE, UNDER_DECK, deckNear, widthOf } from "./network";
 import { ringsOf } from "./roundabouts";
 import { junctionRadius } from "./junctions";
 import type { CityCtx } from "./context";
-import { Grid, pointInFlat } from "./geo";
+import { Grid, distToSeg, pointInFlat } from "./geo";
 import { newFrame } from "./track";
 import { GROUND_SCALE } from "./textures";
 
 const STEP = 20;
+/** Fall of the river bed and rise of the bank away from the river's outline (m per m). */
+const BANK = 0.3;
+/** How far from the outline the bank rule reaches (m): past the river grid's last cell. */
+const SHORE_REACH = 40;
 
 function areaOf(ring: readonly number[]): number {
   let a = 0;
@@ -85,11 +89,12 @@ export function buildGround(ctx: CityCtx): GroundLayer {
   const nz = Math.ceil((t.nz * t.cell + 800) / STEP) + 1;
   const H = new Float32Array(nx * nz);
   const kind = new Uint8Array(nx * nz); // 0 urban, 1 lawn, 2 water, 3 square, 4 field, 5 scrub, 6 wood, 7 bank, 8 sand
-  const locked = new Uint8Array(nx * nz); // under the route: never smoothed
+  const locked = new Uint8Array(nx * nz); // under the route at grade: a street never raises it
   const riparian: { x: number; z: number; y: number; sand: boolean }[] = [];
   const ripIdx: number[] = [];
   const f = newFrame();
   const tr = ctx.track;
+  const shore = shoreDistance(rivers);
   for (let iz = 0; iz < nz; iz++) {
     for (let ix = 0; ix < nx; ix++) {
       const x = x0 + ix * STEP;
@@ -97,10 +102,9 @@ export function buildGround(ctx: CityCtx): GroundLayer {
       let h = ctx.terrainAt(x, z);
       const i = iz * nx + ix;
       const inside = x > t.x0 && z > t.z0 && x < t.x0 + t.nx * t.cell && z < t.z0 + t.nz * t.cell;
-      if (river.at(x, z)) {
-        kind[i] = 2;
-        h = Math.min(h, wl - 2.5);
-      } else if (squares.at(x, z)) kind[i] = 3;
+      const wet = river.at(x, z) !== null;
+      if (wet) kind[i] = 2;
+      else if (squares.at(x, z)) kind[i] = 3;
       else {
         const ga = green.at(x, z);
         if (ga) kind[i] = ga.kind === "forest" || ga.kind === "wood" ? 6 : ga.kind === "scrub" || ga.kind === "recreation_ground" ? 5 : 1;
@@ -115,16 +119,26 @@ export function buildGround(ctx: CityCtx): GroundLayer {
       const lay = tr.layoutAt(pr.s);
       const edge = Math.max(-lay.left, lay.right) + 8;
       const d = Math.abs(pr.lateral);
+      // the DTM still carries the river decks: under and beside one (where streets pass under it,
+      // network.ts) the ground is no higher than the ground just beyond that band on either side
+      // (an island, or the bank a riverside street runs along)
+      const deck = d < edge + 30 && deckNear(ctx, x, z) !== null;
+      if (deck) {
+        const o = edge + 30;
+        h = Math.min(h, Math.max(ctx.terrainAt(f.x + f.nx * o, f.z + f.nz * o), ctx.terrainAt(f.x - f.nx * o, f.z - f.nz * o)));
+        if (kind[i] === 0) kind[i] = 7;
+      }
+      // the shoreline is the river's outline: the bed falls and the bank rises from it at the same
+      // rate (a high bank is laid back to it, a low one stands at least 1.2 m clear of the water),
+      // so the drawn water meets the land on the outline, not along the 20 m grid
+      const sd = shore(x, z, SHORE_REACH);
+      if (wet) h = Math.min(h, wl - Math.min(6, BANK * sd));
+      else if (sd < SHORE_REACH) h = Math.min(Math.max(h, wl + Math.min(1.2, BANK * sd)), wl + BANK * sd);
       if (d < edge + STEP) {
         const k = Math.max(0, Math.min(1, (d - edge) / STEP));
         const cap = f.h - 0.35 + k * 30;
         if (h > cap) h = cap;
-        locked[i] = 1;
-      }
-      // the DTM keeps the Puente Real deck: put the river islands back under it
-      if (d < edge + 30 && ctx.city.meta.bridges.some((b) => b.length > 100 && pr.s > b.fromS + 15 && pr.s < b.toS - 15)) {
-        h = Math.min(h, wl + 1.2);
-        if (kind[i] === 0) kind[i] = 7;
+        if (!deck) locked[i] = 1;
       }
       H[i] = h;
       if ((kind[i] === 7 || kind[i] === 8 || kind[i] === 6) && d > edge + 6 && inside) {
@@ -133,50 +147,61 @@ export function buildGround(ctx: CityCtx): GroundLayer {
       }
     }
   }
-  // soften the shoreline: the 20 m river mask otherwise draws the banks and islands as staircases
-  for (let pass = 0; pass < 3; pass++) {
-    const src = H.slice();
-    for (let iz = 1; iz < nz - 1; iz++) {
-      for (let ix = 1; ix < nx - 1; ix++) {
-        const i = iz * nx + ix;
-        if (locked[i]) continue;
-        let wet = 0;
-        let sum = 0;
-        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-          const j = i + dz * nx + dx;
-          if (kind[j] === 2) wet++;
-          sum += src[j]!;
-        }
-        if (wet > 0 && wet < 9) H[i] = sum / 9;
-      }
-    }
-  }
-  // terrain never above a drawn surface: push the grid down under every street footprint (with its
-  // pavements) and under the roundabout rings and islands, so no terrain cell pokes through them
+  const sampler = (A: Float32Array) => (x: number, z: number): number => {
+    const fx = Math.max(0, Math.min(nx - 1.001, (x - x0) / STEP));
+    const fz = Math.max(0, Math.min(nz - 1.001, (z - z0) / STEP));
+    const ix = Math.floor(fx);
+    const iz = Math.floor(fz);
+    const ax = fx - ix;
+    const az = fz - iz;
+    const i = iz * nx + ix;
+    // match the triangle split used by the mesh (diagonal from (ix,iz) to (ix+1,iz+1))
+    const a = A[i]!;
+    const b = A[i + 1]!;
+    const c = A[i + nx]!;
+    const d = A[i + nx + 1]!;
+    return ax > az ? a + (b - a) * ax + (d - b) * az : a + (d - c) * ax + (c - a) * az;
+  };
+  // the ground under a street lies just below the street's centre line, out to a whole grid cell
+  // past its pavements (the ground under a pavement's edge lies in the triangles reaching to those
+  // vertices): the street neither stands over a falling bank nor sinks into a rising one. Where
+  // streets meet the lowest wins; the route's corridor is only ever lowered. The centre line's
+  // height is the DTM's there, or the grid's where that is higher (a grid vertex in the river would
+  // otherwise drag a riverside street down the bank), and a street (not a footpath) keeps the river
+  // grid's vertices under it at its own level. Then under the roundabout rings and islands, so no
+  // terrain cell pokes through a drawn surface
   {
-    const under = new Uint8Array(nx * nz);
-    const mark = (minX: number, minZ: number, maxX: number, maxZ: number, inside: (x: number, z: number) => boolean): void => {
-      const ix0 = Math.max(0, Math.floor((minX - x0) / STEP));
-      const iz0 = Math.max(0, Math.floor((minZ - z0) / STEP));
-      const ix1 = Math.min(nx - 1, Math.ceil((maxX - x0) / STEP));
-      const iz1 = Math.min(nz - 1, Math.ceil((maxZ - z0) / STEP));
-      for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) if (inside(x0 + ix * STEP, z0 + iz * STEP)) under[iz * nx + ix] = 1;
-    };
+    const before = sampler(H.slice());
+    const under = new Float32Array(nx * nz).fill(Infinity);
+    const claimsWater = new Uint8Array(nx * nz);
     for (const st of ctx.city.streets) {
       if (st.tunnel || st.bridge) continue;
       const w = widthOf(st);
-      const half = w.road / 2 + w.walk + STEP * 0.5;
+      const half = w.road / 2 + w.walk + STEP;
       for (let i = 0; i + 3 < st.pts.length; i += 2) {
         const ax = st.pts[i]!, az = st.pts[i + 1]!, bx = st.pts[i + 2]!, bz = st.pts[i + 3]!;
         const dx = bx - ax, dz = bz - az;
         const l2 = dx * dx + dz * dz || 1;
-        mark(Math.min(ax, bx) - half, Math.min(az, bz) - half, Math.max(ax, bx) + half, Math.max(az, bz) + half, (x, z) => {
+        const jx0 = Math.max(0, Math.floor((Math.min(ax, bx) - half - x0) / STEP));
+        const jz0 = Math.max(0, Math.floor((Math.min(az, bz) - half - z0) / STEP));
+        const jx1 = Math.min(nx - 1, Math.ceil((Math.max(ax, bx) + half - x0) / STEP));
+        const jz1 = Math.min(nz - 1, Math.ceil((Math.max(az, bz) + half - z0) / STEP));
+        for (let jz = jz0; jz <= jz1; jz++) for (let jx = jx0; jx <= jx1; jx++) {
+          const x = x0 + jx * STEP, z = z0 + jz * STEP;
           const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-          return Math.hypot(x - ax - dx * t, z - az - dz * t) <= half;
-        });
+          const cx = ax + dx * t, cz = az + dz * t;
+          if (Math.hypot(x - cx, z - cz) > half) continue;
+          const j = jz * nx + jx;
+          under[j] = Math.min(under[j]!, Math.max(ctx.terrainAt(cx, cz), before(cx, cz)) - 0.3);
+          if (!w.path) claimsWater[j] = 1;
+        }
       }
     }
-    for (let i = 0; i < nx * nz; i++) if (under[i] && kind[i] !== 2) H[i] = H[i]! - 0.3;
+    for (let i = 0; i < nx * nz; i++) {
+      if (under[i] === Infinity || (kind[i] === 2 && !claimsWater[i])) continue;
+      H[i] = locked[i] ? Math.min(H[i]!, under[i]!) : under[i]!;
+      if (kind[i] === 2 && H[i]! > wl) kind[i] = 7;
+    }
     // a street passing under a route deck goes below its girder (network.ts): so does the ground
     // under it (out to a cell beyond the deck, so the street's own ground is not above it there)
     const boxes = ctx.city.meta.bridges.map((b) => {
@@ -189,7 +214,7 @@ export function buildGround(ctx: CityCtx): GroundLayer {
       return box;
     });
     for (let i = 0; i < nx * nz; i++) {
-      if (!under[i]) continue;
+      if (under[i] === Infinity) continue;
       const cx = x0 + (i % nx) * STEP, cz = z0 + Math.floor(i / nx) * STEP;
       if (!boxes.some((b) => cx > b[0]! && cz > b[1]! && cx < b[2]! && cz < b[3]!)) continue;
       const dk = deckNear(ctx, cx, cz, STEP * 1.5);
@@ -207,7 +232,7 @@ export function buildGround(ctx: CityCtx): GroundLayer {
         for (let ix = ix0; ix <= Math.min(nx - 1, ix0 + Math.ceil((2 * RS) / STEP) + 1); ix++) {
           const i = iz * nx + ix;
           const d = Math.hypot(x0 + ix * STEP - r.cx, z0 + iz * STEP - r.cz);
-          if (d <= R || (d <= RS && under[i] && kind[i] !== 2)) H[i] = Math.min(H[i]!, r.y - 0.4);
+          if (d <= R || (d <= RS && under[i] !== Infinity && kind[i] !== 2)) H[i] = Math.min(H[i]!, r.y - 0.4);
         }
       }
     }
@@ -215,23 +240,9 @@ export function buildGround(ctx: CityCtx): GroundLayer {
   riparian.forEach((r, k) => {
     r.y = H[ripIdx[k]!]!;
   });
-  // the softened shore may now be under water: no riverside tree stands in the river
+  // no riverside tree stands at the water's edge
   for (let k = riparian.length - 1; k >= 0; k--) if (riparian[k]!.y < wl + 0.4) riparian.splice(k, 1);
-  const heightAt = (x: number, z: number): number => {
-    const fx = Math.max(0, Math.min(nx - 1.001, (x - x0) / STEP));
-    const fz = Math.max(0, Math.min(nz - 1.001, (z - z0) / STEP));
-    const ix = Math.floor(fx);
-    const iz = Math.floor(fz);
-    const ax = fx - ix;
-    const az = fz - iz;
-    const i = iz * nx + ix;
-    // match the triangle split used by the mesh (diagonal from (ix,iz) to (ix+1,iz+1))
-    const a = H[i]!;
-    const b = H[i + 1]!;
-    const c = H[i + nx]!;
-    const d = H[i + nx + 1]!;
-    return ax > az ? a + (b - a) * ax + (d - b) * az : a + (d - c) * ax + (c - a) * az;
-  };
+  const heightAt = sampler(H);
 
   // terrain mesh (indexed, smooth normals)
   const pos = new Float32Array(nx * nz * 3);
@@ -239,7 +250,9 @@ export function buildGround(ctx: CityCtx): GroundLayer {
   const uv = new Float32Array(nx * nz * 2);
   const c = new THREE.Color();
   // summer Extremadura: mown park lawns, dusty urban plots, ochre dry grass and stubble, dark riverside woods, sandy islands
-  const palette: Record<number, number> = { 0: PAL.land, 1: PAL.grass, 2: 0x8dbfe3, 3: PAL.pavement, 4: PAL.land, 5: 0xe3e6c0, 6: 0xbcd9a0, 7: 0xd6e6bc, 8: 0xf2ead8 };
+  // (the river bed is sand: where a bank triangle rises out of the water it fades to a beach, not
+  // to pale blue, which read as flooded land)
+  const palette: Record<number, number> = { 0: PAL.land, 1: PAL.grass, 2: 0xf2ead8, 3: PAL.pavement, 4: PAL.land, 5: 0xe3e6c0, 6: 0xbcd9a0, 7: 0xd6e6bc, 8: 0xf2ead8 };
   const grassW: Record<number, number> = { 0: 0.15, 1: 1, 2: 0, 3: 0, 4: 0.75, 5: 0.9, 6: 1, 7: 1, 8: 0.1 };
   const mix = new Float32Array(nx * nz);
   for (let iz = 0; iz < nz; iz++) {
@@ -423,9 +436,8 @@ export function buildGround(ctx: CityCtx): GroundLayer {
   return { group, heightAt, river, green, riparian };
 }
 
-function riverGrid(acc: Acc, rivers: readonly CityArea[], wl: number, idx: AreaIndex): void {
-  const G = 24;
-  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+/** Distance (m) from (x, z) to the rivers' outline, or `reach` when it is farther than that. */
+function shoreDistance(rivers: readonly CityArea[]): (x: number, z: number, reach: number) => number {
   const edges = new Grid<[number, number, number, number]>(40);
   for (const a of rivers) {
     for (const ring of [a.ring, ...(a.holes ?? [])]) {
@@ -434,24 +446,30 @@ function riverGrid(acc: Acc, rivers: readonly CityArea[], wl: number, idx: AreaI
         const j = (i + 1) % n;
         const ax = ring[i * 2]!, az = ring[i * 2 + 1]!, bx = ring[j * 2]!, bz = ring[j * 2 + 1]!;
         edges.add([ax, az, bx, bz], Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz));
-        minX = Math.min(minX, ax); maxX = Math.max(maxX, ax);
-        minZ = Math.min(minZ, az); maxZ = Math.max(maxZ, az);
       }
+    }
+  }
+  return (x, z, reach) => {
+    let best = reach;
+    for (const e of edges.query(x - reach, z - reach, x + reach, z + reach)) best = Math.min(best, distToSeg(x, z, e[0], e[1], e[2], e[3]));
+    return best;
+  };
+}
+
+function riverGrid(acc: Acc, rivers: readonly CityArea[], wl: number, idx: AreaIndex): void {
+  const G = 24;
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (const a of rivers) {
+    for (let i = 0; i + 1 < a.ring.length; i += 2) {
+      minX = Math.min(minX, a.ring[i]!); maxX = Math.max(maxX, a.ring[i]!);
+      minZ = Math.min(minZ, a.ring[i + 1]!); maxZ = Math.max(maxZ, a.ring[i + 1]!);
     }
   }
   if (!isFinite(minX)) return;
   const nx = Math.ceil((maxX - minX) / G) + 2;
   const nz = Math.ceil((maxZ - minZ) / G) + 2;
-  const shoreDist = (x: number, z: number): number => {
-    let best = 60;
-    for (const e of edges.query(x - 60, z - 60, x + 60, z + 60)) {
-      const ex = e[2] - e[0], ez = e[3] - e[1];
-      const l2 = ex * ex + ez * ez || 1;
-      const t = Math.max(0, Math.min(1, ((x - e[0]) * ex + (z - e[1]) * ez) / l2));
-      best = Math.min(best, Math.hypot(x - e[0] - ex * t, z - e[1] - ez * t));
-    }
-    return best;
-  };
+  const shore = shoreDistance(rivers);
+  const shoreDist = (x: number, z: number): number => shore(x, z, 60);
   const inside = new Uint8Array(nx * nz);
   for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < nx; ix++) {
     const x = minX - G + ix * G + G / 2;
