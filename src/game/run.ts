@@ -99,8 +99,13 @@ interface NearTrack {
 }
 
 export const COUNTDOWN_TIME = 1.5;
-/** Seconds from a crash to the game-over screen. A catch takes its own time (`endingTime`). */
-export const ENDING_TIME = 1.25;
+/**
+ * Seconds from a crash to the game-over screen at most: the waiter's grab (≈ 0.8 s from just out
+ * of frame) and then a hold on the two (CRASH_HOLD).
+ */
+export const ENDING_TIME = 2.2;
+/** Hold on the runner in the waiter's grip after a crash before the game-over screen (s). */
+export const CRASH_HOLD = 1.2;
 /** Same-direction traffic is on screen for a long time before you overtake it: generate far ahead. */
 const GENERATE_AHEAD = 760;
 /** Oncoming vehicles in your lane flash and honk this many seconds before they would reach you. */
@@ -624,8 +629,10 @@ export class Run {
     this.crashedOn = kind;
     this.phase = "ending";
     this.endTime = 0;
-    this.endingTime = ENDING_TIME;
-    this.chaser.arrive();
+    // Every run ends in a catch (#47): the runner reels back off what he hit, the waiter runs in
+    // and grabs him as after a second stumble, and the camera holds on the two.
+    this.catchTime = this.chaser.grab();
+    this.endingTime = this.catchTime + CRASH_HOLD;
     const s = this.player;
     s.p = s.pp; // Do not draw the runner inside the obstacle.
     s.speed = 0;

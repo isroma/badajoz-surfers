@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FLIGHT_HEIGHT, LANE_WIDTH, OBSTACLE_DEFS, POWERUPS, ZONES, type GameEvent, type ObstacleKind } from "../contracts";
 import { Bot } from "./bot";
-import { Run, reachesPickup, type RunFx } from "./run";
+import { ENDING_TIME, Run, reachesPickup, type RunFx } from "./run";
 import { CHASER_GRAB } from "./chaser";
 import { CATCH_HOLD, CATCH_REACH_TIME, TICK } from "./tuning";
 
@@ -361,7 +361,30 @@ describe("run", () => {
     expect(letters).toEqual([0]);
   });
 
-  it("the HUD chaser starts as a head start and fades", () => {
+  it("a crash ends in a catch: the runner reels, the waiter runs in and grabs him, a hold, then game over (about 2 s)", () => {
+    const { run, events } = startRunning(5);
+    run.chaser.far();
+    put(run, "coche", 0, run.player.p + 6);
+    for (let i = 0; i < 2 / TICK && run.phase === "running"; i++) run.tick(TICK);
+    expect(run.phase).toBe("ending");
+    expect(run.cause).toBe("crash");
+    expect(events.some((e) => e.type === "crash")).toBe(true);
+    const crashedAt = run.player.p;
+    let grabbedAt = -1;
+    let t = 0;
+    while (run.phase === "ending") {
+      run.tick(TICK);
+      t += TICK;
+      if (grabbedAt < 0 && run.chaser.grabbed >= 1) grabbedAt = t;
+    }
+    expect(run.player.p).toBeCloseTo(crashedAt, 6);
+    expect(grabbedAt).toBeGreaterThan(0.3);
+    expect(run.chaser.gap).toBeCloseTo(CHASER_GRAB, 6);
+    expect(t).toBeGreaterThan(1.6);
+    expect(t).toBeLessThanOrEqual(ENDING_TIME + TICK);
+    const over = events.find((e) => e.type === "gameover");
+    expect(over?.type === "gameover" && over.summary.cause).toBe("crash");
+  });  it("the HUD chaser starts as a head start and fades", () => {
     const { run } = makeRun(16);
     // (the opening now meets a parked car 30-40 m in: this test is about the HUD, not dodging)
     run.invincible = true;
