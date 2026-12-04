@@ -242,8 +242,6 @@ const SPECS: Record<string, SignSpec> = {
   // banners
   "b-feria": banner("FERIA DE SAN JUAN", "#d62828", "#fff4c2", ["#ffd23f", "#2a9d8f", "#ffffff", "#264653"]),
   "b-carnaval": banner("CARNAVAL DE BADAJOZ", "#6a2c91", "#ffe14d", ["#ff4d6d", "#00c2a8", "#ffe14d", "#ffffff"]),
-  "b-almossassa": banner("ALMOSSASSA", "#1e6f5c", "#fbe7b5", ["#e9c46a", "#d62828", "#fbe7b5", "#264653"]),
-  "b-noche": banner("NOCHE EN BLANCO", "#14213d", "#ffffff", ["#ffffff", "#fca311", "#e5e5e5", "#8ecae6"]),
   // vehicles
   taxi: plain("TAXI", "#ffffff", "#111111", 256, 96, { border: "#1a8f3c" }),
   plate: {

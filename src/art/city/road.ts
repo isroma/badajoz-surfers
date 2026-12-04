@@ -858,6 +858,25 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
       P.stopAtJunction = false;
     }
   }
+  // The carriageways the runner does not use are roads too: dashed dividers between their lanes
+  // (playtest of 4 December 2026: the far side of the bridge read as an unfinished slab).
+  for (const c of lay.carriageways) {
+    if (lay.offsets.some((o, k) => lay.kinds[k] === "road" && o > c.from && o < c.to)) continue;
+    const n = Math.round((c.to - c.from) / 3.2);
+    if (n < 2) continue;
+    P.stopAtJunction = "clip";
+    for (let k = 1; k < n; k++) {
+      const x = c.from + ((c.to - c.from) * k) / n;
+      for (let d = Math.floor(a / DASH) * DASH; d < b; d += DASH) {
+        const p0 = Math.max(a, d);
+        const p1 = Math.min(b, d + 4);
+        if (p1 <= p0) continue;
+        if (zebras.some((z) => p0 < z.s + ZEBRA_HALF + 0.5 && p1 > z.s - ZEBRA_HALF - 0.5 && x > z.from && x < z.to)) continue;
+        P.paint(p0, p1, x - 0.06, x + 0.06);
+      }
+    }
+    P.stopAtJunction = false;
+  }
   const ourCw = lay.carriageways.find((c) => c.from <= 0.01 && c.to >= -0.01) ?? lay.carriageways[0];
   // Give way where the traffic enters a roundabout, and straight arrows on its approach, in the
   // traffic's direction. The runner runs against the traffic: its own lanes carry the traffic

@@ -171,7 +171,10 @@ export function allTrees(ctx: CityCtx, ground: GroundLayer): TreeSpec[] {
     // bridge the deck height used to float trees ten metres above the river
     const gy = ground.heightAt(x, z);
     const onPavement = Math.abs(lat) < 25 && Math.abs(gy - f.h) < 1.5;
-    const y = onPavement ? f.h + KERB : gy;
+    // ...and then on what is really drawn there (the pavement, a plaza, or lower ground beside
+    // it): a trunk at the route's height over ground that falls away read as a floating tree
+    const drawn = ctx.surfaceAt(x, z);
+    const y = onPavement ? Math.min(f.h + KERB, Number.isFinite(drawn) ? drawn + 0.02 : f.h + KERB) : gy;
     const near = Math.abs(lat) < 70;
     out.push({ x, z, y, h: Math.max(3, h), r: Math.max(1, r), sp, seed, chunk: near ? ctx.chunkOf(pr.s) : -1 });
   }
