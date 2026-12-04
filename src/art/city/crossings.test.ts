@@ -48,11 +48,20 @@ describe("city art: pavement lanes cross carriageways on zebras (issue #47)", ()
 
     // the lap's crossings (1 m steps) and the white lines along the route in the borders' paint
     let zebraMetres = 0;
+    const runs = [0, 0, 0];
+    const long = new Set<string>();
     for (let s = 0; s < L; s += PITCH) {
       const lay = track.layoutAt(s);
-      for (let k = 0; k < 3; k++) if (lay.kinds[k] !== "road" && onCrossing(ctx, s, laneOffsetAt(track, k, s))) zebraMetres++;
+      for (let k = 0; k < 3; k++) {
+        const on = lay.kinds[k] !== "road" && onCrossing(ctx, s, laneOffsetAt(track, k, s));
+        if (on) zebraMetres++;
+        runs[k] = on ? runs[k]! + PITCH : 0;
+        // a zebra crosses a carriageway: it never runs along one (a shared street, a road the lap follows)
+        if (runs[k]! > 30) long.add(`lane ${k} from s ${(s - runs[k]!).toFixed(0)}`);
+      }
     }
     expect(zebraMetres).toBeGreaterThan(50);
+    expect([...long].slice(0, 10)).toEqual([]);
     const through: string[] = [];
     const v = new THREE.Vector3();
     for (let ci = 0; ci < Math.ceil(L / CHUNK); ci++) {

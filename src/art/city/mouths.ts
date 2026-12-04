@@ -20,7 +20,7 @@ export const MOUTH_CORNER = 1.5;
 /** Streets meeting the route at less than this sine of their angle (30°) merge alongside it. */
 const MIN_SIN = 0.5;
 /** Streets whose carriageway meets the route's (footways, paths, plazas and shared streets meet its pavement at grade). */
-const CAR = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
+export const CAR = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
 
 export interface Mouth {
   /** Along the route (s), the mouth's ends, corners included. */
@@ -67,6 +67,8 @@ function densePts(flat: readonly number[], x: number, z: number): { x: number; z
   });
 }
 
+/** Longest stretch of a street the lap may follow inside a pedestrian stretch for it to be drawn as a street (m). */
+const ABSORBED_MAX = 30;
 const absorbedCache = new WeakMap<CityCtx, Set<number>>();
 
 /**
@@ -82,12 +84,18 @@ export function absorbedStreets(ctx: CityCtx): Set<number> {
   const tr = ctx.track;
   const out = new Set<number>();
   const ways = new Map<number, boolean>();
+  const len = new Map<number, number>();
   for (const sec of ctx.city.sections) {
     if (sec.pedestrian || sec.roundabout || sec.bridge !== null) continue;
-    const ped = tr.layoutAt((sec.fromS + sec.toS) / 2).carriageways.length === 0;
-    for (const w of sec.osmWays) ways.set(w, (ways.get(w) ?? true) && ped);
+    // (a pedestrian stretch drawn as a footway or plaza: not a shared street built from the street itself)
+    const ped = tr.stretches[tr.stretchIndexAt((sec.fromS + sec.toS) / 2)]!.section.pedestrian;
+    for (const w of sec.osmWays) {
+      ways.set(w, (ways.get(w) ?? true) && ped);
+      len.set(w, (len.get(w) ?? 0) + sec.toS - sec.fromS);
+    }
   }
-  for (const st of ctx.city.streets) if (st.onRoute && CAR.has(st.highway) && ways.get(st.osmWay) === true) out.add(st.osmWay);
+  // (a few metres: a street the lap follows for longer is the stretch's own floor)
+  for (const st of ctx.city.streets) if (st.onRoute && CAR.has(st.highway) && ways.get(st.osmWay) === true && (len.get(st.osmWay) ?? 0) <= ABSORBED_MAX) out.add(st.osmWay);
   absorbedCache.set(ctx, out);
   return out;
 }
@@ -111,7 +119,7 @@ export function mouthsOf(ctx: CityCtx): Mouth[] {
     const lay = tr.layoutAt(j.s);
     const st = streets.get(j.osmWay);
     const w = st ? widthOf(st).road : Math.max(5.5, (j.lanes ?? (j.oneway ? 1 : 2)) * 3.2);
-    if (lay.carriageways.length === 0) {
+    if (lay.carriageways.length === 0 && tr.stretches[tr.stretchIndexAt(j.s)]!.section.pedestrian) {
       // a pedestrian stretch: a side street meets its floor, but a main road runs on across it
       if (!MAIN.has(j.highway) && (j.lanes ?? 0) < 2) continue;
       if (ctx.city.squares.some((q) => pointInFlat(j.x, j.z, q.ring))) continue; // (a plaza's own paving)
@@ -124,6 +132,7 @@ export function mouthsOf(ctx: CityCtx): Mouth[] {
       } else out.push({ from: j.s - halfT, to: j.s + halfT, side: 1, name: j.name, osmWay: j.osmWay, s: j.s, median: false, through: true });
       continue;
     }
+    if (lay.carriageways.length === 0) continue; // a shared street: the street meets its floor
     // (a slip road merging at a shallow angle runs alongside the route first: not a mouth across its pavement)
     const sin = Math.abs(Math.sin((j.relAngle * Math.PI) / 180));
     if (sin < MIN_SIN) continue;

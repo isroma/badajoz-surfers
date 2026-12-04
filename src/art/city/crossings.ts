@@ -41,12 +41,28 @@ export function carriagewayUnder(ctx: CityCtx, s: number, l: number): { road: bo
   return { road: drawnCarriageways(tr, tr.stretches[tr.stretchIndexAt(w)]!, w).some((c) => l > c.from && l < c.to), y: null };
 }
 
-/** A non-road lane at (s, lateral) lies over a carriageway there (a zebra is painted). */
+/** A crossing is at most this long along the lane (m): a lane on a carriageway for longer runs along
+ *  it (a ring's carriageway shared by a squeezed pavement lane), where the bands carry the message. */
+export const MAX_CROSSING = 18;
+
+/** Lane k's centre is over a carriageway for a crossing's length at most around s. */
+function crossingAt(ctx: CityCtx, s: number, k: number): boolean {
+  const tr = ctx.track;
+  const on = (q: number): boolean => carriagewayUnder(ctx, q, laneOffsetAt(tr, k, q)).road;
+  if (!on(s)) return false;
+  if (inMouth(ctx, s, laneOffsetAt(tr, k, s))) return true; // (a street running across: a crossing by construction)
+  let n = 1;
+  for (let d = 1; d <= MAX_CROSSING && on(s - d); d++) n++;
+  for (let d = 1; d <= MAX_CROSSING && on(s + d); d++) n++;
+  return n <= MAX_CROSSING;
+}
+
+/** A non-road lane at (s, lateral) lies over a carriageway there, crossing it (a zebra is painted). */
 export function onCrossing(ctx: CityCtx, s: number, l: number): boolean {
   const tr = ctx.track;
   const lay = tr.layoutAt(((s % tr.lapLength) + tr.lapLength) % tr.lapLength);
   const k = lay.offsets.findIndex((_, i) => Math.abs(l - laneOffsetAt(tr, i, s)) < laneWidthAt(tr, i, s) / 2);
-  return k >= 0 && lay.kinds[k] !== "road" && carriagewayUnder(ctx, s, l).road;
+  return k >= 0 && lay.kinds[k] !== "road" && carriagewayUnder(ctx, s, l).road && crossingAt(ctx, s, k);
 }
 
 /** Paint the zebras of [s0, s1) into the bag. */
@@ -68,6 +84,8 @@ export function buildLaneCrossings(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s
     const groups: [number, number][] = [];
     lay.kinds.forEach((kind, k) => {
       if (kind === "road") return;
+      // (a lane running along a carriageway gets no zebra)
+      if (carriagewayUnder(ctx, sm, laneOffsetAt(tr, k, sm)).road && !crossingAt(ctx, sm, k)) return;
       const c = laneOffsetAt(tr, k, sm);
       const w = laneWidthAt(tr, k, sm) / 2;
       const last = groups[groups.length - 1];
