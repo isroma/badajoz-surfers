@@ -67,6 +67,8 @@ export interface CameraInput {
    * course.ts `wallsBetween`) and whether the runner is in or near a passage under a building.
    */
   street?: { left: number; right: number; passage: boolean } | null;
+  /** Narrowest lane (m between neighbouring lane centres) around and just ahead of the runner. */
+  laneWidth?: number | null;
 }
 
 /** The lens stays at least this far from a building wall. */
@@ -75,6 +77,25 @@ export const WALL_GAP = 0.9;
 export const NARROW_BACK = 4.2;
 export const NARROW_UP = 2.6;
 const NARROW_LOOK_UP = 0.5;
+
+/**
+ * Narrow lanes read wider (#47): where the route's lanes are narrow (the old town's 1.2-1.5 m) the
+ * chase camera comes in on the short boom and narrows its FOV by LANE_FOV, eased by the lane width
+ * ahead (not by place), and goes back out where they widen. LANE_ZOOM scales it: 1 on, 0 off.
+ */
+export const LANE_ZOOM = 1;
+/** Lane width (m, between neighbouring lane centres) from which the zoom starts, and where it is full. */
+export const WIDE_LANE = 2.6;
+export const NARROW_LANE = 1.4;
+/** FOV taken off (degrees) at the full lane zoom. */
+export const LANE_FOV = 18;
+/** Share of LANE_FOV given back in the tightest bends. */
+const BEND_FOV_KEEP = 0.6;
+
+/** 0 (lanes WIDE_LANE or wider) .. 1 (NARROW_LANE or narrower), times LANE_ZOOM. Pure. */
+export function laneTightness(width: number): number {
+  return LANE_ZOOM * smooth((WIDE_LANE - width) / (WIDE_LANE - NARROW_LANE));
+}
 
 /** 0 (open street) .. 1 (narrow street or passage): from a street 9 m wide down to 6 m. Pure. */
 export function streetNarrowness(width: number, passage: boolean): number {
@@ -318,6 +339,8 @@ export class ChaseCamera {
   private readonly sDip: Spring = { x: 0, v: 0 };
   /** Narrowness of the street (0..1, see streetNarrowness), through a spring. */
   private readonly sNarrow: Spring = { x: 0, v: 0 };
+  /** Lane tightness (0..1, see laneTightness), through a spring: the FOV narrows with it. */
+  private readonly sLane: Spring = { x: 0, v: 0 };
   /** 0 (wide street) .. 1 (narrow): how far the boom is pulled in. */
   get narrowness(): number {
     return this.sNarrow.x;
@@ -468,7 +491,9 @@ export class ChaseCamera {
     // little towards the street's centre so both sides stay in view.
     const pull = Math.max(-2, Math.min(2, i.x * 0.4));
     const street = i.street ?? null;
-    const narrowTarget = street ? streetNarrowness(street.right - street.left, street.passage) : 0;
+    const laneTarget = i.laneWidth ? laneTightness(i.laneWidth) : 0;
+    // The short boom in a narrow street, or between narrow lanes in an open one (Plaza de España).
+    const narrowTarget = Math.max(street ? streetNarrowness(street.right - street.left, street.passage) : 0, laneTarget);
     let targetX = i.x - pull + (i.laneX - i.x) * 0.12;
     if (street) targetX = clampToStreet(targetX, street.left, street.right);
     const lookTarget = i.x - pull * 0.9 + (i.laneX - i.x) * 0.3 + (i.lookBias ?? 0);
@@ -483,9 +508,12 @@ export class ChaseCamera {
       this.sLook.v = 0;
       this.sNarrow.x = narrowTarget;
       this.sNarrow.v = 0;
+      this.sLane.x = laneTarget;
+      this.sLane.v = 0;
       this.push.set(0, 0, 0);
     }
     springStep(this.sNarrow, narrowTarget, 4, dt);
+    springStep(this.sLane, laneTarget, 3, dt);
     springStep(this.sx, targetX, OMEGA_X, dt);
     springStep(this.sLook, lookTarget, OMEGA_X * 1.2, dt);
     springStep(this.sy, targetY, targetY > this.sy.x ? OMEGA_Y_UP : OMEGA_Y_DOWN, dt);
@@ -540,7 +568,9 @@ export class ChaseCamera {
         this.bobPhase += dt * (i.speed / 2.4) * Math.PI;
         pos.y += Math.sin(this.bobPhase * 2) * 0.022 * this.bobAmp;
         pos.x += Math.sin(this.bobPhase) * 0.012 * this.bobAmp;
-        targetFov += this.punch;
+        // (less of the lane zoom's FOV in a tight bend: the runner and the street round the
+        // corner stay in frame; the bend roll measures how tight it is, by distance)
+        targetFov += this.punch - LANE_FOV * this.sLane.x * (1 - BEND_FOV_KEEP * Math.min(1, Math.abs(this.bank) / TURN_BANK));
         break;
       }
       case "end": {

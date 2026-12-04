@@ -1,6 +1,6 @@
 /** The chase camera in narrow streets of the real lap (pure parts: walls, clamp, boom). */
 import { describe, expect, it } from "vitest";
-import { boomFor, clampToStreet, streetNarrowness, WALL_GAP, NARROW_BACK } from "./camera";
+import { LANE_FOV, LANE_ZOOM, boomFor, clampToStreet, laneTightness, streetNarrowness, WALL_GAP, NARROW_BACK } from "./camera";
 import { inPassage, wallsBetween } from "./course";
 import { laneOffsetAt } from "./lanes";
 import { useRealCourse } from "./test-course";
@@ -56,4 +56,23 @@ describe("camera in narrow streets", () => {
       expect(streetNarrowness(box.right - box.left, inPassage(course, s - 8, s + 4)), `s ${s}`).toBeGreaterThan(0.5);
     }
   }, 60_000);
+
+  it("narrow lanes zoom the camera in by the lane width, not the place, and wide ones not at all", () => {
+    expect(LANE_ZOOM).toBe(1);
+    expect(laneTightness(3.25)).toBe(0);
+    expect(laneTightness(2.7)).toBe(0);
+    expect(laneTightness(1.2)).toBe(1);
+    expect(laneTightness(1.5)).toBeGreaterThan(0.9);
+    let prev = 1;
+    for (let w = 1; w <= 3.4; w += 0.05) {
+      const t = laneTightness(w);
+      expect(t).toBeLessThanOrEqual(prev + 1e-12);
+      prev = t;
+    }
+    // Lane width on screen ∝ width / (boom depth × tan(FOV/2)): the 1.2 m lanes at the full zoom
+    // come to at least three quarters of a 2.9 m avenue lane with the wide camera (measured in the
+    // game: about 155-160 px against 187 px at 960 × 540).
+    const screen = (w: number, n: number, fov: number): number => w / (Math.hypot(boomFor(n).back, boomFor(n).up) * Math.tan((fov * Math.PI) / 360));
+    expect(screen(1.2, 1, 63 - LANE_FOV) / screen(2.9, 0, 63)).toBeGreaterThan(0.75);
+  });
 });

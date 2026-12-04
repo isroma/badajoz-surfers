@@ -828,6 +828,7 @@ class Game implements GameApi {
       rolling: s ? s.roll > 0 : false, grounded: s ? s.grounded : false, solids: this.solids,
       clearance: getCourse()?.clearanceAt(p) ?? null,
       street: this.streetAt(p),
+      laneWidth: run ? this.laneWidthAround(run, p) : null,
       lookBias: run ? this.bendBias(p) : 0,
     });
     world.setCamera(this.cam.camera);
@@ -862,6 +863,19 @@ class Game implements GameApi {
     let k = 0;
     for (const d of [-3, 0, 3, 6]) k += this.space.frame(p + d).curvature;
     return k / 4;
+  }
+
+  /**
+   * Narrowest lane (m between neighbouring lane centres) from a little behind the runner to 20 m
+   * ahead: the camera starts closing in just before the lanes narrow and opens out after.
+   */
+  private laneWidthAround(run: Run, p: number): number | null {
+    let w = Infinity;
+    for (let d = p - 4; d <= p + 20; d += 6) {
+      const n = run.layoutFn(d).offsets.length;
+      for (let l = 1; l < n; l++) w = Math.min(w, Math.abs(run.boxes.laneX(l, d) - run.boxes.laneX(l - 1, d)));
+    }
+    return Number.isFinite(w) ? w : null;
   }
 
   /** Walls round the camera and the runner at distance p (from the boom's far end to a little ahead). */
