@@ -2,120 +2,141 @@
 Puerta de Palmas as a designed low-poly model (run headless):
   /Applications/Blender.app/Contents/MacOS/Blender -b -P tools/blender/puerta_palmas.py -- <out.glb> [preview.png]
 
-Two round crenellated towers either side of an arched gate with a pediment. Chunky, bevelled,
-every stone course its own tone, soft contact shade baked into the vertex colours. Metres, Z up
-in Blender (exported Y up), the gate's passage along Y, centred on the origin, standing on z = 0.
+Its real shape (two round crenellated towers either side of an arched gate under a pediment) in
+the concept's manner: big clean faceted planes in warm ochre stone, a few stone blocks picked out
+instead of every course, crisp merlons, strong light and warm shade, the shade of corners baked
+into the vertex colours. Metres, Z up in Blender (exported Y up), the passage along Y, centred on
+the origin, standing on z = 0.
 """
 import bpy, bmesh, math, random, sys
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = argv[0] if argv else "/tmp/puerta_palmas.glb"
 PREVIEW = argv[1] if len(argv) > 1 else None
-random.seed(7)
-
+random.seed(11)
 bpy.ops.wm.read_factory_settings(use_empty=True)
-STONE = [(0.80, 0.66, 0.42), (0.76, 0.61, 0.38), (0.84, 0.71, 0.47), (0.72, 0.58, 0.36)]
-TRIM = (0.90, 0.82, 0.64)
-DARK = (0.30, 0.24, 0.18)
-ROOF = (0.62, 0.30, 0.20)
 
+def lin(c):
+    """sRGB (as picked) to the linear values Blender stores."""
+    return tuple(((v + 0.055) / 1.055) ** 2.4 if v > 0.04045 else v / 12.92 for v in c)
+
+STONE = lin((0.93, 0.77, 0.50))
+STONE_B = lin((0.89, 0.72, 0.45))
+BLOCKS = [lin((0.80, 0.62, 0.37)), lin((0.93, 0.79, 0.54)), lin((0.76, 0.58, 0.34))]
+TRIM = lin((0.95, 0.84, 0.62))
+DARK = lin((0.27, 0.18, 0.12))
+SHIELD = lin((0.70, 0.30, 0.22))
 parts = []
 
-def finish(obj, bevel=0.12):
-    """Bevel the edges so every block catches the light, and keep the faces flat."""
-    m = obj.modifiers.new("bevel", "BEVEL")
-    m.width = bevel
-    m.segments = 1
-    m.limit_method = "ANGLE"
-    m.angle_limit = math.radians(40)
-    bpy.context.view_layer.objects.active = obj
-    bpy.ops.object.modifier_apply(modifier="bevel")
-    parts.append(obj)
-    return obj
-
-def paint(obj, colour_of):
-    me = obj.data
-    layer = me.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
-    for poly in me.polygons:
-        c = colour_of(poly)
+def done(o, colour, bevel=0.05):
+    if bevel > 0:
+        m = o.modifiers.new("bevel", "BEVEL")
+        m.width, m.segments, m.limit_method, m.angle_limit = bevel, 1, "ANGLE", math.radians(50)
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.modifier_apply(modifier="bevel")
+    layer = o.data.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
+    for poly in o.data.polygons:
+        c = colour(poly) if callable(colour) else colour
         for li in poly.loop_indices:
             layer.data[li].color = (*c, 1.0)
+    parts.append(o)
+    return o
 
-def box(w, d, h, x, y, z, colour=None, bevel=0.12, rot=(0.0, 0.0, 0.0)):
-    """A block w x d x h whose centre is h / 2 above (x, y, z), turned by `rot` about that centre."""
+def raw_box(w, d, h, x, y, z, rot=(0, 0, 0)):
     bpy.ops.mesh.primitive_cube_add(size=1, location=(x, y, z + h / 2), rotation=rot)
     o = bpy.context.active_object
     o.scale = (w, d, h)
     bpy.ops.object.transform_apply(rotation=True, scale=True)
-    finish(o, bevel)
-    paint(o, (lambda p: colour) if colour else (lambda p: random.choice(STONE)))
     return o
 
-def drum(r, h, x, y, z, sides=14, colour=None, bevel=0.14, taper=1.0):
-    bpy.ops.mesh.primitive_cone_add(vertices=sides, radius1=r, radius2=r * taper, depth=h, location=(x, y, z + h / 2))
+def box(w, d, h, x, y, z, colour=STONE, bevel=0.05, rot=(0, 0, 0)):
+    return done(raw_box(w, d, h, x, y, z, rot), colour, bevel)
+
+def raw_drum(r, h, x, y, z, sides=16, taper=1.0, rot=(0, 0, 0)):
+    bpy.ops.mesh.primitive_cone_add(vertices=sides, radius1=r, radius2=r * taper, depth=h, location=(x, y, z + h / 2), rotation=rot)
     o = bpy.context.active_object
-    finish(o, bevel)
-    paint(o, (lambda p: colour) if colour else (lambda p: random.choice(STONE)))
+    bpy.ops.object.transform_apply(rotation=True)
     return o
+
+def drum(r, h, x, y, z, colour=STONE, sides=16, taper=1.0, bevel=0.05):
+    return done(raw_drum(r, h, x, y, z, sides, taper), colour, bevel)
+
+def cut(target, cutter):
+    m = target.modifiers.new("cut", "BOOLEAN")
+    m.operation, m.object, m.solver = "DIFFERENCE", cutter, "EXACT"
+    bpy.context.view_layer.objects.active = target
+    bpy.ops.object.modifier_apply(modifier="cut")
+    bpy.data.objects.remove(cutter, do_unlink=True)
 
 def tower(x):
-    R = 3.3
-    # a battered base, the shaft in courses (each a drum a touch narrower: visible stone bands)
-    drum(R + 0.45, 1.6, x, 0, 0, taper=0.92)
-    z = 1.6
-    for i in range(5):
-        drum(R - 0.02 * i, 1.9, x, 0, z, colour=STONE[i % len(STONE)])
-        z += 1.9
-    # a projecting ring, the parapet and its merlons
-    drum(R + 0.5, 0.55, x, 0, z, colour=TRIM)
-    z += 0.55
-    drum(R + 0.3, 1.0, x, 0, z)
-    z += 1.0
-    n = 9
+    R, H = 3.2, 10.4
+    # one clean shaft on a spreading foot; alternate facets a touch different so the roundness reads
+    drum(R + 0.55, 1.5, x, 0, 0, taper=0.87, colour=STONE_B)
+    drum(R, H - 1.5, x, 0, 1.5, colour=lambda p: STONE if p.index % 2 else STONE_B, bevel=0)
+    # a few blocks picked out of the masonry, lying on the facets
+    for _ in range(16):
+        a = (random.randrange(16) + 0.5) / 16 * math.tau
+        zz = 1.9 + random.random() * (H - 4.2)
+        rr = R * math.cos(math.pi / 16) + 0.02
+        box(0.95 + random.random() * 0.35, 0.1, 0.48, x + math.cos(a) * rr, math.sin(a) * rr, zz, colour=random.choice(BLOCKS), bevel=0.02, rot=(0, 0, a + math.pi / 2))
+    # a string course, the corbels that carry the parapet, the parapet and its merlons
+    drum(R + 0.14, 0.26, x, 0, H * 0.56, colour=TRIM, bevel=0.03)
+    z = H
+    n = 16
     for k in range(n):
-        a = k / n * math.tau
-        box(1.05, 0.7, 1.0, x + math.cos(a) * (R + 0.02), math.sin(a) * (R + 0.02), z, colour=random.choice(STONE), rot=(0, 0, a + math.pi / 2))
-    # a low cone inside the parapet
-    bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=R - 0.5, radius2=0.0, depth=2.4, location=(x, 0, z + 0.9))
-    c = bpy.context.active_object
-    parts.append(c)
-    paint(c, lambda p: ROOF)
-    # slit windows
-    for zz in (4.5, 8.3):
-        box(0.42, 0.3, 1.5, x, -R + 0.02, zz, colour=DARK, bevel=0.03)
+        a = (k + 0.5) / n * math.tau
+        box(0.42, 0.62, 0.62, x + math.cos(a) * (R + 0.2), math.sin(a) * (R + 0.2), z - 0.62, colour=STONE_B, bevel=0.03, rot=(0, 0, a + math.pi / 2))
+    drum(R + 0.52, 0.3, x, 0, z, colour=TRIM, bevel=0.03)
+    drum(R + 0.42, 1.0, x, 0, z + 0.3, colour=lambda p: STONE if p.index % 2 else STONE_B, bevel=0.03)
+    for k in range(8):
+        a = (k + 0.5) / 8 * math.tau
+        box(1.25, 0.62, 0.95, x + math.cos(a) * (R + 0.1), math.sin(a) * (R + 0.1), z + 1.3, colour=STONE, bevel=0.03, rot=(0, 0, a + math.pi / 2))
+    drum(R - 0.2, 0.2, x, 0, z + 1.0, colour=STONE_B, bevel=0)   # the walk behind the merlons
+    # arrow slits
+    for zz, a in ((3.4, -math.pi / 2), (6.9, -math.pi / 2), (5.0, -math.pi / 2 + (0.9 if x < 0 else -0.9))):
+        rr = R - 0.02
+        box(0.26, 0.2, 1.25, x + math.cos(a) * rr, math.sin(a) * rr, zz, colour=DARK, bevel=0, rot=(0, 0, a + math.pi / 2))
 
 def gate():
-    W, D, H = 9.0, 3.6, 9.6          # the body between the towers
-    AW, AH = 4.6, 6.4                # the opening
-    side = (W - AW) / 2
-    for sx in (-1, 1):
-        cx = sx * (AW / 2 + side / 2)
-        z = 0.0
-        for i in range(4):           # piers in courses
-            box(side, D, 1.6, cx, 0, z, colour=STONE[(i + (sx > 0)) % len(STONE)])
-            z += 1.6
-    # the arch: wedge stones round a semicircle springing at 4.1 m
-    spring, r = AH - AW / 2, AW / 2
-    n = 9
-    for k in range(n):
-        a = math.pi * (k + 0.5) / n
-        box(1.0, D + 0.3, 0.85, math.cos(a) * (r + 0.42), 0, spring + math.sin(a) * (r + 0.42) - 0.425, colour=TRIM if k % 2 == 0 else STONE[0], bevel=0.08, rot=(0, math.pi / 2 - a, 0))
-    # the wall over the arch, a cornice, and the pediment with its panel
-    box(W, D, H - AH - 0.6, 0, 0, AH + 0.6)
-    box(AW + 0.2, D - 0.3, 1.2, 0, 0, AH - 0.35)
-    box(W + 0.9, D + 0.7, 0.5, 0, 0, H, colour=TRIM)
-    box(5.2, D - 0.4, 2.4, 0, 0, H + 0.5)
-    box(2.2, 0.3, 1.5, 0, -(D - 0.4) / 2 - 0.1, H + 0.95, colour=TRIM, bevel=0.06)
-    box(5.9, D, 0.45, 0, 0, H + 2.9, colour=TRIM)
-    for sx in (-1, 0, 1):            # finials
-        drum(0.38, 1.3, sx * 2.5, 0, H + 3.35, sides=8, colour=TRIM, bevel=0.06, taper=0.3)
+    W, D, H = 9.4, 3.4, 8.6
+    AW = 5.0
+    spring = 3.5
+    body = raw_box(W, D, H, 0, 0, 0)
+    cut(body, raw_box(AW, D + 2, spring, 0, 0, -0.01))
+    cut(body, raw_drum(AW / 2, D + 2, 0, 0, spring - (D + 2) / 2, sides=20, rot=(math.pi / 2, 0, 0)))
+    done(body, lambda p: DARK if abs(p.normal.y) < 0.5 and abs(p.center.x) < AW / 2 + 0.01 and p.center.z < spring + AW / 2 + 0.01 and abs(p.center.y) < D / 2 - 0.01 else STONE, bevel=0)
+    # the arch's ring of wedge stones and the two imposts it springs from, on both faces
+    r = AW / 2
+    n = 11
+    for face in (-1, 1):
+        y = face * (D / 2 + 0.06)
+        for k in range(n):
+            a = math.pi * (k + 0.5) / n
+            box(0.98, 0.3, 0.8, math.cos(a) * (r + 0.42), y, spring + math.sin(a) * (r + 0.42) - 0.4, colour=TRIM if k % 2 == 0 else BLOCKS[1], bevel=0.03, rot=(0, math.pi / 2 - a, 0))
+        for sx in (-1, 1):
+            box(1.05, 0.34, 0.4, sx * (r + 0.42), y, spring - 0.4, colour=TRIM, bevel=0.03)
+            box(0.86, 0.26, spring - 0.4, sx * (r + 0.42), y, 0, colour=BLOCKS[1], bevel=0.03)
+            # a medallion either side of the arch
+            done(raw_drum(0.62, 0.22, sx * 3.55, y, spring + 2.2 - 0.11, sides=12, rot=(math.pi / 2, 0, 0)), TRIM, 0.03)
+            done(raw_drum(0.36, 0.3, sx * 3.55, y, spring + 2.2 - 0.15, sides=12, rot=(math.pi / 2, 0, 0)), BLOCKS[0], 0.02)
+        for _ in range(4):   # a few blocks picked out of the wall
+            box(0.9 + random.random() * 0.4, 0.1, 0.45, (random.random() - 0.5) * (W - 1.6), face * (D / 2 + 0.01), 6.6 + random.random() * 1.2, colour=random.choice(BLOCKS), bevel=0.02)
+    # cornice, then the pediment with the coat of arms on the outer face
+    box(W + 0.5, D + 0.5, 0.36, 0, 0, H, colour=TRIM, bevel=0.04)
+    box(5.4, D - 0.5, 2.3, 0, 0, H + 0.36, colour=STONE)
+    box(5.9, D - 0.1, 0.3, 0, 0, H + 2.66, colour=TRIM, bevel=0.04)
+    box(2.0, 0.24, 1.5, 0, -(D - 0.5) / 2 - 0.06, H + 0.75, colour=TRIM, bevel=0.04)
+    box(1.2, 0.3, 0.95, 0, -(D - 0.5) / 2 - 0.1, H + 1.0, colour=SHIELD, bevel=0.06)
+    for sx in (-1, 0, 1):
+        box(0.5, 0.5, 0.5, sx * 2.5, 0, H + 2.96, colour=TRIM, bevel=0.04)
+        done(raw_drum(0.26, 1.0, sx * 2.5, 0, H + 3.46, sides=8, taper=0.15), TRIM, 0.02)
 
-tower(-7.6)
-tower(7.6)
+tower(-7.7)
+tower(7.7)
 gate()
 
-# join everything into one mesh
 bpy.ops.object.select_all(action="DESELECT")
 for o in parts:
     o.select_set(True)
@@ -124,38 +145,35 @@ bpy.ops.object.join()
 model = bpy.context.active_object
 model.name = "puerta-palmas"
 
-# soft contact shade into the vertex colours: darker where a corner is close to other faces
-def bake_shade(obj, reach=1.6, strength=0.55):
+def bake_shade(obj, reach=1.8, strength=0.5):
+    """Darken corners that sit close to other faces: warm shade, as in sunlit stone."""
     me = obj.data
     bm = bmesh.new()
     bm.from_mesh(me)
     bm.faces.ensure_lookup_table()
-    from mathutils.bvhtree import BVHTree
     tree = BVHTree.FromBMesh(bm)
-    col = bm.loops.layers.color.get("Col")
+    col = bm.loops.layers.float_color.get("Col")
     dirs = []
-    for i in range(14):
-        t = (i + 0.5) / 14
-        ph = i * 2.399963
-        zc = 0.25 + 0.75 * t
+    for i in range(16):
+        t, ph = (i + 0.5) / 16, i * 2.399963
+        zc = 0.2 + 0.8 * t
         rr = math.sqrt(max(0.0, 1 - zc * zc))
         dirs.append(Vector((math.cos(ph) * rr, math.sin(ph) * rr, zc)))
     for f in bm.faces:
         n = f.normal
         t1 = n.orthogonal().normalized()
         t2 = n.cross(t1)
+        mid = f.calc_center_median()
         for loop in f.loops:
-            p = loop.vert.co.lerp(f.calc_center_median(), 0.12) + n * 0.03
+            p = loop.vert.co.lerp(mid, 0.15) + n * 0.04
             hit = 0.0
             for d in dirs:
-                w = (t1 * d.x + t2 * d.y + n * d.z).normalized()
-                loc, _, _, dist = tree.ray_cast(p, w, reach)
+                loc, _, _, dist = tree.ray_cast(p, (t1 * d.x + t2 * d.y + n * d.z).normalized(), reach)
                 if loc is not None:
                     hit += 1.0 - dist / reach
             k = 1.0 - strength * (hit / len(dirs))
-            # the shade leans blue, like sky light in a corner
             c = loop[col]
-            loop[col] = (c[0] * k, c[1] * (k + (1 - k) * 0.08), c[2] * (k + (1 - k) * 0.2), 1.0)
+            loop[col] = (c[0] * k, c[1] * k * (0.94 + 0.06 * k), c[2] * k * (0.84 + 0.16 * k), 1.0)
     bm.to_mesh(me)
     bm.free()
 
@@ -172,36 +190,43 @@ attr.layer_name = "Col"
 nt.links.new(attr.outputs["Color"], bsdf.inputs["Base Color"])
 bsdf.inputs["Roughness"].default_value = 1.0
 model.data.materials.append(mat)
-
 print("TRIS", sum(len(p.vertices) - 2 for p in model.data.polygons))
+bpy.ops.object.select_all(action="DESELECT")
+model.select_set(True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True, export_yup=True, export_apply=True)
 
 if PREVIEW:
     scene = bpy.context.scene
-    bpy.ops.mesh.primitive_plane_add(size=120, location=(0, 0, 0))
-    g = bpy.context.active_object
-    gm = bpy.data.materials.new("ground")
-    gm.diffuse_color = (0.86, 0.78, 0.62, 1)
-    gm.use_nodes = True
-    gm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.86, 0.78, 0.62, 1)
-    g.data.materials.append(gm)
+    def flat(name, rgb):
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        b = m.node_tree.nodes["Principled BSDF"]
+        b.inputs["Base Color"].default_value = (*lin(rgb), 1)
+        b.inputs["Roughness"].default_value = 1.0
+        return m
+    bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, -0.02))
+    bpy.context.active_object.data.materials.append(flat("grass", (0.50, 0.70, 0.33)))
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 0, 0))
+    road = bpy.context.active_object
+    road.scale = (6.5, 120, 1)
+    road.data.materials.append(flat("paving", (0.90, 0.84, 0.72)))
     sun = bpy.data.lights.new("sun", "SUN")
-    sun.energy = 2.4
-    sun.angle = math.radians(3)
+    sun.energy, sun.angle, sun.color = 4.6, math.radians(1.5), (1.0, 0.93, 0.8)
     so = bpy.data.objects.new("sun", sun)
-    so.rotation_euler = (math.radians(52), 0, math.radians(-38))
+    so.rotation_euler = (math.radians(50), 0, math.radians(-50))
     scene.collection.objects.link(so)
     world = bpy.data.worlds.new("w")
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[0].default_value = (0.45, 0.66, 0.95, 1)
-    world.node_tree.nodes["Background"].inputs[1].default_value = 0.45
+    bg = world.node_tree.nodes["Background"]
+    bg.inputs[0].default_value = (*lin((0.62, 0.74, 0.95)), 1)
+    bg.inputs[1].default_value = 0.55
     scene.world = world
     cam = bpy.data.cameras.new("cam")
-    cam.lens = 32
+    cam.lens = 30
     co = bpy.data.objects.new("cam", cam)
-    co.location = (17, -30, 9)
+    co.location = (15, -29, 7.5)
     scene.collection.objects.link(co)
-    co.rotation_euler = (Vector((0, 0, 6.5)) - co.location).to_track_quat("-Z", "Y").to_euler()
+    co.rotation_euler = (Vector((0, 0, 6.2)) - co.location).to_track_quat("-Z", "Y").to_euler()
     scene.camera = co
     for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
         try:
