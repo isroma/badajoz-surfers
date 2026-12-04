@@ -13,6 +13,10 @@
  * Everything follows the engine's lane geometry (laneOffsetAt / laneWidthAt), so it bends with the
  * lanes across every stretch boundary. Geometry goes into the chunk's existing material buckets
  * (text atlas, paint): no new draw calls beyond those.
+ *
+ * The chevrons are geometry coloured by their vertices, not a texture (issue #47, "the borders keep
+ * re-rendering"): a dense printed pattern strobed at running speed, and the atlas's mip levels mixed
+ * the band with its neighbouring slots at a distance.
  */
 import * as THREE from "three";
 import { PAL } from "../palette";
@@ -28,8 +32,19 @@ export const BAND_IN = 0.22;
 export const BAND_OUT = 0.22;
 /** The band's top starts this far outside the lane edge: on the edge itself, so the band shows over raised kerbs and deck beams. */
 const BAND_SLOPE = 0;
-/** One chevron tile along the band (m): three chevrons. */
-const TILE = 1.8;
+/**
+ * One chevron per TILE m of band. The pattern repeats along the run, so its period must be long
+ * against how far the runner moves in one frame: with a period near twice the per-frame step the
+ * chevrons strobe (they seem to stand still, run backwards, vanish and come back). The old band
+ * printed three chevrons per 1.8 m (0.6 m), half a period per frame at 18 m/s; 3 m is over five
+ * frames' travel at SPEED_MAX at 60 Hz.
+ */
+export const TILE = 3;
+/** The chevron: how far its tip runs ahead of its feet (m, along s) and its stroke (m, along s). */
+export const CHEV_RUN = 0.9;
+export const CHEV_STROKE = 0.55;
+/** The fold between the sloped face and the top, as a fraction of the band's width (the chevron's tip lies on it). */
+const FOLD = 0.45;
 /** Lane separators: dash / gap (m, aligned to the lap's s like the road's lines), half width, height. */
 const DASH = 4;
 const PERIOD = 10;
@@ -39,37 +54,39 @@ const SEP_Y = 0.095;
 const WALL_GAP = 0.05;
 
 const WHITE = new THREE.Color(PAL.white);
-const C1 = new THREE.Color(1, 1, 1);
+export const BAND_YELLOW = new THREE.Color(PAL.sun);
+export const BAND_INK = new THREE.Color(PAL.ink);
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** The band's tile: sun-yellow, three ink chevrons pointing +x (the runner's way along u). */
+/** A plain white slot of the text atlas: the band takes its colours from its vertices. */
 export function bandDraw(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-  ctx.fillStyle = "#ffc53d";
+  ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = "#1f2328";
-  for (let k = 0; k < 3; k++) {
-    const x0 = (k * w) / 3 + 26;
-    ctx.beginPath();
-    ctx.moveTo(x0, 6);
-    ctx.lineTo(x0 + 70, h / 2);
-    ctx.lineTo(x0, h - 6);
-    ctx.lineTo(x0 + 46, h - 6);
-    ctx.lineTo(x0 + 116, h / 2);
-    ctx.lineTo(x0 + 46, 6);
-    ctx.closePath();
-    ctx.fill();
-  }
+}
+
+/**
+ * The one uv every band vertex uses: the middle of the plain slot. With no change of uv across a
+ * triangle the sampler stays on the top mip level, so the band never takes the colour of its
+ * neighbours in the atlas at a distance.
+ */
+export function bandUv(): [number, number] {
+  const [u0, v0, u1, v1] = signSlot("lane-band", bandDraw);
+  return [(u0 + u1) / 2, (v0 + v1) / 2];
 }
 
 export function prewarmBorders(): void {
-  signSlot("lane-band", bandDraw);
+  bandUv();
+}
+
+/** The back edge (s) of the chevron of the tile starting at a, at fraction v across the band (0 the foot on the lane, 1 the outer edge). */
+export function chevronAt(a: number, v: number): number {
+  return a + (TILE - CHEV_RUN - CHEV_STROKE) / 2 + CHEV_RUN * (v <= FOLD ? v / FOLD : (1 - v) / (1 - FOLD));
 }
 
 export function buildBorders(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: number): void {
   const tr = ctx.track;
   const L = tr.lapLength;
-  const [u0, v0, u1, v1] = signSlot("lane-band", bandDraw);
-  const vm = v0 + (v1 - v0) * 0.45; // the sloped face takes the lower part of the tile, the top the rest
+  const uv = bandUv();
   const band = bag.acc(signMaterial(true));
   const paint = bag.acc(paintMaterial());
   const wallAt = (s: number, side: 1 | -1): number => {
@@ -95,29 +112,33 @@ export function buildBorders(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: num
         return side > 0 ? Math.min(x, w) : Math.max(x, w);
       };
       const foot = (e: number): number => e - side * BAND_IN;
-      const ti0 = cut(e0, a, BAND_SLOPE);
-      const ti1 = cut(e1, b, BAND_SLOPE);
-      const to0 = cut(e0, a, BAND_OUT);
-      const to1 = cut(e1, b, BAND_OUT);
-      const F0 = ts.p(a, foot(e0), 0.01);
-      const F1 = ts.p(b, foot(e1), 0.01);
-      const I0 = ts.p(a, ti0, BAND_H);
-      const I1 = ts.p(b, ti1, BAND_H);
-      const O0 = ts.p(a, to0, BAND_H);
-      const O1 = ts.p(b, to1, BAND_H);
-      const G0 = ts.p(a, to0, 0);
-      const G1 = ts.p(b, to1, 0);
-      // u runs with s (the chevrons point the runner's way), v across: foot → top → outer
-      if (side > 0) {
-        // right edge: seen from the lanes (its sloped face looks left, at the runner)
-        band.quad(F1, F0, I0, I1, [u1, v0], [u0, v0], [u0, vm], [u1, vm], C1);
-        band.quad(I1, I0, O0, O1, [u1, vm], [u0, vm], [u0, v1], [u1, v1], C1);
-        band.quad(O1, O0, G0, G1, [u1, v1], [u0, v1], [u0, v1], [u1, v1], C1);
-      } else {
-        band.quad(F0, F1, I1, I0, [u0, v0], [u1, v0], [u1, vm], [u0, vm], C1);
-        band.quad(I0, I1, O1, O0, [u0, vm], [u1, vm], [u1, v1], [u0, v1], C1);
-        band.quad(O0, O1, G1, G0, [u0, v1], [u1, v1], [u1, v1], [u0, v1], C1);
+      const F0 = ts.p(a, foot(e0), 0.01), F1 = ts.p(b, foot(e1), 0.01);
+      const I0 = ts.p(a, cut(e0, a, BAND_SLOPE), BAND_H), I1 = ts.p(b, cut(e1, b, BAND_SLOPE), BAND_H);
+      const O0 = ts.p(a, cut(e0, a, BAND_OUT), BAND_H), O1 = ts.p(b, cut(e1, b, BAND_OUT), BAND_H);
+      const G0 = ts.p(a, cut(e0, a, BAND_OUT), 0), G1 = ts.p(b, cut(e1, b, BAND_OUT), 0);
+      /** The band's surface at s (within the tile) and fraction v across it: foot → fold (sloped face), fold → outer (top). */
+      const at = (s: number, v: number): THREE.Vector3 => {
+        const t = (s - a) / TILE;
+        const F = F0.clone().lerp(F1, t), I = I0.clone().lerp(I1, t), O = O0.clone().lerp(O1, t);
+        return v <= FOLD ? F.lerp(I, v / FOLD) : I.lerp(O, (v - FOLD) / (1 - FOLD));
+      };
+      /** A piece of one face between v = va and vb whose edges along s run from (sa at va, sa2 at vb) to (sb at va, sb2 at vb). */
+      const piece = (va: number, vb: number, sa: number, sa2: number, sb: number, sb2: number, col: THREE.Color): void => {
+        const A = at(sa, va), B = at(sb, va), C = at(sb2, vb), D = at(sa2, vb);
+        // seen from the lanes (the right band's faces look left, at the runner)
+        if (side > 0) band.quad(B, A, D, C, uv, uv, uv, uv, col);
+        else band.quad(A, B, C, D, uv, uv, uv, uv, col);
+      };
+      // each face in three pieces side by side (no paint over paint): yellow, the chevron's arm in ink, yellow
+      for (const [va, vb] of [[0, FOLD], [FOLD, 1]] as const) {
+        const c0 = chevronAt(a, va), c1 = chevronAt(a, vb);
+        piece(va, vb, a, a, c0, c1, BAND_YELLOW);
+        piece(va, vb, c0, c1, c0 + CHEV_STROKE, c1 + CHEV_STROKE, BAND_INK);
+        piece(va, vb, c0 + CHEV_STROKE, c1 + CHEV_STROKE, b, b, BAND_YELLOW);
       }
+      // the outer face down to the ground
+      if (side > 0) band.quad(O1, O0, G0, G1, uv, uv, uv, uv, BAND_YELLOW);
+      else band.quad(O0, O1, G1, G0, uv, uv, uv, uv, BAND_YELLOW);
     }
   }
   // --- separators between lanes without road paint between them ------------------------------
