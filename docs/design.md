@@ -88,6 +88,7 @@ The final pass (`src/art/toon/pipeline.ts`) adds **soft contact edges**, not ink
 
 - Same faceted light and shadows as the city, plus the rim. Saturated vehicle colours from the palette; Tubasa buses, Badajoz taxis, Glovo couriers and the BiBa bike in their real colours (see "Palette").
 - Barriers keep their red and white stripes; obstacles stand out by colour, contact edge, shadow and rim, never by being bigger than real.
+- **One roof height per vehicle type** (#47): every car (taxis included) has its flat roof at 1.45 m, every van at 2.6 m, every bus (and the ramp truck's deck) at 3.1 m, the walkable heights in `OBSTACLE_DEFS`. Cars are boxy short-nosed cartoon cars (an MPV, an estate, a small SUV) whose roof runs over about three quarters of their length; fittings on a roof (the taxi sign, the bus's A/C units, roof bars) are flat. Between roofs of the same height nose to tail (gaps up to 2.5 m, `ROOF_BRIDGE` in `collision.ts`) the runner keeps running level: a line or jam of one type is one walkway, never a dip and a landing per vehicle. A change of type is one step: down is a drop, up needs a jump unless it is within `STEP_UP`.
 - The broken-down car shows its bonnet up, a red-and-white warning triangle behind it and its amber hazard lights.
 - The bellota is gold with its own warm glow and the rim: it reads in shade, on albero and at night.
 
