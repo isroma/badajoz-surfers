@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { PAL } from "../palette";
 import { LOD_VERTEX, LOD_VERTEX_PARS, SWAY_VERTEX, SWAY_VERTEX_PARS, U, tagMat } from "./shared";
 import type { GroundName } from "./textures";
-import { withPaving } from "./paving";
+import { withPaving, withWallPattern } from "./paving";
 
 const cache = new Map<string, THREE.Material>();
 function cached<T extends THREE.Material>(key: string, make: () => T): T {
@@ -238,7 +238,8 @@ export function windowsMaterial(): THREE.MeshLambertMaterial {
       t.minFilter = THREE.LinearMipmapLinearFilter;
       t.magFilter = THREE.LinearFilter;
     }
-    const m = new THREE.MeshLambertMaterial({ map, vertexColors: true, flatShading: true, emissiveMap: em, emissive: 0x000000 });
+    // (Plaza Alta's painted walls show through the sheet's wall part: withWallPattern)
+    const m = withWallPattern(new THREE.MeshLambertMaterial({ map, vertexColors: true, flatShading: true, emissiveMap: em, emissive: 0x000000 }), "windows");
     // the upper floors of every block are drawn with the window sheet: they cast the block's shadow
     return tagMat(m, true);
   });
