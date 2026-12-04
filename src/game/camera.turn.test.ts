@@ -1,6 +1,6 @@
 /** Smooth turning: the chase camera's yaw through every bend and roundabout of the real lap. */
 import { describe, expect, it } from "vitest";
-import { YAW_ACCEL_HARD, YAW_ACCEL_MAX, YAW_RATE_HARD, YAW_RATE_MAX, YawFollower, chaseYawTarget, offBand, runnerBearing } from "./camera";
+import { MAX_ROLL, SPEED_FOV, YAW_ACCEL_HARD, YAW_ACCEL_MAX, YAW_RATE_HARD, YAW_RATE_MAX, YawFollower, bendRoll, chaseYawTarget, headingTarget, offBand, runnerBearing } from "./camera";
 import { createFrame } from "../city/track";
 import { useRealCourse } from "./test-course";
 import { bendCapAt } from "./tuning";
@@ -15,7 +15,7 @@ export function lapYaw(speed: number, dt = 1 / 60): { rate: number; accel: numbe
   const follower = new YawFollower();
   const back = 6.5;
   const up = 3.2;
-  const vfov = ((62 + 10 * Math.min(1, Math.max(0, (speed - 11) / 20))) * Math.PI) / 180;
+  const vfov = ((62 + SPEED_FOV * Math.min(1, Math.max(0, (speed - 11) / 20))) * Math.PI) / 180;
   const tanH = Math.tan(vfov / 2) * (16 / 9);
   let p = 20;
   const point = (s: number, l: number, y: number, out: { x: number; y: number; z: number }): void => track.toWorld(s, l, y, out);
@@ -71,4 +71,20 @@ describe("smooth turning", () => {
       expect(r.screen, `${v} m/s: runner at ${r.screen.toFixed(2)} of the half-screen at s ${r.at.toFixed(0)}`).toBeLessThanOrEqual(0.5);
     }
   }, 60_000);
+
+  it("the camera's roll into bends depends on the street, not the speed, and stays within 2°", () => {
+    // Over the whole lap: the roll is a function of the route's curvature by distance only, so
+    // at 12 m/s and at 30 m/s it is the same at each metre; and gentle.
+    const f = createFrame();
+    const heading = (s: number): number => track.frameAt(s, f).heading;
+    let worst = 0;
+    for (let p = 20; p < course.lapLength - 20; p += 2) {
+      const curv = (headingTarget(heading, p + 4) - headingTarget(heading, p - 4)) / 8;
+      worst = Math.max(worst, Math.abs(bendRoll(curv)));
+    }
+    expect(worst).toBeGreaterThan(0.01);
+    expect(worst).toBeLessThanOrEqual(MAX_ROLL);
+    expect((MAX_ROLL * 180) / Math.PI).toBeLessThanOrEqual(2.01);
+    expect(SPEED_FOV).toBeLessThanOrEqual(4);
+  });
 });

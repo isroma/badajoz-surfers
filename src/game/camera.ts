@@ -6,7 +6,8 @@
  *   ahead towards the lane being entered;
  * - height follows the surface the runner stands on through a spring (roofs and ramps never pop),
  *   rises only part of a jump so the jump reads, dips a little on rolls and hard landings;
- * - FOV eases with speed, plus a short punch on near misses;
+ * - FOV eases a little with speed, plus a short punch on near misses;
+ * - roll only into bends, from the street's curvature (the same at every speed), at most MAX_ROLL;
  * - a very small running bob;
  * - the camera never sits inside geometry: when the desired spot is inside a vehicle it is moved
  *   up over it or forward along the boom (the world is never hidden to make room).
@@ -215,8 +216,25 @@ export function clearOfSolids(pos: { x: number; y: number; z: number }, pivot: {
 
 /** Stiffness of the yaw follower (rad/s): the caps above bound it. */
 const YAW_FOLLOW = 4.5;
-/** Roll into the turn at the yaw rate cap (rad, ≈ 2.5°). */
-export const TURN_BANK = 0.045;
+/**
+ * Roll into a bend (rad, 1.5°) where the route turns BANK_CURVATURE rad/m or tighter, less in
+ * gentler bends. It comes from the street's shape, not from how fast the camera swings, so it is
+ * the same at every speed (#47: the tilt grew with speed).
+ */
+export const TURN_BANK = 0.026;
+export const BANK_CURVATURE = 0.045;
+/** No camera roll, whatever its cause (bends, banking in flight), goes beyond this (rad, 2°). */
+export const MAX_ROLL = 0.035;
+/**
+ * Extra FOV (degrees) from the start speed (11 m/s) to 31 m/s: a hint of speed, small enough that
+ * the facades at the screen edges do not lean out more as the run gets faster.
+ */
+export const SPEED_FOV = 3;
+
+/** Bend roll (rad) for the route's curvature `curv` (rad/m, + = left). Pure: no speed in it. */
+export function bendRoll(curv: number): number {
+  return TURN_BANK * Math.max(-1, Math.min(1, curv / BANK_CURVATURE));
+}
 
 /** The runner stays within this share of the half-screen (from the centre) through bends. */
 export const SCREEN_BAND = 0.4;
@@ -324,6 +342,8 @@ export class ChaseCamera {
   private readonly worldLook = new THREE.Vector3();
   private yaw: Spring = { x: 0, v: 0 };
   private yawReady = false;
+  /** Bend roll now (rad), eased. */
+  private bank = 0;
   /** Chase mode: the yaw follows the track's heading profile (see YawFollower). */
   private readonly follower = new YawFollower();
   private runnerS = 0;
@@ -418,7 +438,11 @@ export class ChaseCamera {
       this.follower.step(y + wrapAngle(want - y), dt, urgent);
       this.yaw.x = this.follower.yaw;
       this.yaw.v = this.follower.rate;
-      bank = TURN_BANK * Math.max(-1, Math.min(1, this.follower.rate / YAW_RATE_MAX));
+      // (the curvature of the smoothed heading around the runner: by distance, not time)
+      const p = this.runnerS;
+      const curv = (headingTarget(this.headingOf, p + 4) - headingTarget(this.headingOf, p - 4)) / 8;
+      this.bank = damp(this.bank, bendRoll(curv), 4, dt);
+      bank = this.bank;
     } else {
       // Spring towards the nearest equivalent angle (unwrapped).
       springStep(this.yaw, this.yaw.x + wrapAngle(target - this.yaw.x), YAW_OMEGA, dt);
@@ -428,8 +452,11 @@ export class ChaseCamera {
     cam.position.copy(wp);
     wl.set(wp.x + Math.sin(this.yaw.x) * horiz, wl.y, wp.z + Math.cos(this.yaw.x) * horiz);
     cam.lookAt(wl);
-    if (bank !== 0) cam.rotateZ(bank);
+    this.roll = bank;
   }
+
+  /** Roll the toWorld pass asked for (rad); applied with any other roll, within MAX_ROLL. */
+  private roll = 0;
 
   update(dt: number, i: CameraInput): void {
     this.time += dt;
@@ -465,7 +492,7 @@ export class ChaseCamera {
     springStep(this.sDip, i.rolling ? -ROLL_DIP : 0, 10, dt);
 
     this.punch = Math.max(0, this.punch - dt * 24);
-    let targetFov = BASE_FOV + 10 * smooth((i.speed - 11) / 20) + i.fovKick + 4 * i.flight;
+    let targetFov = BASE_FOV + SPEED_FOV * smooth((i.speed - 11) / 20) + i.fovKick + 4 * i.flight;
     const pos = this.pos;
     const look = this.look;
     switch (i.mode) {
@@ -576,8 +603,10 @@ export class ChaseCamera {
     }
 
     this.local.copy(pos);
+    this.roll = 0;
     this.toWorld(pos, look, i.mode, dt);
-    if (i.bank !== 0) this.camera.rotateZ(i.bank);
+    const roll = Math.max(-MAX_ROLL, Math.min(MAX_ROLL, this.roll + i.bank));
+    if (roll !== 0) this.camera.rotateZ(roll);
     this.fov = damp(this.fov, targetFov, i.mode === "chase" && this.punch > 0 ? 14 : 3, dt);
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
       this.camera.fov = this.fov;

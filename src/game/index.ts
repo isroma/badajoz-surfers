@@ -18,7 +18,7 @@ import {
 } from "../contracts";
 import { art } from "../art";
 import { Bot } from "./bot";
-import { ChaseCamera, frameEdge, type CameraMode, type SolidBox } from "./camera";
+import { BANK_CURVATURE, ChaseCamera, frameEdge, type CameraMode, type SolidBox } from "./camera";
 import { layoutAt } from "./lanes";
 import { QualityGovernor, type QualityLevel } from "./quality";
 import { MEDIAN_GAP } from "./player";
@@ -73,6 +73,8 @@ declare global {
   }
 }
 
+/** The runner's lean into the tightest bends (rad, ≈ 6°), less in gentler ones; not by speed. */
+const BEND_LEAN = 0.1;
 const ZONE_IDS = new Set<string>(ZONES.map((z) => z.id));
 const isZoneId = (v: string | null): v is ZoneId => v !== null && ZONE_IDS.has(v);
 
@@ -699,8 +701,9 @@ class Game implements GameApi {
       // Lean into lane changes (the lane ease's overshoot shows as a little settle).
       const vx = (s.x - s.px) / TICK;
       const leanGain = s.carried ? 0.04 : 0.02;
-      // ...and into bends like a runner on a track (centripetal lean from the smoothed curvature).
-      const bend = s.carried ? 0 : Math.max(-0.22, Math.min(0.22, (s.speed * s.speed * this.bendCurvature(p)) / 9.81 * 0.5));
+      // ...and into bends like a runner on a track, by the smoothed curvature alone (at most
+      // BEND_LEAN in the tightest bends): the same lean at every speed (#47).
+      const bend = s.carried ? 0 : BEND_LEAN * Math.max(-1, Math.min(1, this.bendCurvature(p) / BANK_CURVATURE));
       this.lean += (Math.max(-0.5, Math.min(0.5, -vx * leanGain - bend)) - this.lean) * Math.min(1, dt * (s.carried ? 6 : 10));
       this.flight += ((s.carried ? 1 : 0) - this.flight) * Math.min(1, dt * (s.carried ? 1.8 : 1.4));
       // Landing squash and stumble knock-back decay in real time.
