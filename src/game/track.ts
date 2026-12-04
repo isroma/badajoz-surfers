@@ -9,7 +9,7 @@
  * In traffic zones most same-direction lanes are "live" for the whole zone: only vehicles go
  * there, so the traffic can flow; street clutter goes in the other lanes.
  */
-import { OBSTACLE_DEFS, POWERUPS, type PowerupKind, type TutorialAction, type ZoneId } from "../contracts";
+import { OBSTACLE_DEFS, POWERUPS, type ObstacleKind, type PowerupKind, type TutorialAction, type ZoneId } from "../contracts";
 import { PASSAGE_PICKUP_Y, getCourse, tableAt, inPassage, inRange, underArch, type Course } from "./course";
 import { centreLane, laneOffset, laneOffsetAt, layoutAt, nearestLane, nextOffsetChange, type LaneLayout, type LayoutFn } from "./lanes";
 import {
@@ -24,20 +24,22 @@ import {
   type RewardSlot,
 } from "./patterns";
 import { createRng, type Rng } from "./rng";
-import { PLAIN_JUMP, PLAIN_ROLL, narrowPoints, roofOnlyRows, unfairPoints } from "./fairness";
+import { HEADROOM, forcedSpans, roofOnlyRows, unfairPoints } from "./fairness";
 import type { ObstacleSpawn, PickupSpawn } from "./spawns";
-import { collides, drivesThrough, flowAllows, footprintOf, lateralOverlap, lifetime, sweep } from "./traffic";
+import { collides, drivesThrough, flowAllows, footprintOf, lateralOverlap, lifetime, sweep, widthOf } from "./traffic";
 import {
   FLIGHT_DESCENT_TIME,
   FLIGHT_MIN_DISTANCE,
   FLIGHT_SPEED_FACTOR,
+  BEND_YAW,
   FORCED_FROM,
+  LANE_QUIET,
+  RUNNER_HALF_WIDTH,
   ROOF_ONLY_GAIN,
   PATTERN_BREATH,
   PATTERN_JITTER,
+  LONG_PATTERN,
   START_SPEED,
-  WELCOME_GAP,
-  WELCOME_UNTIL,
   difficultyAt,
   reactionWindow,
   rowGapTime,
@@ -46,28 +48,35 @@ import {
   type ZoneSpan,
 } from "./tuning";
 
-const ROW_SLACK = 2;
 
 /** Lap 1's set piece at the Puente Real pylon. */
 const PYLON_SET_PIECE: PatternName = "oncoming";
 /** The pylon set-piece starts up to this many metres before the pylon. */
 const PYLON_LEAD = 80;
 
-/** Nothing is met within this many metres after a layout boundary. */
+/** Off the real lap (no lane blends), nothing is met within this many metres of a layout boundary. */
 export const BOUNDARY_CLEAR = 15;
+/** On the real lap, nothing stands within this many metres of where the lanes blend. */
+export const BLEND_MARGIN = 3;
 
 /** No obstacles where the road curves harder than this (1/m: a radius under 18 m). */
 export const CALM_CURVATURE = 1 / 18;
 
-/** Nothing is placed this close to the start or end of a zone (room for the zone banner). */
-export const ZONE_MARGIN = 25;
-/** The first obstacle of a fresh run (no tutorial) is met this far in (to +6 m). */
-export const OPENING_AT = 31;
-/** A fresh run starts with this much empty road... */
+/** Nothing is placed this close to the start or end of a zone (the zone change reads clearly). */
+export const ZONE_MARGIN = 8;
+/** The bus-stop pattern starts within this many metres of its stop. */
+const BUS_LEAD = 40;
+/** Seconds of empty road (every lane) before a roof-only row's ramp. */
+const ROOF_RUN_UP = 0.8;
+/** A run started (or warped) part-way along has this much empty road first. */
+export const START_CLEAR = 25;
+/** The first obstacle of a fresh run (no tutorial) is met this far in (to +6 m): ≈ 3.7-4.2 s. */
+export const OPENING_AT = 44;
+/** Seconds of running between the opening's three obstacles (and after them). */
+export const OPENING_STEP = 2;
+/** A fresh run starts with at least this much empty road. */
 export const EMPTY_START = 30;
-/** ...followed by very easy patterns until here. */
-export const EASY_UNTIL = 130;
-/** With the tutorial, easy patterns continue until here. */
+/** With the tutorial, the gentlest patterns follow it until here. */
 export const TUTORIAL_EASY_UNTIL = 330;
 /** Zones with big vehicles always get at least one ramp-and-roofs route. */
 const ROOF_ZONES: ReadonlySet<ZoneId> = new Set<ZoneId>(["valdepasillas", "margen-derecha"]);
@@ -139,10 +148,23 @@ function finaleRoom(span: ZoneSpan): { finaleLength: number; before: number } {
   const reaction = reactionWindow(difficulty);
   const rows = difficulty > 0.3 ? 4 : 3;
   // Row gap as in patterns.rowGap, at the easiest the finale may be (some way before the zone
-  // end); the warm-up spaces the rows WELCOME_GAP s apart.
-  const rowTime = Math.max(rowGapTime(difficultyAt(Math.max(span.start, span.end - 600)), true), span.lap === 1 && span.start < WELCOME_UNTIL ? WELCOME_GAP + 0.1 : 0);
+  // end).
+  const rowTime = rowGapTime(difficultyAt(Math.max(span.start, span.end - 600)), true);
   const finaleLength = rows * (5.4 + v * rowTime) + v * (FINALE_RUN_UP + 0.05) + 1;
   return { finaleLength, before: v * (reaction + 1.1 + 0.35 * (1 - difficulty)) + 4 };
+}
+
+/** Is the route turning faster than BEND_YAW (rad/s at the planned speed) at d? (false off the real lap) */
+export function onBend(d: number): boolean {
+  const course = getCourse();
+  return course !== null && speedAt(d) * tableAt(course.bends().curvature, course.lapLength, d) > BEND_YAW;
+}
+
+/** Does [from, to] come within a reaction's worth of running (either side) of a bend? */
+export function nearBend(from: number, to: number): boolean {
+  const pad = speedAt(from) * reactionWindow(difficultyAt(from));
+  for (let d = from - pad; d <= to + pad; d += 1) if (onBend(d)) return true;
+  return false;
 }
 
 /**
@@ -191,8 +213,11 @@ export class TrackGenerator {
   private readonly liveByZone = new Map<string, boolean>();
   /** End (world distance) of the last static obstacle at each lateral x. */
   private readonly lastStatic = new Map<number, number>();
+  /** Per lane: where something last stood in it (footprint end), for LANE_QUIET. */
+  private readonly lastHit: number[] = [];
   private fresh: boolean;
-  private easyUntil = EASY_UNTIL;
+  /** The gentlest patterns only until here (after the tutorial). */
+  private easyUntil = 0;
   /** Zone serials that already got their finale / roof route. */
   private finaleSerial = -1;
   private roofSerial = -1;
@@ -212,7 +237,7 @@ export class TrackGenerator {
     this.layoutFn = options.layout ?? layoutAt;
     this.flightDuration = options.flightDuration ?? POWERUPS.ciguena.baseDuration;
     this.fresh = startDistance <= 0;
-    this.cursor = this.fresh ? EMPTY_START : startDistance + ZONE_MARGIN;
+    this.cursor = this.fresh ? EMPTY_START : startDistance + START_CLEAR;
     const layout = this.layoutFn(this.cursor);
     this.lineX = laneOffset(layout, centreLane(layout));
     this.nextPowerupAt = this.cursor + this.rng.range(160, 260);
@@ -274,8 +299,10 @@ export class TrackGenerator {
   }
 
   /**
-   * The opening beat on the bridge head: a parked car in the runner's lane 30-40 m ahead with a
-   * line of bellotas pulling them across to the next lane (a dodge, nothing to jump).
+   * The opening of a fresh run on the bridge head, one action each with the other lane open
+   * beside it, OPENING_STEP s apart from OPENING_AT m: a parked car in the runner's lane (dodge
+   * towards the bellotas), a barrier in the new lane (jump the bellota arc, or step back), a
+   * scaffold (roll under along the low bellotas, or step back). Then the curve takes over.
    */
   private placeOpening(): void {
     const ctx = this.context(0, true);
@@ -286,17 +313,33 @@ export class TrackGenerator {
     const road = near.filter((l) => b.isRoad(l));
     const side = road[0] ?? near[0];
     if (side === undefined) return;
-    const front = OPENING_AT + this.rng.range(0, 6);
-    const end = b.place("coche", lane, front, "parked");
+    const gap = START_SPEED * OPENING_STEP;
+    let front = OPENING_AT + this.rng.range(0, 6);
+    let end = b.place("coche", lane, front, "parked");
     b.trail(side, front - 16, end + 4, 0.9, 2.2);
+    // (the lane on the far side gets the same kind of thing, where it fits: whichever lane the
+    // runner dodged into, there is something to do, and the starting lane stays open)
+    const far = b.lanes.find((l) => l !== lane && l !== side);
+    const also = (kind: ObstacleKind, at: number): void => {
+      if (far !== undefined && b.canPlace(kind, far, at)) b.place(kind, far, at);
+    };
+    front = end + gap;
+    end = b.place("valla", side, front);
+    also("conos", front);
+    b.arc(side, b.takeoffFor(front + OBSTACLE_DEFS.valla.length / 2));
+    front = end + gap;
+    end = b.place("andamio", side, front);
+    also("andamio", front);
+    b.trail(side, front - 1.5, end + 1.5, 0.45, 1.6);
     if (!b.ok) return;
     for (const o of b.obstacles) this.obstacles.push({ ...o, id: this.nextId++ });
+    this.obstacles.sort((a, c) => a.d - c.d);
     for (const p of b.pickups) this.pickups.push({ ...p, id: this.nextId++ });
     this.pickups.sort((a, c) => a.d - c.d);
     for (const o of b.obstacles) this.noteStatic(o, ctx.layout);
     this.lineX = b.xOf(side);
     this.contentEnd = end + 4;
-    this.cursor = end + speedAt(end) * (WELCOME_GAP + 0.2);
+    this.cursor = end + gap;
   }
 
   /** Where generation has reached. */
@@ -311,11 +354,12 @@ export class TrackGenerator {
     this.movers = [];
     this.queues.clear();
     this.lastStatic.clear();
+    this.lastHit.length = 0;
     this.flights.length = 0;
     // (nothing generated before is ever seen: the run shows its first roof route again)
     this.roofShown = false;
     this.fresh = false;
-    this.cursor = distance + ZONE_MARGIN;
+    this.cursor = distance + START_CLEAR;
     this.nextPowerupAt = this.cursor + this.rng.range(60, 160);
     this.nextLetterAt = this.cursor + this.rng.range(40, 120);
   }
@@ -363,9 +407,11 @@ export class TrackGenerator {
       lightAt,
       live,
       holdOncoming: false,
-      roofOnly: this.roofShown && difficulty >= FORCED_FROM ? ROOF_ONLY_GAIN * difficulty : 0,
+      // (and only with a clear run-up to the ramp: nothing in any lane for ROOF_RUN_UP s before it)
+      roofOnly: this.roofShown && difficulty >= FORCED_FROM && Math.max(-Infinity, ...this.lastHit) < at - ROOF_RUN_UP * speedAt(at) ? ROOF_ONLY_GAIN * difficulty : 0,
       lastStatic: (lane) => this.lastStatic.get(laneOffset(layout, lane)) ?? -Infinity,
       canDrive: (o) => this.canDrive(o, layout),
+      flows: (o) => flowAllows(o, this.layoutFn, layout),
       clearOfTraffic: (o) => {
         for (const m of this.movers) if (lateralOverlap(o, m) && collides(o, m)) return false;
         return true;
@@ -436,11 +482,27 @@ export class TrackGenerator {
     return live;
   }
 
+  /** The lanes `o` stands in where the runner meets it (static or moving). */
+  private lanesOf(o: Omit<ObstacleSpawn, "id">): number[] {
+    const [a] = footprintOf(o);
+    const lay = this.layoutFn(a);
+    const track = this.course()?.track ?? null;
+    const half = widthOf(o) / 2 + RUNNER_HALF_WIDTH;
+    const out: number[] = [];
+    for (let l = 0; l < lay.offsets.length; l++) {
+      const x = track ? laneOffsetAt(track, l, a) : laneOffset(lay, l);
+      if (Math.abs(x - o.x) < half) out.push(l);
+    }
+    return out;
+  }
+
   private noteStatic(o: ObstacleDraft, layout: LaneLayout): void {
+    const end = footprintOf(o)[1];
+    for (const l of this.lanesOf(o)) this.lastHit[l] = Math.max(this.lastHit[l] ?? -Infinity, end);
     if (o.k !== 0) return;
-    const end = o.d + OBSTACLE_DEFS[o.kind].length / 2;
-    const xs = OBSTACLE_DEFS[o.kind].lanes === 3 ? layout.offsets : [o.x];
-    for (const x of xs) this.lastStatic.set(x, Math.max(this.lastStatic.get(x) ?? -Infinity, end));
+    const back = o.d + OBSTACLE_DEFS[o.kind].length / 2;
+    const xs = OBSTACLE_DEFS[o.kind].lanes === 3 ? layout.offsets : [laneOffset(layout, o.lane)];
+    for (const x of xs) this.lastStatic.set(x, Math.max(this.lastStatic.get(x) ?? -Infinity, back));
   }
 
   /** Committed obstacles that might touch `o` (statics near its sweep, and the committed movers). */
@@ -469,7 +531,21 @@ export class TrackGenerator {
     return this.layoutFn === layoutAt ? getCourse() : null;
   }
 
-  /** Would this obstacle sit (or drive) in a passage, a tight bend or just after a layout boundary? */
+  /** Is some lane off its stretch's offset (blending across a boundary) anywhere in [from, to]? */
+  private blending(from: number, to: number): boolean {
+    const track = this.course()?.track;
+    if (!track) return false;
+    for (let d = from; d <= to + 1e-6; d += 0.5) {
+      const lay = this.layoutFn(d);
+      for (let l = 0; l < lay.offsets.length; l++) if (Math.abs(laneOffsetAt(track, l, d) - laneOffset(lay, l)) > 0.05) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Would this obstacle sit (or drive) in a passage or a tight bend, across a layout boundary, or
+   * (moving, or across the street) where the lanes blend?
+   */
   private blockedObstacle(o: ObstacleDraft): boolean {
     const course = this.course();
     if (!course) return false;
@@ -482,16 +558,19 @@ export class TrackGenerator {
       w1 = Math.max(w1, s1 + half);
     }
     if (inPassage(course, w0, w1)) return true;
-    // Calm in tight bends: nothing to dodge, jump or roll where the road curves harder than
-    // CALM_CURVATURE (rings, old-town corners): only bellota trails along the lanes.
-    // Nothing just after a layout boundary (a ring entry, a street change: the lanes blend there).
+    // Across a layout boundary (a ring entry, a street change) the lanes blend from one layout's
+    // offsets to the next: an obstacle in one lane stands on its lane's blended line (blocked()
+    // puts it there), never on the boundary itself (BLEND_MARGIN m either side). Traffic and
+    // street-wide barriers keep out of the blend.
+    const [m0, m1] = [f0 - BLEND_MARGIN, f1 + BLEND_MARGIN];
     for (const t of course.track.transitions) {
-      for (let k = Math.floor(f0 / course.lapLength) - 1; k <= Math.floor(f1 / course.lapLength) + 1; k++) {
-        const at = t.s + k * course.lapLength;
-        if (f1 > at - 3 && f0 < at + BOUNDARY_CLEAR) return true;
-      }
+      const at = t.s + Math.round((m0 - t.s) / course.lapLength) * course.lapLength;
+      if (m1 > at && m0 < at) return true;
     }
-    // ...nor within a reaction's worth of running after one (the camera is still swinging).
+    if ((o.k !== 0 || OBSTACLE_DEFS[o.kind].lanes === 3) && this.blending(m0, m1)) return true;
+    // Calm in tight bends: nothing to dodge, jump or roll where the road curves harder than
+    // CALM_CURVATURE (rings, old-town corners): only bellota trails along the lanes; nor within a
+    // reaction's worth of running after one (the camera is still swinging).
     const bends = course.bends().curvature;
     const after = speedAt(f0) * reactionWindow(difficultyAt(f0));
     for (let d = Math.floor(f0 - after); d <= Math.ceil(f1); d++) if (tableAt(bends, course.lapLength, d) > CALM_CURVATURE) return true;
@@ -502,77 +581,6 @@ export class TrackGenerator {
   private blockedPickup(d: number, y: number): boolean {
     const course = this.course();
     return course !== null && y > PASSAGE_PICKUP_Y && inPassage(course, d, d);
-  }
-
-  /**
-   * The warm-up of a fresh run (lap 1, before WELCOME_UNTIL): nothing in a road lane that needs
-   * a jump or a roll (low clutter only on the pavements, no street-wide barriers or banners), no
-   * oncoming vehicles on our side, rows at least WELCOME_GAP s apart, and two neighbouring
-   * passable lanes everywhere. Patterns over it are refused otherwise.
-   */
-  private unwelcoming(b: PatternBuilder): boolean {
-    if (this.tutorial.length > 0 && b.start < this.tutorialEnd) return false;
-    let from = Infinity;
-    let to = -Infinity;
-    for (const o of b.obstacles) {
-      const [a, c] = footprintOf(o);
-      if (a >= WELCOME_UNTIL) continue;
-      from = Math.min(from, a);
-      to = Math.max(to, c);
-      // Dodges only in the road lanes, nothing across the street.
-      if (OBSTACLE_DEFS[o.kind].lanes === 3) return true;
-      if (o.k > 0 && !this.quietOncoming(o, b)) return true;
-      if (PLAIN_JUMP.has(o.kind) || PLAIN_ROLL.has(o.kind)) {
-        const lay = this.layoutFn(o.d);
-        const lane = nearestLane(lay, o.x);
-        if ((lay.kinds?.[lane] ?? "road") === "road") return true;
-      }
-    }
-    if (!Number.isFinite(from)) return false;
-    const room = WELCOME_GAP * speedAt(from);
-    const near: Omit<ObstacleSpawn, "id">[] = [...b.obstacles];
-    for (const o of this.obstacles) {
-      if (o.d < from - room - 20 || o.d > to + room + 20) continue;
-      near.push(o);
-    }
-    // Rows apart (obstacles side by side, footprints within ROW_SLACK m, are a row).
-    const spans = near.map((o) => footprintOf(o)).sort((x, y) => x[0] - y[0]);
-    for (let i = 1; i < spans.length; i++) {
-      const gap = spans[i]![0] - Math.max(...spans.slice(0, i).map((x) => x[1]));
-      const need = WELCOME_GAP * speedAt(spans[i]![0]);
-      if (spans[i]![0] < WELCOME_UNTIL && gap > ROW_SLACK && gap < need) return true;
-    }
-    const course = this.course();
-    return narrowPoints(near, from - 2, Math.min(WELCOME_UNTIL, to + 2), { layout: this.layoutFn, track: course?.track ?? null, speed: speedAt }, 1).length > 0;
-  }
-
-  /**
-   * The welcoming opening keeps the bridge alive with oncoming traffic only where it never asks
-   * anything of a runner on our side: in an oncoming lane, and when that lane is next to one of
-   * ours (opp-1), only while our neighbouring lanes are free for the vehicle's whole pass.
-   */
-  private quietOncoming(o: ObstacleDraft, b: PatternBuilder): boolean {
-    const lay = this.layoutFn(o.d);
-    const lane = nearestLane(lay, o.x);
-    if ((lay.flow[lane] ?? 0) !== -1) return false;
-    // Not where the zone's finale will stand (it may use the oncoming lanes too).
-    if (sweep(o)[1] + OBSTACLE_DEFS[o.kind].length / 2 > lightFor(zoneAt(o.d)) - 10) return false;
-    const [a0, a1] = footprintOf(o);
-    const room = WELCOME_GAP * speedAt(a0);
-    for (const l of [lane - 1, lane + 1]) {
-      if (l < 0 || l >= lay.offsets.length || (lay.flow[l] ?? 0) === -1) continue;
-      // Our lane beside it: it and the next of ours stay free around the pass.
-      const ours = [l, l + (l > lane ? 1 : -1)].filter((q) => q >= 0 && q < lay.offsets.length).map((q) => laneOffset(lay, q));
-      const busy = (other: Omit<ObstacleSpawn, "id">): boolean => {
-        if (other === o || !ours.some((x) => Math.abs(other.x - x) < 0.5)) return false;
-        const [c0, c1] = footprintOf(other);
-        return c1 > a0 - room && c0 < a1 + 10;
-      };
-      if (b.obstacles.some(busy)) return false;
-      for (const other of this.obstacles) if (other.d > a0 - room - 30 && other.d < a1 + 40 && busy(other)) return false;
-      for (const other of this.movers) if (busy(other)) return false;
-    }
-    return true;
   }
 
   /**
@@ -587,7 +595,8 @@ export class TrackGenerator {
       from = Math.min(from, a);
       to = Math.max(to, c);
     }
-    from -= 45;
+    // (back far enough for a trap's whole free run-up and the way out of it: twice HEADROOM s)
+    from -= Math.max(45, 2 * HEADROOM * speedAt(from));
     to += 45;
     const near: Omit<ObstacleSpawn, "id">[] = [...b.obstacles];
     const list = this.obstacles;
@@ -608,6 +617,9 @@ export class TrackGenerator {
     const opts = { layout: this.layoutFn, track: course?.track ?? null, speed: speedAt };
     // (no roof-only row before the run has shown a roof route with an open lane beside it)
     if (!this.roofShown && roofOnlyRows(near, from, to, opts).length > 0) return true;
+    // On a bend only steering is asked: no forced row (a jump or a roll for everyone) on it, nor
+    // within a reaction's worth of running before or after it.
+    if (course && forcedSpans(near, from, to, opts).some(([a, c]) => nearBend(a, c))) return true;
     return unfairPoints(near, from, to, opts, 1).length > 0;
   }
 
@@ -626,8 +638,11 @@ export class TrackGenerator {
    */
   private blocked(b: PatternBuilder, name: PatternName): boolean {
     const essential = name === "rampRoof" || name === "finale";
+    const track = this.course()?.track;
     for (let i = b.obstacles.length - 1; i >= 0; i--) {
       const o = b.obstacles[i]!;
+      // (a standing obstacle in one lane: on that lane's real line, which blends near a boundary)
+      if (track && o.k === 0 && OBSTACLE_DEFS[o.kind].lanes === 1) o.x = laneOffsetAt(track, o.lane, o.d);
       if (!this.blockedObstacle(o)) continue;
       const rides = b.pickups.some((p) => p.ride?.spawn === o) || b.slots.some((p) => p.ride?.spawn === o);
       if (o.k !== 0 && !essential && !rides) b.obstacles.splice(i, 1);
@@ -667,25 +682,15 @@ export class TrackGenerator {
     const span = zoneAt(this.cursor);
     if (this.cursor < span.start + ZONE_MARGIN) this.cursor = span.start + ZONE_MARGIN;
     let limit = span.end - ZONE_MARGIN;
-    // A change in the lane layout ahead: patterns stop before it, and the line eases across.
+    // A change in the lane layout ahead: patterns stay within one layout (they stop just before it
+    // and start again just after it), and the line eases across.
     const change = nextOffsetChange(this.layoutFn, this.cursor, Math.min(limit, this.cursor + 300));
-    if (change !== null) {
-      if (change - this.cursor < 30) {
-        const v = speedAt(change);
-        this.cursor = change + Math.max(15, v * (reactionWindow(difficultyAt(change)) + 0.6) + 4);
-        const after = this.layoutFn(this.cursor);
-        this.lineX = laneOffset(after, nearestLane(after, this.lineX));
-        return;
-      }
-      // Nothing within ±15 m of a layout change.
-      limit = Math.min(limit, change - 15);
-    }
+    const clear = this.course() ? BLEND_MARGIN : BOUNDARY_CLEAR;
+    const window: [number, number] | null = change !== null ? [change - clear, change + clear] : null;
+    if (window) limit = Math.min(limit, window[0]);
     if (limit - this.cursor < 10) {
-      if (change !== null && change < span.end) {
-        // Past the layout change by a reaction's worth of running, as above (never a pattern
-        // starting right on the boundary).
-        const v = speedAt(change);
-        this.cursor = change + Math.max(15, v * (reactionWindow(difficultyAt(change)) + 0.6) + 4);
+      if (window && change !== null && change < span.end) {
+        this.cursor = window[1];
         const after = this.layoutFn(this.cursor);
         this.lineX = laneOffset(after, nearestLane(after, this.lineX));
       } else this.cursor = span.end + ZONE_MARGIN;
@@ -693,17 +698,22 @@ export class TrackGenerator {
     }
     const easy = this.fresh && this.cursor < this.easyUntil;
     const ctx = this.context(this.cursor, easy);
-    const tutorial = ctx.zone === "puente-real" && ctx.lap === 1;
+    // (a bend within the next few seconds: patterns ask for steering only, unfair() checks it)
+    ctx.steerOnly = this.course() !== null && nearBend(this.cursor, this.cursor + 3 * ctx.v);
     // Signature moments: a finale closing every zone, a roof route in big-vehicle zones.
     let forced: PatternName | null = null;
     const { finaleLength } = finaleRoom(span);
     const finalePending = !easy && this.finaleSerial !== span.serial && this.cursor < ctx.lightAt + 90;
     // Ordinary patterns leave room for the finale at the end of the zone (it starts at the light).
-    // (ordinary patterns stop a pattern gap before the light, longer in the welcoming opening, so
+    // (ordinary patterns stop a pattern gap before the light, so
     // the finale starts at its light and ends before the stretch does)
-    const finaleSlack = (ctx.lap === 1 && this.cursor < WELCOME_UNTIL ? 2.5 : 1.5) * ctx.v;
+    const finaleSlack = 1.5 * ctx.v;
     let normalLimit = finalePending ? Math.min(ctx.lightAt - finaleSlack, limit) : limit;
     for (const f of this.flights) if (f.clearFrom > this.cursor) normalLimit = Math.min(normalLimit, f.clearFrom - 2);
+    // A bus waits at the next real stop: ordinary patterns run up to BUS_LEAD m short of it, then
+    // the bus-stop pattern (no empty run-up to it).
+    const stop = easy ? undefined : ctx.busStopsNear(this.cursor + 18, this.cursor + 300)[0];
+    if (stop !== undefined && stop - this.cursor > BUS_LEAD) normalLimit = Math.min(normalLimit, stop - BUS_LEAD + 10);
     // Oncoming traffic reaches far ahead: none just before the finale.
     const finaleSoon = finalePending && normalLimit - this.cursor < 90;
     // A pending roof route needs its lanes free of oncoming traffic: hold the traffic back.
@@ -718,7 +728,6 @@ export class TrackGenerator {
       if (def.movers && (finaleSoon || roofPending)) return false;
       if (def.traffic && !trafficLanes) return false;
       if (easy && !def.easy) return false;
-      if (def.movers && tutorial && this.cursor < WELCOME_UNTIL) return false;
       return true;
     });
     const pylon = this.pylonDue(easy, ctx.lap);
@@ -732,8 +741,7 @@ export class TrackGenerator {
       if (limit - this.cursor < finaleLength * 0.6 && this.cursor > ctx.lightAt) this.finaleSerial = span.serial; // No room left: give up.
     } else if (!easy && ROOF_ZONES.has(ctx.zone) && this.roofSerial !== span.serial && ctx.zoneT > roofFrom) {
       forced = "rampRoof";
-    } else if (!easy && ctx.busStopsNear(this.cursor + 18, this.cursor + 70).length > 0) {
-      // A bus waits at the real stop just ahead.
+    } else if (stop !== undefined && stop - this.cursor <= BUS_LEAD) {
       forced = "busStop";
     }
     ctx.roofDue = forced === "rampRoof";
@@ -745,16 +753,23 @@ export class TrackGenerator {
         forced = null;
       } else this.cursor = ctx.lightAt;
     }
+    // A lane nothing has stood in for LANE_QUIET s: the pattern must put something in it (a runner
+    // who keeps to that lane has something to react to): two free picks, then one obstacle aimed
+    // there; after seven tries anything goes.
+    const starved = forced === null ? this.starvedLane(ctx) : -1;
     for (let attempt = 0; attempt < 10; attempt++) {
-      const name = forced !== null && attempt < (forced === "busStop" ? 1 : 3) ? forced : this.rng.weighted(weights);
+      const aim = starved >= 0 && attempt >= 2 && attempt < 7 && weights.some(([w]) => w === "single");
+      const name = forced !== null && attempt < (forced === "busStop" ? 1 : 3) ? forced : aim ? "single" : this.rng.weighted(weights);
       if (forced === "finale" && name !== "finale") break; // Wait (a breather) rather than crowd the finale out.
+      ctx.target = aim ? starved : undefined;
       const b = new PatternBuilder(ctx, this.cursor);
       if (!PATTERNS[name].fn(b) || !b.ok) continue;
       const flightLimit = this.flights.reduce((m, f) => (f.clearFrom > this.cursor ? Math.min(m, f.clearFrom - 2) : m), Infinity);
       if (b.end > Math.min(name === "finale" || (pylon && name === PYLON_SET_PIECE) ? limit : normalLimit, flightLimit)) continue;
-      const refused = (): boolean => this.blocked(b, name) || this.conflicts(b) || this.unwelcoming(b) || this.unfair(b);
-      if (refused()) {
-        if (!b.mirror() || refused()) continue;
+      const refused = (): boolean => this.blocked(b, name) || this.conflicts(b) || this.unfair(b);
+      const ignores = (): boolean => name !== forced && attempt < 7 && ((starved >= 0 && !b.obstacles.some((o) => this.lanesOf(o).includes(starved))) || this.leavesQuiet(b, ctx));
+      if (ignores() || refused()) {
+        if (!b.mirror() || ignores() || refused()) continue;
       }
       if (pylon && name === PYLON_SET_PIECE) {
         this.pylonDone = true;
@@ -775,6 +790,39 @@ export class TrackGenerator {
     this.cursor += 8;
   }
 
+  /** Does a long pattern leave some lane empty for over LANE_QUIET s along it (a crowd on one pavement)? */
+  private leavesQuiet(b: PatternBuilder, ctx: PatternContext): boolean {
+    const quiet = LANE_QUIET * ctx.v;
+    if (b.end - b.start <= quiet) return false;
+    const spans = ctx.layout.offsets.map((): [number, number][] => []);
+    for (const o of b.obstacles) {
+      const f = footprintOf(o);
+      for (const l of this.lanesOf(o)) spans[l]?.push(f);
+    }
+    return spans.some((list) => {
+      let last = b.start;
+      for (const [a, e] of list.sort((p, q) => p[0] - q[0])) {
+        if (a - last > quiet) return true;
+        last = Math.max(last, e);
+      }
+      return b.end - last > quiet;
+    });
+  }
+
+  /** The lane nothing has stood in for longest, if that is over LANE_QUIET s at the cursor; else -1. */
+  private starvedLane(ctx: PatternContext): number {
+    let best = -1;
+    let quiet = LANE_QUIET * ctx.v;
+    for (let l = 0; l < ctx.layout.offsets.length; l++) {
+      const last = (this.lastHit[l] ??= this.cursor);
+      if (this.cursor - last > quiet) {
+        quiet = this.cursor - last;
+        best = l;
+      }
+    }
+    return best;
+  }
+
   /** Would anything in `b` touch traffic (or traffic in `b` touch anything) while on screen? */
   private conflicts(b: PatternBuilder): boolean {
     const own = b.obstacles;
@@ -782,17 +830,16 @@ export class TrackGenerator {
       const o = own[i];
       if (!o) continue;
       for (const other of this.near(o)) {
-        if (o.k === 0 && other.k === 0) continue;
+        // (standing things too: two patterns either side of a layout boundary may reach the same spot)
         if (!lateralOverlap(o, other)) continue;
         if (collides(o, other)) return true;
       }
-      if (o.k !== 0) {
-        for (let j = 0; j < own.length; j++) {
-          const other = own[j];
-          if (!other || j === i) continue;
-          if (!lateralOverlap(o, other)) continue;
-          if (collides(o, other)) return true;
-        }
+      // (its own obstacles too: on blended lane lines two lanes' things may come together)
+      for (let j = i + 1; j < own.length; j++) {
+        const other = own[j];
+        if (!other) continue;
+        if (!lateralOverlap(o, other)) continue;
+        if (collides(o, other)) return true;
       }
     }
     return false;
@@ -842,9 +889,11 @@ export class TrackGenerator {
     this.fillGap(this.contentEnd, begin, NaN, b.obstacles);
     const prevEnd = this.contentEnd;
     const vEnd = speedAt(b.end);
-    // The breathing room between patterns shrinks to a third as the difficulty grows.
+    // The breathing room between patterns: a pause (PATTERN_BREATH) only after a long pattern (over
+    // LONG_PATTERN s), plus a little jitter; both shrink to a third as the difficulty grows.
     const loose = 1 - (2 / 3) * ctx.difficulty;
-    let gap = vEnd * (ctx.reaction + 0.15 + b.tail + PATTERN_BREATH * loose) + this.rng.range(0, vEnd * PATTERN_JITTER * loose);
+    const long = b.end - b.start > LONG_PATTERN * ctx.v;
+    let gap = vEnd * (ctx.reaction + 0.15 + b.tail + (long ? PATTERN_BREATH * loose : 0)) + this.rng.range(0, vEnd * PATTERN_JITTER * loose);
     if (easy) gap *= 1.7;
 
     const obstacles = b.obstacles
@@ -866,10 +915,6 @@ export class TrackGenerator {
     const first = obstacles[0];
     if (last && first && first.d < last.d) this.obstacles.sort((a, c) => a.d - c.d);
 
-    // The warm-up: no bellotas leading into clutter (it is there to run past).
-    const lure = (p: Omit<PickupSpawn, "id">): boolean =>
-      ctx.lap === 1 && p.d < WELCOME_UNTIL &&
-      b.obstacles.some((o) => (PLAIN_JUMP.has(o.kind) || PLAIN_ROLL.has(o.kind)) && Math.abs(o.x - p.x) < 1 && p.d > o.d - WELCOME_GAP * ctx.v && p.d < o.d + 3);
     // On the real line of a lane the runner can be in there (lanes blend, open and taper).
     const onLine = (p: Omit<PickupSpawn, "id">): Omit<PickupSpawn, "id"> | null => {
       const track = this.course()?.track;
@@ -889,7 +934,7 @@ export class TrackGenerator {
     const pickups: PickupSpawn[] = b.pickups
       .map(onLine)
       .filter((p): p is Omit<PickupSpawn, "id"> => p !== null)
-      .filter((p) => !lure(p) && (p.ride !== undefined || !this.runOver(p.x, p.d, p.y, b.obstacles)) && !this.blockedPickup(p.d, p.y))
+      .filter((p) => (p.ride !== undefined || !this.runOver(p.x, p.d, p.y, b.obstacles)) && !this.blockedPickup(p.d, p.y))
       .map((p) => ({ ...p, id: this.nextId++ }));
 
     // Letters and power-ups.

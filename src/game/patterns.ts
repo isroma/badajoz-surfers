@@ -28,8 +28,6 @@ import {
   FORCED_FROM,
   FORCED_WEIGHT_GAIN,
   RUNNER_HALF_DEPTH,
-  WELCOME_GAP,
-  WELCOME_UNTIL,
   jumpAirtime,
   jumpApexTime,
   jumpHeightAt,
@@ -62,8 +60,12 @@ export interface PatternContext {
   zoneT: number;
   /** Lane index the line enters on. */
   entryLane: number;
+  /** A lane that has stood empty too long (LANE_QUIET): `single` puts its obstacle there. */
+  target?: number;
   /** Fresh-run warm-up: only the gentlest patterns. */
   easy: boolean;
+  /** A bend is near (track.ts nearBend): nothing forces a jump or a roll, rows ask for steering. */
+  steerOnly?: boolean;
   lap: number;
   /** Lane layout over the whole pattern. */
   layout: LaneLayout;
@@ -71,6 +73,8 @@ export interface PatternContext {
   lightAt: number;
   /** Does a new vehicle avoid everything already committed, and drive only where its lane flows its way? */
   canDrive(o: ObstacleDraft): boolean;
+  /** Does its lane carry a vehicle its way over its whole sweep (traffic.flowAllows)? */
+  flows(o: ObstacleDraft): boolean;
   /** Same-direction speed (k) already flowing in a lane around `d`, if any (platoons keep one speed). */
   laneK(lane: number, d: number): number | null;
   /** Centre where the next vehicle queueing at the zone-end light in this lane stops. */
@@ -440,7 +444,7 @@ export class PatternBuilder {
         if (k === "coche") break;
       }
     }
-    if (isCar(kind) && this.flow(lane) === -1 && !this.ctx.easy && !this.ctx.holdOncoming && this.start > 300) {
+    if (isCar(kind) && this.flow(lane) === -1 && !this.ctx.easy && !this.ctx.holdOncoming) {
       // Oncoming: one speed per lane (the first vehicle's), so they never close up on each other.
       const k = this.kByLane.get(lane) ?? this.oncomingK(kind);
       this.kByLane.set(lane, k);
@@ -448,9 +452,18 @@ export class PatternBuilder {
       if (o) return this.endOf(o);
     }
     if (this.isLive(lane)) {
-      // A live lane only takes traffic.
-      this.ok = false;
-      return front + def.length;
+      // A live lane only takes traffic; where none can drive up (the lane does not carry traffic
+      // back there: it comes out of a pedestrian street), a broken-down car.
+      const car: ObstacleDraft = { kind: "coche", lane, x: this.xOf(lane), d: front + moverEffectiveHalf("coche", this.laneSpeed(lane)), k: this.laneSpeed(lane), seed: 0, flipped: false };
+      if (this.ctx.flows(car)) {
+        this.ok = false;
+        return front + def.length;
+      }
+      const was = this.ignoreLive;
+      this.ignoreLive = true;
+      const end = this.place(isCar(kind) ? kind : "coche", lane, front, "broken");
+      this.ignoreLive = was;
+      return end;
     }
     if (!def.vehicle) return this.place(kind, lane, front);
     const flow = this.flow(lane);
@@ -722,9 +735,9 @@ function shuffled<T>(rng: Rng, items: readonly T[]): T[] {
   return out;
 }
 
-/** Rows may force a jump or a roll on the line (the difficulty is past FORCED_FROM). */
+/** Rows may force a jump or a roll on the line (past FORCED_FROM, and not near a bend). */
 function forcing(b: PatternBuilder): boolean {
-  return !b.ctx.easy && b.ctx.difficulty >= FORCED_FROM;
+  return !b.ctx.easy && !b.ctx.steerOnly && b.ctx.difficulty >= FORCED_FROM;
 }
 
 /** Gap after a row: one reaction window, longer when the line needed an action there (tuning.ts rowGapTime). */
@@ -764,12 +777,21 @@ export type PatternFn = (b: PatternBuilder) => boolean;
 /** One obstacle; the line jumps it, rolls under it or goes round. */
 const single: PatternFn = (b) => {
   const { rng } = b;
-  const role = b.ctx.easy ? rng.weighted([["low", 3], ["wall", 2]] as const) : rng.weighted([["low", 3], ["wall", 3], ["over", 1.5]] as const);
-  const choices = (role === "wall" ? b.lanes : b.clutter).filter((l) => palette(b, l)[role].length > 0);
+  const target = b.ctx.target;
+  // (aimed at a lane: a live traffic lane takes only traffic, a wall, which drives there; a pavement
+  // often someone walking; a road lane mostly clutter, so the traffic still mostly drives)
+  const role =
+    target !== undefined && (b.isLive(target) || (!b.isRoad(target) && rng.chance(0.5))) ? "wall"
+    : target !== undefined && b.isRoad(target) ? rng.weighted([["low", 3], ["wall", 1], ["over", 1.5]] as const)
+    : b.ctx.easy ? rng.weighted([["low", 3], ["wall", 2]] as const)
+    : rng.weighted([["low", 3], ["wall", 3], ["over", 1.5]] as const);
+  const choices = (target !== undefined ? [target] : role === "wall" ? b.lanes : b.clutter).filter((l) => palette(b, l)[role].length > 0);
   if (choices.length === 0) return false;
   const lane = rng.pick(choices);
   const pal = palette(b, lane);
-  const kind = b.pick(role === "low" ? pal.low : role === "wall" ? pal.wall : pal.over);
+  // (aimed at a pavement that clutter rarely fits, under its trees: often someone walking there)
+  const walker = target !== undefined && role === "wall" && !b.isRoad(lane) && pal.wall.some(([k]) => k === "peaton");
+  const kind = walker ? "peaton" : b.pick(role === "low" ? pal.low : role === "wall" ? pal.wall : pal.over);
   const front = b.start + b.approach(lane);
   const end = role === "wall" ? b.wall(kind, lane, front) : b.place(kind, lane, front);
   if (role !== "wall" && rng.chance(0.3 + 0.5 * b.ctx.difficulty)) {
@@ -1314,20 +1336,13 @@ const finale: PatternFn = (b) => {
   b.ignoreLive = true;
   let gap = ctx.entryLane;
   let front = b.start;
-  // The warm-up of lap 1 (WELCOME_UNTIL): a second lane beside the gap stays open too, and rows
-  // are WELCOME_GAP s apart.
-  const welcome = ctx.lap === 1 && b.start < WELCOME_UNTIL;
   for (let r = 0; r < rows; r++) {
     let rowLen = 0;
-    const second = welcome ? (b.neighbours(gap)[0] ?? gap) : gap;
     for (const l of b.otherLanes(gap)) {
-      if (l === second) continue;
       const pl = palette(b, l);
       const shortWalls = pl.wall.filter(([k]) => OBSTACLE_DEFS[k].length <= 5.4);
       if (pl.low.length === 0 && shortWalls.length === 0) continue;
-      // (welcoming: in a road lane only something to dodge, never a jump)
-      const lowOk = pl.low.length > 0 && !(welcome && b.isRoad(l));
-      if (!lowOk && shortWalls.length === 0) continue;
+      const lowOk = pl.low.length > 0;
       const kind = (rng.chance(0.65) && shortWalls.length > 0) || !lowOk ? rng.weighted(shortWalls) : rng.weighted(pl.low);
       // Off the line, a lane that cannot take it (a tree on the median, traffic) just stays open.
       if (!b.canPlace(kind, l, front) || !b.clearOfTraffic(kind, l, front)) continue;
@@ -1336,7 +1351,7 @@ const finale: PatternFn = (b) => {
     }
     b.trail(gap, front - b.s(0.45), front + rowLen + 1, 0.9, 1.5);
     b.line = gap;
-    front += rowLen + Math.max(rowGap(b, true), welcome ? b.s(WELCOME_GAP + 0.1) : 0);
+    front += rowLen + rowGap(b, true);
     gap = rng.pick(b.neighbours(gap));
   }
   const kind = pal.full.some(([k]) => k === "valla-larga") || pal.full.length === 0 ? "valla-larga" : rng.weighted(pal.full);
@@ -1461,7 +1476,7 @@ export function patternWeights(ctx: PatternContext): Weights<PatternName> {
   // street-wide ones before FORCED_FROM).
   const d = ctx.difficulty;
   const scale = (n: PatternName): number =>
-    n === "fullBarrier" && d < FORCED_FROM ? 0 : FORCED_PATTERNS.has(n) ? 1 + FORCED_WEIGHT_GAIN * d : FILLER_PATTERNS.has(n) ? 1 - FILLER_WEIGHT_DROP * d : 1;
+    n === "fullBarrier" && (d < FORCED_FROM || ctx.steerOnly) ? 0 : FORCED_PATTERNS.has(n) ? (ctx.steerOnly ? 1 : 1 + FORCED_WEIGHT_GAIN * d) : FILLER_PATTERNS.has(n) ? 1 - FILLER_WEIGHT_DROP * d : 1;
   return [...zoneWeights(ctx).map(([n, w]): [PatternName, number] => [n, w * (REWEIGHT[n] ?? 1) * scale(n)]), ...city];
 }
 

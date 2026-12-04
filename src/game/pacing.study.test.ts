@@ -14,7 +14,7 @@ import { forcedRows, type FairnessOptions } from "./fairness";
 import { lazyRunner, secondsBetween, type Encounter } from "./pacing";
 import type { ObstacleSpawn } from "./spawns";
 import { footprintOf } from "./traffic";
-import { LAP_LENGTH, WELCOME_UNTIL, speedAt, zoneAt } from "./tuning";
+import { LAP_LENGTH, speedAt, zoneAt } from "./tuning";
 import { useRealCourse } from "./test-course";
 
 const course = useRealCourse();
@@ -24,6 +24,8 @@ const seeds = Number(process?.env?.["STUDY_SEEDS"] ?? 30) || 30;
 const out = (line: string): void => void process.stdout.write(`${line}\n`);
 /** Quiet stretches longer than this (s) are listed with their causes. */
 const QUIET = 4;
+/** The scripted opening of a fresh run ends about here (its quiet stretches are listed apart). */
+const OPENING_END = 120;
 const BIN = 100;
 
 const opts: FairnessOptions = { layout: (d) => course.layoutAt(d), track: course.track, speed: speedAt };
@@ -47,7 +49,7 @@ function causesAt(d: number, flights: TrackGenerator["flights"]): string[] {
   const w = ((d % LAP_LENGTH) + LAP_LENGTH) % LAP_LENGTH;
   const c: string[] = [];
   const span = zoneAt(d);
-  if (d < WELCOME_UNTIL) c.push("welcome");
+  if (d < OPENING_END) c.push("opening");
   if (d - span.start < ZONE_MARGIN || span.end - d < ZONE_MARGIN) c.push("zone-edge");
   if (Math.abs(d - lightFor(span)) < 60) c.push("finale");
   if (course.track.roundabouts.some((r) => w > r.arcFromS - 10 && w < r.arcToS + 10)) c.push("ring");
@@ -177,14 +179,14 @@ function report(name: string, lap: Lap): void {
   const causes = new Map<string, number>();
   let noRows = 0;
   for (const q of lap.quiet) {
-    if (q.from < 120) continue;
+    if (q.from < OPENING_END) continue;
     if (q.rows === 0) noRows++;
     for (const [c, m] of q.causes) causes.set(c, (causes.get(c) ?? 0) + m);
   }
-  const quiet = lap.quiet.filter((q) => q.from >= 120);
+  const quiet = lap.quiet.filter((q) => q.from >= OPENING_END);
   const byLane = new Map<string, number>();
   for (const q of quiet) byLane.set(q.lane, (byLane.get(q.lane) ?? 0) + 1);
-  out(`--- ${name}: ${quiet.length} quiet stretches > ${QUIET} s past 120 m (${(quiet.length / n).toFixed(1)} per lap), ${noRows} with no row at all on the road`);
+  out(`--- ${name}: ${quiet.length} quiet stretches > ${QUIET} s past ${OPENING_END} m (${(quiet.length / n).toFixed(1)} per lap), ${noRows} with no row at all on the road`);
   out(`runner's lane in them: ${[...byLane].sort((a, b) => b[1] - a[1]).map(([c, m]) => `${c} ${m}`).join(" | ")}`);
   out(`causes (metres, a metre may have several): ${[...causes].sort((a, b) => b[1] - a[1]).map(([c, m]) => `${c} ${m}`).join(" | ")}`);
   const longest = [...quiet].sort((a, b) => b.secs - a.secs).slice(0, 12);

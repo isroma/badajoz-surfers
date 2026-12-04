@@ -92,10 +92,11 @@ it.skipIf(!study || only !== undefined)("perfect bot: 180 s on laps 1 and 2", ()
 }, 3_600_000);
 
 it("a human-like player gets well past the opening, and the run gets hard enough to end it", () => {
-  // (the study above measures it properly: a median of about 1.5-2.5 km on lap 1 is the target)
+  // (the study above measures it properly: a lap-1 median of about 0.9-1.3 km is the target, #47;
+  // the bot misses 3% of its presses, each fatal at the last moment, so a few die early)
   const dists: number[] = [];
   let ended = 0;
-  for (const seed of [1, 2, 3, 4, 5, 6]) {
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
     const run = makeRun(seed, []);
     run.begin();
     const bot = new Bot({ ...HUMAN, seed });
@@ -108,7 +109,7 @@ it("a human-like player gets well past the opening, and the run gets hard enough
     dists.push(run.player.p);
   }
   dists.sort((a, b) => a - b);
-  expect(dists[2]).toBeGreaterThan(500);
+  expect(dists[6], `distances ${dists.map((d) => d.toFixed(0)).join(", ")}`).toBeGreaterThan(600);
   // (on the old route, before the difficulty curve, none of these ended within 150 s)
-  expect(ended, `distances ${dists.map((d) => d.toFixed(0)).join(", ")}`).toBeGreaterThanOrEqual(2);
+  expect(ended, `distances ${dists.map((d) => d.toFixed(0)).join(", ")}`).toBeGreaterThanOrEqual(6);
 }, 240000);
