@@ -6,7 +6,9 @@
  * de Espantaperros, the Puerta de Palmas, the Puente de Palmas (granite arches, cutwaters), the
  * Universidad and Autonomía bridges, the templete of Paseo de San Francisco, storks' nests.
  */
-import { buildRoundabout, ringsOf, type Ring } from "./roundabouts";
+import { buildRoundabout, onAnyCarriageway, ringsOf, type Ring } from "./roundabouts";
+import { arcadeEdges } from "./buildings";
+import { hash01 } from "./shared";
 import { footSolid, pool as lightPool } from "./dressing";
 import { KERB, pavementOuter } from "./road";
 import * as THREE from "three";
@@ -122,6 +124,7 @@ export function buildLandmarks(ctx: CityCtx, ground: GroundLayer): THREE.Group {
   if (ayu?.footprint?.[0]) part("ayuntamiento", (bag, fac, top) => ayuntamiento(bag, fac, top, cwRing(ayu.footprint![0]!), ayu.ground ?? 16.5, L("plaza-espana")));
   const pe = L("plaza-espana");
   if (pe?.footprint?.[0]) part("plaza-espana", (bag) => plazaEspana(ctx, bag, pe.footprint![0]!));
+  part("plaza-alta", (bag) => plazaAltaDressing(ctx, bag));
   part("murallas", (bag, fac, top) => murallas(ctx, bag, fac, top, false));
   // merlons and towers per wall, so each is culled on its own
   // merlons and towers per 250 m tile (culled by distance at 420 m)
@@ -622,6 +625,62 @@ export function plazaEspana(ctx: CityCtx, bag: Bag, flat: number[]): void {
         const bz = pz + ((c.z - z) / dl) * 1.6;
         p.box(bx, y + 0.45, bz, 1.8, 0.08, 0.5, 0xbfb6a2, m, Math.atan2(c.x - x, c.z - z) + Math.PI / 2);
         p.box(bx, y + 0.22, bz, 1.5, 0.44, 0.3, 0xb3a994, m, Math.atan2(c.x - x, c.z - z) + Math.PI / 2);
+      }
+    }
+  }
+}
+
+/**
+ * Plaza Alta's furniture (#47): iron lanterns on posts along the arcades every ~12 m and café
+ * terraces in front of a few of them (tables and parasols), the square itself left open as it is.
+ * Nothing within 1.5 m of the runnable surface or on a carriageway; on the drawn ground.
+ */
+function plazaAltaDressing(ctx: CityCtx, bag: Bag): void {
+  const p = bag.props;
+  const m = propMaterial(true);
+  const iron = 0x1d2022;
+  const clear = (x: number, z: number): boolean => {
+    const pr = ctx.track.project(x, z);
+    const wl = ctx.wideLayout(pr.s);
+    return !(pr.lateral > wl.left - 1.5 && pr.lateral < wl.right + 1.5) && !onAnyCarriageway(ctx, x, z, 0.5);
+  };
+  let terraces = 0;
+  for (const pb of ctx.buildings) {
+    if (pb.typ !== "plazaAlta") continue;
+    for (const [i] of arcadeEdges(ctx, pb)) {
+      const a = pb.ring[i]!;
+      const d = pb.ring[(i + 1) % pb.ring.length]!;
+      const len = Math.hypot(d.x - a.x, d.z - a.z);
+      const ux = (d.x - a.x) / len;
+      const uz = (d.z - a.z) / len;
+      const nx = -uz;
+      const nz = ux;
+      for (let t = 2.5; t < len - 1.5; t += 12) {
+        const x = a.x + ux * t + nx * 1.3;
+        const z = a.z + uz * t + nz * 1.3;
+        if (!clear(x, z)) continue;
+        const y = ctx.surfaceAt(x, z);
+        p.cyl(x, y, z, 0.16, 0.6, iron, 8, m, 0.1);
+        p.cyl(x, y + 0.6, z, 0.06, 2.9, iron, 6, m, 0.045);
+        p.cyl(x, y + 3.5, z, 0.2, 0.08, iron, 6, m);
+        p.cyl(x, y + 3.58, z, 0.18, 0.55, 0xffffff, 6, glowMaterial(), 0.25);
+        p.cone(x, y + 4.12, z, 0.32, 0.3, iron, 6, m);
+        lightPool(bag, x, y + 0.02, z, 4.5);
+      }
+      // a terrace in front of every third arcade face long enough for one
+      if (len < 9 || hash01(pb.index, 61) > 0.45 || terraces >= 4) continue;
+      terraces++;
+      for (let k = 0; k < 3; k++) {
+        const t = len / 2 + (k - 1) * 2.8;
+        const x = a.x + ux * t + nx * 3.4;
+        const z = a.z + uz * t + nz * 3.4;
+        if (![0, 1, 2, 3, 4, 5].every((j) => clear(x + Math.cos(j * 1.05) * 1.4, z + Math.sin(j * 1.05) * 1.4))) continue;
+        const y = ctx.surfaceAt(x, z);
+        p.cyl(x, y, z, 0.04, 0.72, PAL.darkGrey, 5, m);
+        p.cyl(x, y + 0.72, z, 0.38, 0.04, 0xfcf8f1, 8, m);
+        p.cyl(x, y + 0.76, z, 0.03, 1.6, 0xfcf8f1, 4, m);
+        p.cone(x, y + 2.2, z, 1.3, 0.45, k === 1 ? PAL.almagra : 0xfcf8f1, 6, m);
+        for (const s of [-1, 1]) p.box(x + ux * s * 0.6, y + 0.45, z + uz * s * 0.6, 0.42, 0.05, 0.42, 0x9aa0a6, m);
       }
     }
   }

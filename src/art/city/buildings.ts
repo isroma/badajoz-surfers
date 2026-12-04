@@ -12,7 +12,7 @@ import { Acc } from "./acc";
 import { flatMaterial, shopGlassUv, windowsMaterial } from "./cmats";
 import { CLEARANCE, wallFeet, type CityCtx, type PreparedBuilding, type Typology } from "./context";
 import { centroid, obb, pointInFlat, pointInRing, ringPoints, signedArea, type P2 } from "./geo";
-import { patUv, patV, type PatKind } from "./paving";
+import { patUv, patV, setPlazaAltaPaving, type PatKind } from "./paving";
 import { hash01 } from "./shared";
 import { SHADOW_REACH, ShadowProxies } from "./shadows";
 
@@ -57,6 +57,7 @@ function assignPlazaLooks(ctx: CityCtx): void {
   const fp = ctx.landmark("plaza-alta")?.footprint?.[0];
   if (!fp) return;
   const o = obb(ringPoints(fp));
+  setPlazaAltaPaving(o.cx, o.cz, o.ux, o.uz, o.hl, o.hw);
   const tower = ctx.buildings.find((b) => b.src.tags?.["name"] === "Torre de los Caballeros");
   const side = (p: P2): number => Math.sign((p.x - o.cx) * o.uz * -1 + (p.z - o.cz) * o.ux);
   const tc = tower ? centroid(tower.ring) : null;
@@ -272,9 +273,32 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
       C.set(a.x, yTo + parapet, a.z);
       D.set(d.x, yTo + parapet, d.z);
       accs.flat.quad(A, B, C, D, [0, 0], [0, 0], [0, 0], [0, 0], pc, pc, pc, pc, n.clone().negate());
+      // a cornice under the parapet on the street faces near the route: a band that stands out
+      // of the wall and its underside in shade (#47: facades read as boxes without one)
+      if (!party && pb.src.dist <= CORNICE_REACH && len > 2) {
+        const out = 0.26;
+        const cc = st.wall.clone().multiplyScalar(1.02);
+        const under = st.wall.clone().multiplyScalar(0.82);
+        A.set(a.x + n.x * out, yTo - 0.26, a.z + n.z * out);
+        B.set(d.x + n.x * out, yTo - 0.26, d.z + n.z * out);
+        C.set(d.x + n.x * out, yTo + 0.06, d.z + n.z * out);
+        D.set(a.x + n.x * out, yTo + 0.06, a.z + n.z * out);
+        accs.flat.quad(A, B, C, D, [0, 0], [0, 0], [0, 0], [0, 0], cc, cc, cc, cc, n);
+        C.set(d.x, yTo - 0.26, d.z);
+        D.set(a.x, yTo - 0.26, a.z);
+        accs.flat.quad(D, C, B, A, [0, 0], [0, 0], [0, 0], [0, 0], under, under, under, under, DOWN);
+        C.set(d.x + n.x * out, yTo + 0.06, d.z + n.z * out);
+        D.set(a.x + n.x * out, yTo + 0.06, a.z + n.z * out);
+        A.set(a.x, yTo + 0.06, a.z);
+        B.set(d.x, yTo + 0.06, d.z);
+        accs.flat.quad(A, D, C, B, [0, 0], [0, 0], [0, 0], [0, 0], cc, cc, cc, cc, UP);
+      }
     }
   }
 }
+
+/** Buildings this close to the route (m) get cornices and eaves with a depth. */
+const CORNICE_REACH = 32;
 
 function roofFlat(acc: Acc, ring: P2[], y: number, color: THREE.Color, down = false): void {
   const contour = ring.map((p) => new THREE.Vector2(p.x, p.z));
@@ -313,9 +337,29 @@ export function wallTop(pb: PreparedBuilding, ring: P2[]): number {
   return pb.pitched && hipFits(ring) ? pb.top - 0.6 : pb.top;
 }
 
-function hipRoof(acc: Acc, ring: P2[], y: number, col: THREE.Color): boolean {
+function hipRoof(acc: Acc, ring: P2[], y: number, col: THREE.Color, eaves = false): boolean {
   const o = obb(ring);
   if (!hipFits(ring)) return false;
+  if (eaves) {
+    // near the route: the tiles' thick edge along the eaves and the whitewashed soffit under them
+    const E = (u: number, v: number, h: number): THREE.Vector3 => new THREE.Vector3(o.cx + o.ux * u - o.uz * v, y + h, o.cz + o.uz * u + o.ux * v);
+    const edge = col.clone().multiplyScalar(0.72);
+    const soffit = c(PAL.whitewash).multiplyScalar(0.8);
+    const L = o.hl + 0.3;
+    const W = o.hw + 0.3;
+    const corners: [number, number][] = [[-L, -W], [L, -W], [L, W], [-L, W]];
+    for (let k = 0; k < 4; k++) {
+      const [u0, v0] = corners[k]!;
+      const [u1, v1] = corners[(k + 1) % 4]!;
+      const mid = E((u0 + u1) / 2, (v0 + v1) / 2, 0);
+      const outDir = { x: mid.x - o.cx, y: 0, z: mid.z - o.cz };
+      quadTo(acc, E(u0, v0, -0.16), E(u1, v1, -0.16), E(u1, v1, 0.02), E(u0, v0, 0.02), outDir, edge);
+      // (the soffit runs in from the eave to the walls' box, 0.32 m)
+      const inU = (L - 0.32) / L;
+      const inV = (W - 0.32) / W;
+      quadTo(acc, E(u0, v0, -0.16), E(u1, v1, -0.16), E(u1 * inU, v1 * inV, -0.16), E(u0 * inU, v0 * inV, -0.16), { x: 0, y: -1, z: 0 }, soffit);
+    }
+  }
   const hl = o.hl + 0.3;
   const hw = o.hw + 0.3;
   const rise = Math.min(2.4, o.hw * 0.5);
@@ -730,7 +774,7 @@ export function emitBuilding(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuildin
     return;
   }
   for (const r of rings) {
-    const pitched = pb.pitched && hipRoof(accs.flat, r, roofY - 0.6, st.roof);
+    const pitched = pb.pitched && hipRoof(accs.flat, r, roofY - 0.6, st.roof, pb.src.dist <= CORNICE_REACH);
     const feet = wallFeet(ctx, r);
     const yTo = pitched ? roofY - 0.6 : roofY;
     const arcs = r === pb.ring ? arcadeEdges(ctx, pb) : new Map<number, number>();

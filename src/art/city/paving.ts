@@ -54,7 +54,17 @@ export const patV = (k: PatKind): number => -1000 * PAT[k];
 /** Where a painted pattern fades out at a distance: its average colour. */
 const PAT_AVG = { colorada: 0xd29487, mudejar: 0xdcdadd } as const;
 
+/** Plaza Alta's paving (centre x, z; long axis x, z) and half sizes (setPlazaAltaPaving). */
+const PLAZA_ALTA = { uPlazaAlta: { value: new THREE.Vector4(0, 0, 1, 0) }, uPlazaAltaSize: { value: new THREE.Vector2(0, 0) } };
+/** Where Plaza Alta's granite paving is drawn: the square's oriented box. */
+export function setPlazaAltaPaving(cx: number, cz: number, ux: number, uz: number, hl: number, hw: number): void {
+  PLAZA_ALTA.uPlazaAlta.value.set(cx, cz, ux, uz);
+  PLAZA_ALTA.uPlazaAltaSize.value.set(hl, hw);
+}
+
 const PARS = /* glsl */ `
+uniform vec4 uPlazaAlta;
+uniform vec2 uPlazaAltaSize;
 varying vec3 vGW;
 varying vec3 vWN;
 varying float vPat;
@@ -187,6 +197,18 @@ const COLOR = /* glsl */ `
     if (gNear(gcn, RUNNABLE_C, 0.03) > 0.5) {
       gf = gPaving(vGW.xz, 0.42, 0.85, 0.16, 0.1, 0.42, gPx);
     } else if (gNear(gcn, PAVEMENT_C, 0.035) > 0.5) {
+      // Plaza Alta: large granite slabs laid along the square, framed by darker granite bands
+      vec2 pq = vGW.xz - uPlazaAlta.xy;
+      vec2 pl = vec2(dot(pq, uPlazaAlta.zw), dot(pq, vec2(-uPlazaAlta.w, uPlazaAlta.z)));
+      if (abs(pl.x) < uPlazaAltaSize.x && abs(pl.y) < uPlazaAltaSize.y) {
+        vec3 b = gBond(pl, vec2(1.2, 0.8));
+        float lod = smoothstep(2.0, 6.0, 0.8 / gPx);
+        float j = 1.0 - smoothstep(0.025 - gPx, 0.025 + gPx, b.x);
+        vec2 bd = abs(fract(pl / 6.0 + 0.5) - 0.5) * 6.0;
+        float band = 1.0 - smoothstep(0.3 - gPx, 0.3 + gPx, min(bd.x, bd.y));
+        gf = mix(1.0, (1.0 + (gHash(b.yz) - 0.5) * 0.08) * mix(1.0, 0.82, j), lod) * mix(1.0, 0.8, band);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.93, 0.95, 1.0), band);
+      } else
       gf = gPaving(vGW.xz, 0.68, 0.45, 0.1, 0.06, 0.22, gPx);
     } else if (gNear(gcn, ROAD_C, 0.06) + gNear(gcn, ROAD_OFF_C, 0.05) + gNear(gcn, ROAD_FAR_C, 0.05) > 0.5) {
       float lod = smoothstep(1.5, 5.0, 0.8 / gPx);
@@ -239,6 +261,7 @@ const VERTEX_WORLD = "#include <begin_vertex>\nvGW = (modelMatrix * vec4(transfo
 /** Give a vertex-coloured Lambert material the ground and wall patterns (all users share one program). */
 export function withPaving<T extends THREE.MeshLambertMaterial>(m: T): T {
   m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, PLAZA_ALTA);
     s.vertexShader = s.vertexShader
       .replace("#include <common>", VERTEX_PARS)
       .replace("#include <begin_vertex>", `${VERTEX_WORLD}\nvPat = uv.x;`);
@@ -258,6 +281,7 @@ export function withPaving<T extends THREE.MeshLambertMaterial>(m: T): T {
  */
 export function withWallPattern<T extends THREE.MeshLambertMaterial>(m: T, key: string): T {
   m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, PLAZA_ALTA);
     s.vertexShader = s.vertexShader
       .replace("#include <common>", VERTEX_PARS)
       .replace("#include <begin_vertex>", `${VERTEX_WORLD}\nvPat = uv.y;`);
