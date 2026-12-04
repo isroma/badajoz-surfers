@@ -1,4 +1,6 @@
 import { createGame } from "./game";
+import { preloadKit } from "./art/kit";
+import { ART } from "./art/palette";
 import { createShell } from "./ui";
 import { createTrack, loadCity } from "./city";
 
@@ -55,6 +57,8 @@ async function boot(): Promise<void> {
   const cityMs = performance.now() - t0;
   try {
     progress("la ciudad");
+    // (the postcard draft's designed models: loaded before anything is built)
+    if (ART !== "actual") await preloadKit();
     const game = createGame(canvas, shell.gameOptions, world);
     // Keep the loading screen until the menu scene is built and every shader compiled.
     await (game as typeof game & { ready?: Promise<void> }).ready;

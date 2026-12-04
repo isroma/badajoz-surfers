@@ -16,6 +16,7 @@
  * light glows share two materials, and everything is prewarmed while the loading screen shows.
  */
 import * as THREE from "three";
+import { ART } from "../art/palette";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   OBSTACLE_DEFS,
@@ -553,7 +554,7 @@ export class World {
 
     this.ambient = new AmbientTraffic(scene, space, (kind, seed) => art.createObstacle(kind, seed, true), (s) => space.track?.layoutAt(s) ?? null);
 
-    this.runner = art.createRunner();
+    this.runner = art.createRunner(ART !== "actual" ? "futbolera" : undefined);
     scene.add(this.fill, this.fill.target);
     this.waiter = art.createWaiter();
     for (const actor of [this.runner, this.waiter]) scene.add(actor.root);
@@ -706,7 +707,8 @@ export class World {
     if (outfit === undefined || outfit === this.outfit) return false;
     const old = this.runner;
     this.outfit = outfit;
-    const runner = this.art.createRunner(outfit);
+    // (the postcard draft dresses the runner in the black and white stripes by default)
+    const runner = this.art.createRunner(ART !== "actual" ? "futbolera" : outfit);
     runner.root.position.copy(old.root.position);
     this.scene.remove(old.root);
     this.art.release(old.root);

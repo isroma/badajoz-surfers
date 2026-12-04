@@ -294,6 +294,7 @@ export class ToonPipeline implements RenderPipeline {
     set("uHazeSky", look.hazeSky);
     set("uVignette", look.vignette);
     set("uGrain", look.grain);
+    if (look.id === "postal") setBlobShadowStrength(0);
     set("uTilt", look.tilt);
     set("uAO", look.ao);
     set("uAORadius", look.aoRadius);
@@ -361,7 +362,8 @@ export class ToonPipeline implements RenderPipeline {
       cam.far = 420;
       cam.updateProjectionMatrix();
     }
-    sh.radius = 1.6;
+    // (the postcard draft: crisp-edged shadows, and no soft blob under things)
+    sh.radius = this.look.id === "postal" ? 0.35 : 1.6;
     sh.bias = -0.0004;
     sh.normalBias = 0.035 * (q.half * 2 / q.size) / 0.05;
     sh.autoUpdate = q.on;

@@ -57,7 +57,7 @@ const WALL_GAP = 0.05;
 
 const WHITE = new THREE.Color(PAL.white);
 // (the postcard draft: strips of grass along and between the lanes, no chevrons, no painted lines)
-const GRASS_STRIP = new THREE.Color(0x7fb24a);
+const GRASS_STRIP = new THREE.Color(0x5f9a45);
 export const BAND_YELLOW = ART === "actual" ? new THREE.Color(PAL.sun) : GRASS_STRIP;
 export const BAND_INK = ART === "actual" ? new THREE.Color(PAL.ink) : GRASS_STRIP;
 const UP = new THREE.Vector3(0, 1, 0);

@@ -4,6 +4,7 @@
  * Origin on the ground at the centre of the OBSTACLE_DEFS footprint; the runner sees the +Z face.
  */
 import * as THREE from "three";
+import { kitGeometry, kitReady, type KitModel } from "./kit";
 import { OBSTACLE_DEFS, type ObstacleKind, type ObstacleVariant } from "../contracts";
 import { Builder, T, instance, xf } from "./geom";
 import { CLOTH, GLASS, GLOW, NET, PAINT, SOLID, tickHazards } from "./materials";
@@ -357,6 +358,27 @@ function fitToBox(tpl: THREE.Group, kind: ObstacleKind): void {
   }
 }
 
+/** The postcard draft: cars, vans and cones from the kit's designed models, at the collision box's size. */
+const KIT_CARS: readonly KitModel[] = ["car-kit/sedan", "car-kit/taxi", "car-kit/hatchback-sports", "car-kit/suv", "car-kit/suv-luxury", "car-kit/police"];
+const KIT_VANS: readonly KitModel[] = ["car-kit/van", "car-kit/delivery", "car-kit/ambulance"];
+let kitMat: THREE.MeshLambertMaterial | null = null;
+function kitTemplate(kind: ObstacleKind, variant: number): THREE.Group | null {
+  const d = OBSTACLE_DEFS[kind];
+  kitMat ??= new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const tpl = new THREE.Group();
+  const add = (g: THREE.BufferGeometry | null, x = 0): void => {
+    if (!g) return;
+    const m = new THREE.Mesh(g, kitMat!);
+    m.position.x = x;
+    m.castShadow = true;
+    tpl.add(m);
+  };
+  if (kind === "coche") add(kitGeometry(KIT_CARS[variant % KIT_CARS.length]!, d.width, d.yMax, d.length));
+  else if (kind === "furgoneta") add(kitGeometry(KIT_VANS[variant % KIT_VANS.length]!, d.width, d.yMax, d.length));
+  else if (kind === "conos") for (const x of [-0.66, 0, 0.66]) add(kitGeometry("car-kit/cone", 0.62, d.yMax + 0.12, 0.62), x);
+  return tpl.children.length ? tpl : null;
+}
+
 function template(kind: ObstacleKind, variant: number, moving: boolean, look?: ObstacleVariant): THREE.Group {
   const key = `${kind}:${variant}:${moving}:${look ?? ""}`;
   let tpl = cache.get(key);
@@ -365,6 +387,13 @@ function template(kind: ObstacleKind, variant: number, moving: boolean, look?: O
     tpl = buildPedestrian(variant, moving);
     cache.set(key, tpl);
     return tpl;
+  }
+  if (kitReady()) {
+    const made = kitTemplate(kind, variant);
+    if (made) {
+      cache.set(key, made);
+      return made;
+    }
   }
   const b = new Builder();
   // the flat style: one material per obstacle (wheels merged), plus the sign atlas where it has text

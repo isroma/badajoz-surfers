@@ -5,6 +5,7 @@
  * the material draws every face flat (per-face normals), so the crowns show their facets.
  */
 import * as THREE from "three";
+import { kitModel } from "../kit";
 import { PAL } from "../palette";
 import { Acc } from "./acc";
 import { hash01 } from "./shared";
@@ -186,6 +187,14 @@ export function emitTree(acc: Acc, t: TreeSpec, detail: boolean): void {
     case "palm":
     case "washingtonia": {
       const H = Math.max(5, h);
+      // the postcard draft: the kit's designed palms
+      const km = kitModel(t.sp === "palm" ? (t.seed < 0.5 ? "nature-kit/tree_palmDetailedTall" : "nature-kit/tree_palmDetailedShort") : "nature-kit/tree_palmTall");
+      if (km) {
+        const k = Math.min(H, 8.5) / km.size.y;
+        const m4 = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), spin), new THREE.Vector3(k * 0.6, k, k * 0.6));
+        for (const part of km.parts) emitGeo(acc, part.geometry, m4, part.color, 0, 0.5, ph);
+        break;
+      }
       const tw = t.sp === "palm" ? 0.32 : 0.22;
       emitGeo(acc, TRUNK, xf(x, y + H * 0.45, z, tw, H * 0.9, tw), trunk, 0, 0.1, ph);
       const top = y + H * 0.9;

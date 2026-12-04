@@ -4,7 +4,7 @@
  * ground ones with paving patterns (./paving.ts). No PBR, no environment maps. The only textures are the window sheet and the text atlas (signs, plaques).
  */
 import * as THREE from "three";
-import { PAL } from "../palette";
+import { ART, PAL } from "../palette";
 import { setTerraceNight } from "../pedestrians";
 import { LOD_VERTEX, LOD_VERTEX_PARS, SWAY_VERTEX, SWAY_VERTEX_PARS, U, tagMat } from "./shared";
 import type { GroundName } from "./textures";
@@ -183,6 +183,25 @@ function windowCanvas(lit: boolean): HTMLCanvasElement {
           ctx.fillStyle = LIT_TONES[tone] ?? "#fff";
           ctx.fillRect(x0, y0 + blind, ww, hh - blind);
         }
+        continue;
+      }
+      if (ART !== "actual") {
+        // the postcard draft: a bold window, a thick dark frame round plain bright glass, a deep sill
+        ctx.fillStyle = "#2c3a5c";
+        ctx.fillRect(x0 - 9, y0 - 9, ww + 18, hh + 18);
+        ctx.fillStyle = hex(PAL.window);
+        ctx.fillRect(x0, y0, ww, hh);
+        ctx.fillStyle = "#5fa0d8";
+        ctx.fillRect(x0, y0, ww, hh * 0.42);
+        ctx.fillStyle = "#2c3a5c";
+        ctx.fillRect(x0 + ww / 2 - 3, y0, 6, hh);
+        if (kind === 2) {
+          ctx.fillStyle = hex(PAL.shutter);
+          ctx.fillRect(x0 - 9 - ww * 0.4, y0 - 6, ww * 0.4, hh + 12);
+          ctx.fillRect(x0 + ww + 9, y0 - 6, ww * 0.4, hh + 12);
+        }
+        ctx.fillStyle = "#f3ead6";
+        ctx.fillRect(x0 - 14, y0 + hh + 9, ww + 28, 9);
         continue;
       }
       // reveal: the opening's dark ink frame
