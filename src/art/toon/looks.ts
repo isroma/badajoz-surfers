@@ -94,7 +94,17 @@ export const LOOKS: Record<string, Look> = {
     sat: 1.42, contrast: 1.05, lift: 0.04, poster: 3,
     shadowTint: [0.86, 0.9, 1.1],
   },
+  // A sunny postcard (with the palette and planting of src/art/palette.ts ART): clear air, a high
+  // warm sun, cool blue shade, strong colour, fine lines.
+  postal: {
+    ...BASE, id: "postal",
+    lines: 0.45, darken: 0.8,
+    sat: 1.22, contrast: 1.1, lift: 0.01,
+    shadowTint: [0.74, 0.88, 1.14], lightTint: [1.07, 1.02, 0.93],
+    sunElevation: 42, sunTint: [1.1, 1.02, 0.9],
+  },
 };
+LOOKS["postal2"] = { ...LOOKS["postal"]!, id: "postal2" };
 
 /** The look named in the page's `?look=`; "actual" when absent or unknown. */
 export function lookFromUrl(): Look {

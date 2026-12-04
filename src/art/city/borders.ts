@@ -19,7 +19,7 @@
  * the band with its neighbouring slots at a distance.
  */
 import * as THREE from "three";
-import { PAL } from "../palette";
+import { ART, PAL } from "../palette";
 import type { Bag, TS } from "./bag";
 import { paintMaterial, signMaterial, signSlot } from "./cmats";
 import type { CityCtx } from "./context";
@@ -56,8 +56,9 @@ const SEP_Y = 0.095;
 const WALL_GAP = 0.05;
 
 const WHITE = new THREE.Color(PAL.white);
-export const BAND_YELLOW = new THREE.Color(PAL.sun);
-export const BAND_INK = new THREE.Color(PAL.ink);
+// (the postcard draft: a strip of grass between low kerbs, its chevrons a darker green)
+export const BAND_YELLOW = new THREE.Color(ART === "actual" ? PAL.sun : 0x6aa544);
+export const BAND_INK = new THREE.Color(ART === "actual" ? PAL.ink : 0x4f8a36);
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** A plain white slot of the text atlas: the band takes its colours from its vertices. */

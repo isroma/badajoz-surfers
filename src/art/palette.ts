@@ -74,3 +74,45 @@ export const NIGHT = {
   trees: 0x22302a,
   water: 0x16263d,
 } as const;
+
+/**
+ * Draft art direction for comparison, behind `?look=postal` and `?look=postal2` (the game ships
+ * "actual"): a sunnier, greener, more saturated city in the manner of a postcard. It changes the
+ * colours things are built with (here), the lane borders, the planting along the route and the
+ * light (src/art/toon/looks.ts); never the camera. `postal2` also paves the carriageways.
+ */
+export type ArtDraft = "actual" | "postal" | "postal2";
+export const ART: ArtDraft = ((): ArtDraft => {
+  try {
+    if (typeof window === "undefined") return "actual";
+    const id = new URLSearchParams(window.location.search).get("look");
+    return id === "postal" || id === "postal2" ? id : "actual";
+  } catch {
+    return "actual";
+  }
+})();
+
+const POSTAL = {
+  land: 0x9fc56c,
+  grass: 0x86c552,
+  pavement: 0xf1e3c4,
+  runnable: 0xf1e3c4,
+  kerb: 0xcbb98f,
+  road: 0x56617c,
+  roadOff: 0x7f8aa3,
+  buildings: [0xf8ecd2, 0xf3d596, 0xeab765, 0xf2c39a, 0xe4ae74, 0xfcf5e6, 0xefd9a2, 0xe8a583],
+  rose: 0xf2bfb2,
+  brick: 0xcf6a3a,
+  terracotta: 0xd9603a,
+  flatRoof: 0xe2d2b2,
+  stone: 0xe2b96e,
+  granite: 0xd4c6a6,
+  trees: [0x4fa53a, 0x78c447, 0x3c8f3c],
+  orangeLeaf: 0x358c38,
+  water: 0x3d9fe6,
+  shutter: 0x2f8f6a,
+  window: 0x3a6a94,
+};
+/** The carriageways as pale paving with darker joints for lines (the reference's lanes). */
+const POSTAL2 = { road: 0xcdbf9f, roadOff: 0xbfb294, marking: 0xa8966e };
+if (ART !== "actual") Object.assign(PAL as Record<string, unknown>, POSTAL, ART === "postal2" ? POSTAL2 : {});

@@ -6,7 +6,7 @@
  */
 import * as THREE from "three";
 import type { ZoneId } from "../../city/data";
-import { PAL } from "../palette";
+import { ART, PAL } from "../palette";
 import { Acc } from "./acc";
 import { Bag, TS } from "./bag";
 import { drawLabel, farMaterial, foliageMaterial, glassMaterial, glowMaterial, lightPoolMaterial, metalMaterial, propMaterial, setNightMaterials, signMaterial, signSlot } from "./cmats";
@@ -190,6 +190,25 @@ export function allTrees(ctx: CityCtx, ground: GroundLayer): TreeSpec[] {
       const seed = hash01(k, Math.round(rb.cx));
       out.push({ x: q.x, z: q.z, y: ring.y + 0.16, h: 7 + seed * 4, r: 3, sp: seed < 0.6 ? "palm" : "washingtonia", seed, chunk: -1 });
     });
+  }
+  // the postcard draft: a row of palms (orange trees in the old town) down both sides of the route
+  if (ART !== "actual") {
+    const L = ctx.track.lapLength;
+    for (let s = 6; s < L; s += 16) {
+      if (ctx.track.sectionAt(s).bridge) continue;
+      const lay = ctx.track.layoutAt(s);
+      const zone = ctx.track.zoneAt(s).id;
+      ctx.track.frameAt(s, f);
+      for (const side of [-1, 1] as const) {
+        const lat = side < 0 ? lay.left - 1.5 : lay.right + 1.5;
+        const x = f.x + f.nx * lat;
+        const z = f.z + f.nz * lat;
+        const seed = hash01(Math.round(s), side + 7);
+        const drawn = ctx.surfaceAt(x, z);
+        const old = zone === "casco-antiguo" || zone === "alcazaba-palmas";
+        out.push({ x, z, y: Number.isFinite(drawn) ? drawn + 0.02 : ground.heightAt(x, z), h: old ? 4 + seed : 8 + seed * 3, r: old ? 1.6 : 3, sp: old ? "orange" : seed < 0.7 ? "palm" : "washingtonia", seed, chunk: ctx.chunkOf(s) });
+      }
+    }
   }
   treeCache = out.filter((t) => !placementBlocked(ctx, ground, t.x, t.z));
   treeCacheCtx = ctx;
