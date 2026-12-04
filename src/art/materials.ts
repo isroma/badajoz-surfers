@@ -14,8 +14,41 @@ function tag<T extends THREE.Material>(m: T, cast: boolean, receive = true): T {
   return m;
 }
 
+/**
+ * Hazard lamps (#47): faces of SOLID flagged through their uv (`HAZARD_UV`, uv.y far below any
+ * real uv) light up amber together, on one shared uniform: every stopped vehicle's four
+ * indicators blink in step with no extra material, draw call or per-vehicle work.
+ */
+export const HAZARD_UV = [0, -7777, 0, -7777] as const;
+const uHazard = { value: 0 };
+let hazardForced: boolean | null = null;
+/** Freeze the hazard lamps on or off (gallery), or null to blink. */
+export function setHazardPhase(on: boolean | null): void {
+  hazardForced = on;
+}
+/** Advance the blink (about 1.5 Hz, on a little longer than off, as real indicators). */
+export function tickHazards(): void {
+  const on = hazardForced ?? (performance.now() / 1000) % 0.66 < 0.36;
+  uHazard.value = on ? 1 : 0;
+}
+
 /** Faceted, lit, vertex coloured. Near-road geometry. */
 export const SOLID = tag(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), true);
+SOLID.onBeforeCompile = (s) => {
+  s.uniforms["uHazard"] = uHazard;
+  s.vertexShader = s.vertexShader
+    .replace("#include <common>", "#include <common>\nvarying float vHaz;")
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHaz = uv.y < -7000.0 ? 1.0 : 0.0;");
+  s.fragmentShader = s.fragmentShader
+    .replace("#include <common>", "#include <common>\nvarying float vHaz;\nuniform float uHazard;")
+    .replace(
+      "#include <emissivemap_fragment>",
+      `#include <emissivemap_fragment>
+      totalEmissiveRadiance += diffuseColor.rgb * vHaz * uHazard * 1.4;
+      diffuseColor.rgb *= 1.0 - 0.55 * vHaz * (1.0 - uHazard);`,
+    );
+};
+SOLID.customProgramCacheKey = () => "solid-hazard";
 /** Same look, no shadow casting (distant scenery, ground, road decals). */
 export const FAR = tag(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), false);
 /** Unlit vertex colour: lamps, lit windows, headlights, LED displays. */

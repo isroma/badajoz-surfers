@@ -16,7 +16,7 @@ import type { EdgeSample } from "./road";
 import { KERB } from "./road";
 import { hash01 } from "./shared";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
-import { emitTree, treeShadow, type Species, type TreeSpec } from "./trees";
+import { emitTree, fruitOnCrown, treeShadow, type CrownLump, type Fruit, type Species, type TreeSpec } from "./trees";
 import { SHADOW_REACH, ShadowProxies } from "./shadows";
 import { buildRelief } from "./relief";
 import { distToSeg, pointInRing } from "./geo";
@@ -419,14 +419,18 @@ function pottedOrange(b: Bag, x: number, y: number, z: number, seed: number): vo
   p.cyl(x, y, z, 0.34, 0.55, PAL.pot, 6, m, 0.44);
   p.cyl(x, y + 0.55, z, 0.46, 0.08, new THREE.Color(PAL.pot).multiplyScalar(0.88), 6, m);
   p.cyl(x, y + 0.6, z, 0.06, 0.7, PAL.trunk, 5, m);
+  const { crown, fruit } = pottedCrown(x, y, z, seed);
+  p.add(crown.geo, crown.m, PAL.orangeLeaf, m);
+  for (const f of fruit) p.add(FRUIT, new THREE.Matrix4().makeScale(f.r, f.r, f.r).setPosition(f.x, f.y, f.z), PAL.orangeFruit, m);
+}
+
+/** A potted orange tree's crown and its five oranges on the crown's surface (fruitOnCrown). */
+export function pottedCrown(x: number, y: number, z: number, seed: number): { crown: CrownLump; fruit: Fruit[] } {
   const r = 0.62 + seed * 0.15;
   const cy = y + 1.55;
-  p.add(POT_CROWN, new THREE.Matrix4().compose(new THREE.Vector3(x, cy, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), seed * 6.28), new THREE.Vector3(r, r * 0.9, r)), PAL.orangeLeaf, m);
-  for (let k = 0; k < 5; k++) {
-    const a = seed * 20 + k * 1.9;
-    const el = -0.2 + 0.25 * (k % 3);
-    p.add(FRUIT, new THREE.Matrix4().makeScale(0.09, 0.09, 0.09).setPosition(x + Math.cos(a) * Math.cos(el) * r * 0.95, cy + Math.sin(el) * r * 0.9, z + Math.sin(a) * Math.cos(el) * r * 0.95), PAL.orangeFruit, m);
-  }
+  const m = new THREE.Matrix4().compose(new THREE.Vector3(x, cy, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), seed * 6.28), new THREE.Vector3(r, r * 0.9, r));
+  const crown: CrownLump = { geo: POT_CROWN, m, col: new THREE.Color(PAL.orangeLeaf), swayBase: 0, swayTop: 0, ph: 0 };
+  return { crown, fruit: fruitOnCrown([crown], x, cy, z, 5, seed, 0.09) };
 }
 
 /** Recycling containers in a row at the kerb (yellow, blue, green igloo, grey). */

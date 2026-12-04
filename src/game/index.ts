@@ -399,6 +399,7 @@ class Game implements GameApi {
     const runner = this.world.runner;
     runner.setRiding?.(false);
     runner.setCarried?.(false);
+    runner.setVacuum?.(false);
     runner.root.visible = true;
     runner.root.rotation.set(0, 0, 0);
     this.lean = 0;
@@ -457,6 +458,7 @@ class Game implements GameApi {
         break;
       case "powerup-start":
         if (e.kind === "patinete") this.world.runner.setRiding?.(true);
+        if (e.kind === "iman") this.world.runner.setVacuum?.(true);
         if (e.kind === "ciguena") {
           this.world.runner.setCarried?.(true);
           this.cam.shake(0.15);
@@ -487,6 +489,7 @@ class Game implements GameApi {
       }
       case "powerup-end":
         if (e.kind === "patinete") this.world.runner.setRiding?.(false);
+        if (e.kind === "iman") this.world.runner.setVacuum?.(false);
         if (e.kind === "ciguena") this.world.runner.setCarried?.(false);
         break;
       default:

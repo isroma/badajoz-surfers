@@ -9,20 +9,21 @@
  * the bots deterministic, and means a vehicle is, for collisions, equivalent to a static
  * obstacle occupying a fixed stretch of the runner's distance (its "footprint").
  */
-import type { ObstacleKind, ObstacleVariant, PickupKind } from "../contracts";
+import { OBSTACLE_DEFS, type ObstacleKind, type ObstacleVariant, type PickupKind } from "../contracts";
 
 /** Visual flavour of a vehicle that is not driving (the art may read it from `userData.role`). */
 export type VehicleRole = "parked" | "lights" | "bus-stop" | "broken";
 
 /**
- * The stopped look the art draws for a spawn: a broken-down "coche" or a "bus" at its stop, never
- * one that moves. Undefined means the art draws no special look (e.g. a broken "furgoneta").
+ * The stopped look the art draws for a spawn, never for one that moves: a broken-down (or crashed)
+ * "coche", a "bus" at its stop, and every other vehicle standing in a lane on its hazard lights
+ * (#47: none may look parked). Undefined: not a vehicle, or waiting at a light (brake lights).
  */
 export function obstacleVariant(spawn: Pick<ObstacleSpawn, "kind" | "k" | "role">): ObstacleVariant | undefined {
-  if (spawn.k !== 0) return undefined;
+  if (spawn.k !== 0 || !OBSTACLE_DEFS[spawn.kind].vehicle || spawn.role === "lights") return undefined;
   if (spawn.role === "broken" && spawn.kind === "coche") return "broken";
   if (spawn.role === "bus-stop" && spawn.kind === "bus") return "doors-open";
-  return undefined;
+  return "hazard";
 }
 
 export interface ObstacleSpawn {

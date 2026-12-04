@@ -42,6 +42,7 @@ import {
   FLIGHT_SPEED_FACTOR,
   LAP_LENGTH,
   MAGNET_RADIUS,
+  VACUUM_PULL,
   difficultyAt,
   reactionWindow,
   PATINETE_SPEED_FACTOR,
@@ -821,9 +822,10 @@ export class Run {
           y = pulled.y;
           d = pulled.d;
         }
-        const dx = s.x - x;
-        const dy = feet + 1 - y;
-        const dd = s.p - d;
+        // into the vacuum's nozzle, in front of the runner
+        const dx = s.x + VACUUM_PULL.side - x;
+        const dy = feet + VACUUM_PULL.up - y;
+        const dd = s.p + VACUUM_PULL.ahead - d;
         const dist = Math.hypot(dx, dy, dd);
         if (dist < MAGNET_RADIUS) {
           const step = Math.min(dist, (18 + s.speed) * dt);
@@ -835,6 +837,11 @@ export class Run {
           y += dy * f;
           d += dd * f;
           this.magnet.set(pk.id, { x, y, d, px, py, pd });
+          // swallowed by the nozzle
+          if (dist - step < VACUUM_PULL.swallow) {
+            this.take(pk, x, y, d);
+            continue;
+          }
         }
       }
       if (pk.kind === "letra" && this.letterFor(pk.id) < 0) continue;
