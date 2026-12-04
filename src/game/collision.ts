@@ -54,6 +54,13 @@ export interface Contact {
 }
 
 const EPS = 1e-6;
+/**
+ * Longest gap (m) between two roofs of the same height in a lane that the runner crosses without
+ * dropping: the gaps of a traffic jam (patterns.ts, up to 2.5 m). Wider gaps are a real drop.
+ */
+export const ROOF_BRIDGE = 2.5;
+/** Roofs within this of each other count as the same height (one vehicle type). */
+const ROOF_LEVEL = 0.06;
 
 /** Top of a box at the runner's distance `p` (ramps rise towards -Z). */
 export function topAt(box: Box, p: number): number {
@@ -167,7 +174,11 @@ export class BoxSet implements PlayerWorld {
     this.count = n;
   }
 
-  /** Highest walkable top under the runner centre that is at most STEP_UP above `feetY`. */
+  /**
+   * Highest walkable top under the runner centre that is at most STEP_UP above `feetY`. Between
+   * two roofs of the same height nose to tail (gap up to ROOF_BRIDGE), the roof carries on: a line
+   * of vehicles of one type is one level walkway, never a dip and a landing per vehicle.
+   */
   surface(x: number, p: number, feetY: number): SurfaceHit {
     let best = 0;
     let id = -1;
@@ -175,7 +186,14 @@ export class BoxSet implements PlayerWorld {
       const b = this.pool[i];
       if (!b || !b.walkable) continue;
       if (x < b.xMin - 0.05 || x > b.xMax + 0.05) continue;
-      if (p < b.dMin - RUNNER_HALF_DEPTH || p > b.dMax + RUNNER_HALF_DEPTH) continue;
+      if (p < b.dMin - RUNNER_HALF_DEPTH || p > b.dMax + RUNNER_HALF_DEPTH) {
+        // In the gap behind the next roof of the same height?
+        if (p > b.dMax && b.yMax > best && b.yMax <= feetY + STEP_UP + EPS && this.bridged(b, x, p)) {
+          best = b.yMax;
+          id = b.spawn.id;
+        }
+        continue;
+      }
       const top = topAt(b, p);
       if (top > feetY + STEP_UP + EPS) continue;
       if (top > best) {
@@ -186,6 +204,19 @@ export class BoxSet implements PlayerWorld {
     this.hit.height = best;
     this.hit.id = id;
     return this.hit;
+  }
+
+  /** Is `p` (past the end of walkable `from`) in a gap of at most ROOF_BRIDGE to a roof of the same height under `x`? */
+  private bridged(from: Box, x: number, p: number): boolean {
+    if (p > from.dMax + ROOF_BRIDGE) return false;
+    for (let j = 0; j < this.count; j++) {
+      const n = this.pool[j];
+      if (!n || n === from || !n.walkable || n.ramp) continue;
+      if (x < n.xMin - 0.05 || x > n.xMax + 0.05) continue;
+      if (Math.abs(n.yMax - from.yMax) > ROOF_LEVEL) continue;
+      if (n.dMin >= p && n.dMin - from.dMax <= ROOF_BRIDGE) return true;
+    }
+    return false;
   }
 
   /** Is there an overhead obstacle that would hit a standing runner here? */

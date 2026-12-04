@@ -1,9 +1,19 @@
 /**
  * The angry waiter. Pure: tracks how far behind the runner he is. Normally far back. After a
- * stumble he catches up (eased, quick while still out of frame), stays at the heels for the rest
- * of STUMBLE_WINDOW, then falls back gradually out of frame.
+ * stumble he runs in from just out of frame (eased, slowing as he comes into view), stays at the
+ * heels for the rest of STUMBLE_WINDOW, then falls back gradually out of frame. On a second
+ * stumble he closes the last gap and grabs the runner.
  */
-import { CHASER_CATCH_UP_TAU, CHASER_CATCH_UP_TIME, CHASER_FALL_BACK_TIME, CHASER_METER_RANGE, CHASER_SIDE_OFFSET, STUMBLE_WINDOW } from "./tuning";
+import {
+  CATCH_REACH_TIME,
+  CHASER_ENTER_SPEED,
+  CHASER_ENTER_TIME,
+  CHASER_ENTRY,
+  CHASER_FALL_BACK_TIME,
+  CHASER_METER_RANGE,
+  CHASER_SIDE_OFFSET,
+  STUMBLE_WINDOW,
+} from "./tuning";
 
 /** Gap (m) when the waiter is "far behind". */
 export const CHASER_FAR = 24;
@@ -11,8 +21,12 @@ export const CHASER_FAR = 24;
 export const CHASER_HEELS = 2.6;
 /** Gap during the start countdown (in view, behind the runner). */
 export const CHASER_INTRO = 4.5;
-/** Gap when he grabs the runner. */
-export const CHASER_GRAB = 0.55;
+/** Gap when he grabs the runner: his outstretched hand on the runner's shoulder (characters' arm reach). */
+export const CHASER_GRAB = 0.66;
+/** Closing speed (m/s) of the grab when he is further back: CATCH_REACH_TIME at least, longer from afar. */
+const GRAB_SPEED = 9;
+/** The HUD chase meter turns "hot" (red) above this (ui/hud.ts). */
+export const HUD_HOT = 0.6;
 /** Seconds of HUD head start after the run begins. */
 export const HEAD_START = 4;
 
@@ -21,12 +35,33 @@ const smooth = (t: number): number => {
   return c * c * (3 - 2 * c);
 };
 
-const EDGE = Math.exp(-CHASER_CATCH_UP_TIME / CHASER_CATCH_UP_TAU);
+/** Where the chase camera starts to show him (m behind the runner) when nothing else is known: the wide-street camera. */
+export const FRAME_EDGE = 4.7;
 
-/** Share of the stumble gap still to close `t` s after a stumble: ~e^(-t/TAU), exactly 0 from CATCH_UP_TIME. */
-export function catchUpLeft(t: number): number {
-  if (t >= CHASER_CATCH_UP_TIME) return 0;
-  return (Math.exp(-Math.max(0, t) / CHASER_CATCH_UP_TAU) - EDGE) / (1 - EDGE);
+/**
+ * The run-in after a stumble, planned so he crosses the frame edge (`edge` m behind the runner)
+ * CHASER_ENTER_TIME s after the stumble at CHASER_ENTER_SPEED m/s faster than the runner, then
+ * slows to the heels: a cubic ease-out from `start` m back, at the heels after `time` s. With a
+ * remaining share w of the way at the edge, speed there = 3E/(wT) (E: edge to heels), hence
+ * wT = 3E/v and T = enter time + wT.
+ */
+export function runIn(edge: number): { start: number; time: number } {
+  const e = Math.max(0.3, edge - CHASER_HEELS);
+  const wt = (3 * e) / CHASER_ENTER_SPEED;
+  const time = CHASER_ENTER_TIME + wt;
+  const w = wt / time;
+  return { start: CHASER_HEELS + e / (w * w * w), time };
+}
+
+/** Share of the stumble gap still to close `t` s into a run-in lasting `time` s: cubic ease-out. */
+export function arriveLeft(t: number, time: number): number {
+  const u = 1 - Math.min(1, Math.max(0, t / time));
+  return u * u * u;
+}
+
+/** Seconds the grab takes from a gap: CATCH_REACH_TIME, longer if he is still further back. */
+export function grabTime(gap: number): number {
+  return Math.max(CATCH_REACH_TIME, (gap - CHASER_GRAB) / GRAB_SPEED);
 }
 
 /**
@@ -92,24 +127,48 @@ export class Chaser {
     this.gap = CHASER_FAR;
   }
 
+  /**
+   * Gap (m) at which the camera starts to show him, kept up to date by the renderer (it depends
+   * on the camera: closer in narrow streets). Plans the run-in after a stumble.
+   */
+  frameEdge = FRAME_EDGE;
+  /** Seconds the current run-in to the heels takes. */
+  private arriveTime = 1;
+
   stumble(): void {
     this.headStart = false;
     this.mode = "stumble";
     this.since = 0;
-    this.from = this.gap;
+    // From far behind (out of sight, behind the camera) he starts just out of frame, so he comes
+    // into view on time; from closer (still falling back) he turns round where he is.
+    const plan = runIn(this.frameEdge);
+    this.from = Math.min(this.gap, plan.start);
+    this.arriveTime = plan.time;
   }
 
-  grab(): void {
+  /** Seconds the current grab takes to close the gap (0 when not grabbing). */
+  grabDuration = 0;
+
+  /** A second stumble: he closes the last gap; returns the seconds until his hand lands. */
+  grab(): number {
     this.mode = "grab";
     this.since = 0;
-    this.from = this.gap;
+    this.from = Math.min(this.gap, CHASER_ENTRY);
+    this.grabDuration = grabTime(this.from);
+    return this.grabDuration;
+  }
+
+  /** 0..1: how far the grab has gone (1 once his hand is on the runner). */
+  get grabbed(): number {
+    return this.mode === "grab" ? Math.min(1, this.since / this.grabDuration) : 0;
   }
 
   /** After a crash he runs up to the runner. */
   arrive(): void {
     this.mode = "arrive";
     this.since = 0;
-    this.from = this.gap;
+    // Like the run-in after a stumble: from just out of frame, not at a sprint from far behind.
+    this.from = Math.min(this.gap, CHASER_ENTRY);
   }
 
   /** Recently stumbled and still close enough to grab on a second stumble. */
@@ -130,7 +189,7 @@ export class Chaser {
         break;
       case "stumble": {
         // Catch up, stay at the heels while a second stumble would catch you, then fall back.
-        const near = CHASER_HEELS + (this.from - CHASER_HEELS) * catchUpLeft(this.since);
+        const near = CHASER_HEELS + (this.from - CHASER_HEELS) * arriveLeft(this.since, this.arriveTime);
         this.gap = near + (CHASER_FAR - CHASER_HEELS) * fallBack(this.since - STUMBLE_WINDOW);
         if (this.since >= STUMBLE_WINDOW + CHASER_FALL_BACK_TIME) {
           this.mode = "chase";
@@ -139,9 +198,12 @@ export class Chaser {
         }
         break;
       }
-      case "grab":
-        this.gap = this.from + (CHASER_GRAB - this.from) * smooth(this.since / 0.35);
+      case "grab": {
+        // Ease-out: he arrives at speed and stops dead as his hand lands.
+        const u = 1 - Math.min(1, this.since / this.grabDuration);
+        this.gap = CHASER_GRAB + (this.from - CHASER_GRAB) * u * u;
         break;
+      }
       case "arrive":
         this.gap = this.from + (1.3 - this.from) * smooth(this.since / 1.0);
         break;
@@ -154,9 +216,13 @@ export class Chaser {
     return this.gap + this.lagNow;
   }
 
-  /** For the HUD: like `value`, but capped by the head start at the beginning of a run. */
+  /**
+   * For the HUD: like `value`, but capped by the head start at the beginning of a run, and after a
+   * stumble "hot" (above 0.6) exactly while a second stumble would catch you.
+   */
   get hudValue(): number {
     const v = this.value;
+    if (this.mode === "stumble") return this.close ? Math.max(v, HUD_HOT + 0.02) : Math.min(v, HUD_HOT - 0.02);
     if (this.headStart && this.mode === "chase" && this.since < HEAD_START) {
       return Math.min(v, 0.5 * (1 - this.since / HEAD_START));
     }

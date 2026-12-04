@@ -48,7 +48,7 @@ describe("traffic model", () => {
     expect(BRAKE_DISTANCE).toBeGreaterThan(4);
   });
 
-  it("most vehicles drive in the traffic zones; none in the pedestrian streets; queues stop at lights", () => {
+  it("many vehicles drive in the traffic zones; none in the pedestrian streets; queues stop at lights", () => {
     let driving = 0;
     let parked = 0;
     for (let seed = 1; seed <= 12; seed++) {
@@ -85,7 +85,9 @@ describe("traffic model", () => {
         }
       }
     }
-    expect(driving / (driving + parked)).toBeGreaterThan(0.5);
+    // (#47: every lane now gets something every few seconds, and a lane traffic cannot reach (out
+    // of a pedestrian street) gets a broken-down car: about 40% drive, was over half)
+    expect(driving / (driving + parked)).toBeGreaterThan(0.35);
   });
 
   it("same-direction vehicles in a lane share one speed while on screen together (no overtaking)", () => {

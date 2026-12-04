@@ -425,6 +425,21 @@ export interface CityRoundabout {
   arms: CityRoundaboutArm[];
   /** Mapped things inside the island (fountain, trees, monument, grass…). */
   island: { osm: string; x: number; z: number; area?: number; tags: Record<string, string> }[];
+  /** Carriageways straight across the island from one ring node to another (a "through-about":
+   *  the main road goes on through the middle, the ring carries the turns). Usually empty. */
+  through: CityRoundaboutThrough[];
+}
+
+export interface CityRoundaboutThrough {
+  name: string | null;
+  highway: string;
+  oneway: boolean;
+  lanes: number;
+  /** Carriageway width (m): the tag, else lanes × the class's lane width. */
+  width: number;
+  /** Centreline across the island, flat x, z, in the direction of traffic when one-way. */
+  line: number[];
+  osmWay: number;
 }
 
 export interface CityRoundaboutArm {

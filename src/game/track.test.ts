@@ -3,7 +3,7 @@ import { OBSTACLE_DEFS, ZONES } from "../contracts";
 import { createPlayer } from "./player";
 import { solve } from "./solver";
 import type { ObstacleSpawn } from "./spawns";
-import { EMPTY_START, TrackGenerator, ZONE_MARGIN, lightFor, spawnInterval as interval } from "./track";
+import { EMPTY_START, OPENING_AT, TrackGenerator, ZONE_MARGIN, lightFor, spawnInterval as interval } from "./track";
 import { collides, lateralOverlap } from "./traffic";
 import { layoutAt } from "./lanes";
 import { LAP_LENGTH, zoneAt, zoneStartDistance } from "./tuning";
@@ -138,13 +138,13 @@ describe("track generator", () => {
     expect(runs).toBeGreaterThan(0);
   }, 120_000);
 
-  it("opens lap 1 (on the bridge head) with the first obstacle at 30-40 m", () => {
+  it("opens lap 1 (on the bridge head) with the first obstacle at 44-50 m (OPENING_AT)", () => {
     for (let seed = 1; seed <= 40; seed++) {
       const gen = new TrackGenerator(seed);
       gen.generateUntil(300);
       const first = Math.min(...gen.obstacles.map((o) => interval(o)[0]));
-      expect(first).toBeGreaterThanOrEqual(30);
-      expect(first).toBeLessThanOrEqual(40);
+      expect(first).toBeGreaterThanOrEqual(OPENING_AT - 1);
+      expect(first).toBeLessThanOrEqual(OPENING_AT + 7);
     }
   });
 

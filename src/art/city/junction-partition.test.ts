@@ -403,4 +403,45 @@ describe("city art: every junction's ground is one planar partition", () => {
     }
     expect(bad.slice(0, 60)).toEqual([]);
   }, 600_000);
+
+  it("a carriageway mapped straight across a ring's island (a through-about) is road, with island either side of it", async () => {
+    const { createTrack, validateCity } = await import("../../city");
+    const { buildContext } = await import("./context");
+    const { ringsOf, partitionOf, SURF, SURF_NAME } = await import("./junctions");
+    const city = validateCity(JSON.parse(readFileSync("public/data/city.json", "utf8")));
+    const ctx = buildContext(city, createTrack(city));
+    const bad: string[] = [];
+    let checked = 0;
+    for (const ring of ringsOf(ctx)) {
+      const rb = ring.rb;
+      if (!rb.through.length) continue;
+      const part = partitionOf(ctx, ring);
+      let island = 0;
+      for (const th of rb.through) {
+        for (let i = 0; i + 3 < th.line.length; i += 2) {
+          const ax = th.line[i]!, az = th.line[i + 1]!, bx = th.line[i + 2]!, bz = th.line[i + 3]!;
+          const len = Math.hypot(bx - ax, bz - az);
+          for (let d = 0; d <= len; d += 0.5) {
+            const x = ax + ((bx - ax) * d) / len, z = az + ((bz - az) * d) / len;
+            if (Math.hypot(x - rb.cx, z - rb.cz) > rb.rInner - 0.5) continue;
+            checked++;
+            // across the carriageway's width (less 0.4 m at each kerb)
+            for (let o = -th.width / 2 + 0.4; o <= th.width / 2 - 0.4; o += 0.5) {
+              const px = x - ((bz - az) / len) * o, pz = z + ((bx - ax) / len) * o;
+              const lab = part.label(px, pz);
+              if (lab !== SURF.ROAD) bad.push(`${rb.id} way ${th.osmWay}: ${SURF_NAME[lab]} at ${px.toFixed(1)},${pz.toFixed(1)}`);
+            }
+          }
+        }
+      }
+      // the island is still there beside the cut (not swallowed whole)
+      for (let a = 0; a < 64; a++) {
+        const q = (a / 64) * Math.PI * 2;
+        if (part.label(rb.cx + Math.cos(q) * (rb.rInner - 2), rb.cz + Math.sin(q) * (rb.rInner - 2)) === SURF.ISLAND) island++;
+      }
+      if (island < 16) bad.push(`${rb.id}: only ${island}/64 of the island left round its edge`);
+    }
+    expect(checked).toBeGreaterThan(0);
+    expect(bad.slice(0, 20)).toEqual([]);
+  }, 600_000);
 });

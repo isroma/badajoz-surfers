@@ -340,7 +340,9 @@ function fitToBox(tpl: THREE.Group, kind: ObstacleKind): void {
   const ext = (lo: number, hi: number): number => Math.max(Math.abs(lo), Math.abs(hi));
   const sx = Math.min(1, d.width / 2 / ext(box.min.x, box.max.x));
   const sz = Math.min(1, d.length / 2 / ext(box.min.z, box.max.z));
-  const sy = Math.min(1, d.yMax / box.max.y);
+  // A walkable vehicle is built with its roof at the walkable height (vehicles.ts): flat fittings
+  // above it (a taxi sign, A/C units) must not shrink it, or its roof would sit below the feet.
+  const sy = d.vehicle && d.walkableTop ? 1 : Math.min(1, d.yMax / box.max.y);
   if (sx === 1 && sy === 1 && sz === 1) return;
   for (const m of tpl.children) {
     if (!(m instanceof THREE.Mesh)) continue;

@@ -1,0 +1,208 @@
+--- LAP 1: per 100 m (means over 30 seeds; quiet = longest stretch with no required action, median / worst seed)
+     m  zone             street                     lanes  rows forced% acts  gap s  quiet med/max
+     0  puente-real      Puente Real                srr     2.5      0   2.5    2.2    3.8/4.1
+   100  puente-real      Puente Real                srr     5.2     32   4.0    1.8    3.7/5.7
+   200  puente-real      Puente Real                srr     5.7     27   4.0    1.8    3.6/5.7
+   300  puente-real      Puente Real                srr     5.5     21   3.8    1.9    4.1/5.4
+   400  puente-real      Puente Real                srr     5.4     10   3.1    2.0    5.1/9.8
+   500  valdepasillas    Puente Real                srr     3.7      0   1.9    3.6    5.2/9.8
+   600  valdepasillas    Puente Real                srr     4.2     25   3.2    2.1    3.7/9.8
+   700  valdepasillas    Puente Real                srr     4.0      6   3.0    1.6    4.8/9.7
+   800  valdepasillas    Plaza Caldas da Rainha     srr     3.6      0   1.8    3.6    4.9/9.7
+   900  valdepasillas    Avenida Sinforiano Madroñe srr     2.5     50   2.5    1.8    5.2/9.1
+  1000  valdepasillas    Avenida Sinforiano Madroñe srr     3.9     26   2.8    2.5    5.4/6.7
+  1100  valdepasillas    Avenida Sinforiano Madroñe srr     3.3      2   1.9    3.0    3.9/6.5
+  1200  valdepasillas    Avenida Sinforiano Madroñe srr     3.4      4   2.0    2.4    4.2/6.5
+  1300  valdepasillas    Avenida Sinforiano Madroñe srr     3.4     30   2.7    2.2    3.7/6.5
+  1400  valdepasillas    Avenida Sinforiano Madroñe srr     3.2     10   2.2    2.0    4.2/7.5
+  1500  valdepasillas    Avenida Sinforiano Madroñe srr     3.7     19   2.6    2.4    4.8/7.5
+  1600  valdepasillas    Avenida Sinforiano Madroñe srr     2.6     29   2.1    2.3    4.8/7.5
+  1700  valdepasillas    Avenida Sinforiano Madroñe srr     3.6     23   2.8    1.9    4.6/7.1
+  1800  valdepasillas    Avenida María Auxiliadora  srr     3.0      8   1.5    3.1    4.2/7.1
+  1900  valdepasillas    Avenida María Auxiliadora  srr     3.8     28   2.9    1.9    3.0/7.1
+  2000  valdepasillas    Avenida María Auxiliadora  srr     3.8     31   3.0    1.6    2.9/5.5
+  2100  valdepasillas    Avenida María Auxiliadora  srr     3.7     26   3.0    1.7    3.0/5.5
+  2200  valdepasillas    Avenida María Auxiliadora  srr     3.2     22   2.3    1.8    3.6/5.4
+  2300  valdepasillas    Avenida María Auxiliadora  srr     3.8      2   2.9    2.1    3.4/8.6
+  2400  valdepasillas    Avenida María Auxiliadora  srr     2.7     36   1.9    1.8    3.2/8.6
+  2500  san-francisco    Avenida Villanueva         srr     3.8      5   2.0    2.8    4.7/8.6
+  2600  san-francisco    Avenida Miguel Ángel Celdr srr     2.6     29   1.9    2.2    4.2/7.0
+  2700  san-francisco    Avenida Miguel Ángel Celdr srr     4.3     45   4.0    1.5    3.4/6.7
+  2800  san-francisco    Avenida Miguel Ángel Celdr srr     3.6     30   2.8    1.3    3.4/6.6
+  2900  san-francisco    Avenida Enrique Segura Ota srs     3.8     10   2.3    2.3    3.4/6.6
+  3000  san-francisco    Avenida Enrique Segura Ota srs     4.4     18   2.6    1.5    4.6/11.0
+  3100  san-francisco    Avenida de Europa          srr     2.4      0   1.2    3.5    5.9/11.0
+  3200  san-francisco    Avenida de Europa          srr     2.0      2   1.5    3.5    5.2/11.0
+  3300  san-francisco    Avenida de Europa          srr     3.3      0   2.4    1.9    3.6/11.0
+  3400  san-francisco    Paseo San Francisco        ppp     3.6      2   1.6    2.7    3.9/9.7
+  3500  san-francisco    -                          ppp     4.7      1   2.0    2.5    3.9/9.7
+  3600  san-francisco    Plaza Minayo               srr     3.0     26   2.2    2.1    3.8/6.5
+  3700  casco-antiguo    Calle Obispo San Juan de R srs     4.5      5   2.3    1.7    4.4/6.5
+  3800  casco-antiguo    Plaza de España            ppp     4.3      0   2.0    2.5    3.8/7.4
+  3900  casco-antiguo    Calle San Juan             ppp     4.4     14   2.2    1.9    3.9/9.1
+  4000  casco-antiguo    Calle San Juan             ppp     3.2      0   2.1    2.6    3.9/10.0
+  4100  casco-antiguo    Calle Moreno Zancudo       ppp     4.2      0   2.6    1.5    4.1/10.0
+  4200  alcazaba-palmas  -                          ppp     1.0      0   0.6    3.2    5.5/10.0
+  4300  alcazaba-palmas  Plaza San José             ppp     4.3      5   2.1    3.2    5.4/8.8
+  4400  alcazaba-palmas  Calle San Atón             ppp     4.2      2   2.1    2.1    3.3/5.4
+  4500  alcazaba-palmas  Calle San Atón             ppp     4.5      0   1.8    2.4    4.1/5.8
+  4600  alcazaba-palmas  Avenida Joaquín Costa      srr     3.5      0   1.5    3.2    4.1/7.0
+  4700  alcazaba-palmas  Avenida Joaquín Costa      srr     4.0     17   2.4    1.9    3.6/7.0
+  4800  alcazaba-palmas  Avenida Joaquín Costa      srr     3.8     10   2.1    2.1    3.1/12.9
+  4900  alcazaba-palmas  Avenida Joaquín Costa      srr     3.8     19   2.6    1.6    8.2/12.9
+  5000  alcazaba-palmas  Plaza de los Reyes Católic srr     1.9      0   0.7    3.1    8.3/12.9
+  5100  alcazaba-palmas  -                          ppp     2.8      7   1.2    6.4    8.2/12.9
+  5200  alcazaba-palmas  Puente de Palmas           ppp     5.0     50   4.1    1.3    2.2/7.7
+  5300  alcazaba-palmas  Puente de Palmas           ppp     4.5     60   4.0    1.0    1.7/3.6
+  5400  alcazaba-palmas  Puente de Palmas           ppp     3.7     72   3.2    1.1    3.0/4.7
+  5500  alcazaba-palmas  Puente de Palmas           ppp     3.8      3   2.8    1.7    3.0/6.4
+  5600  alcazaba-palmas  Puente de Palmas           ppp     3.7     56   3.2    1.4    2.8/7.2
+  5700  margen-derecha   Puente de Palmas           ppp     3.6      4   1.9    2.0    4.0/8.4
+  5800  margen-derecha   Avenida Adolfo Díaz Ambron srm     3.6     22   2.3    2.1    3.9/8.4
+  5900  margen-derecha   Avenida Adolfo Díaz Ambron srm     3.5     33   2.6    1.7    2.7/8.4
+  6000  margen-derecha   Avenida Adolfo Díaz Ambron srm     3.0     19   2.0    1.5    3.7/7.3
+  6100  margen-derecha   Avenida Adolfo Díaz Ambron srm     3.4     21   2.1    2.4    3.7/7.3
+  6200  margen-derecha   Avenida Adolfo Díaz Ambron srm     3.4      6   1.9    2.1    4.2/7.6
+  6300  margen-derecha   Avenida Adolfo Díaz Ambron srr     3.0      5   1.5    2.9    4.5/7.6
+  6400  margen-derecha   Avenida Adolfo Díaz Ambron srr     3.1     45   2.8    1.7    3.6/7.3
+  6500  margen-derecha   Avenida Adolfo Díaz Ambron srr     2.9     33   2.7    1.4    3.6/7.3
+  6600  margen-derecha   Avenida Adolfo Díaz Ambron srr     3.3     26   2.3    2.1    3.6/7.3
+  6700  margen-derecha   Avenida Adolfo Díaz Ambron srr     3.3      5   1.9    2.0    3.6/6.3
+  6800  margen-derecha   Avenida de Elvas           srr     3.4      8   1.9    2.4    3.8/6.3
+  6900  margen-derecha   Avenida de Elvas           srr     3.9     49   3.3    1.5    3.1/6.3
+  7000  margen-derecha   Avenida de Elvas           srr     3.6     31   2.7    1.5    3.3/6.2
+  7100  margen-derecha   Avenida de Elvas           srr     2.9     30   2.0    2.3    3.6/5.8
+  7200  margen-derecha   Avenida de Elvas           srr     3.5     20   2.2    1.7    3.2/5.4
+  7300  margen-derecha   Avenida de Elvas           srr     3.0      2   1.6    2.5    3.7/5.2
+  7400  margen-derecha   Puente Real                srr     4.1     27   3.0    1.7    3.5/4.5
+  7500  margen-derecha   Puente Real                srr     3.5     50   3.2    1.3    2.3/7.2
+  7600  margen-derecha   Puente Real                srr     3.1     26   2.2    1.4    3.6/7.2
+  7700  margen-derecha   Puente Real                srr     3.2      3   2.5    2.1    3.5/7.2
+  7800  margen-derecha   Puente Real                srr     3.1     66   3.3    1.2    1.7/3.9
+--- LAP 1: by zone (per km; quiet = share of running time inside stretches longer than 4 s)
+puente-real      rows/km  53.9  forced  17%  acts/km  37.1  mean gap  2.08 s  worst   9.8 s  quiet  22%
+valdepasillas    rows/km  34.9  forced  18%  acts/km  24.8  mean gap  2.19 s  worst   9.8 s  quiet  31%
+san-francisco    rows/km  37.9  forced  16%  acts/km  24.4  mean gap  2.11 s  worst  11.0 s  quiet  31%
+casco-antiguo    rows/km  43.8  forced   7%  acts/km  25.0  mean gap  2.07 s  worst  10.0 s  quiet  27%
+alcazaba-palmas  rows/km  37.1  forced  23%  acts/km  23.4  mean gap  1.96 s  worst  12.9 s  quiet  29%
+margen-derecha   rows/km  34.8  forced  26%  acts/km  25.0  mean gap  1.79 s  worst   8.4 s  quiet  20%
+--- LAP 1: 571 quiet stretches > 4 s past 120 m (19.0 per lap), 46 with no row at all on the road
+runner's lane in them: 0:sidewalk 208 | 1:road 150 | 2:road 103 | 1:pedestrian 41 | 0:pedestrian 35 | 2:pedestrian 17 | 2:sidewalk 9 | 2:median 8
+causes (metres, a metre may have several): pattern-gap 23698 | layout-change 22479 | pedestrian 12443 | ring 10874 | stork 5672 | finale 5070 | passage 1838 | bend 1488 | zone-edge 1059
+  seed 11: 4884-5156 m 12.9 s rows 2 lane 1:road alcazaba-palmas Avenida Joaquín Costa: pattern-gap 53, stork 101, layout-change 120, ring 75, bend 44, pedestrian 68, passage 30
+  seed 29: 4919-5160 m 11.6 s rows 1 lane 1:road alcazaba-palmas Avenida Joaquín Costa: pattern-gap 7, stork 102, layout-change 120, ring 75, bend 44, pedestrian 72, passage 30
+  seed 1: 4925-5166 m 11.6 s rows 3 lane 2:road alcazaba-palmas Avenida Joaquín Costa: pattern-gap 82, layout-change 121, ring 76, bend 44, pedestrian 78, passage 31
+  seed 12: 3096-3337 m 11.0 s rows 2 lane 2:road san-francisco Avenida Enrique Segura Otaño: pattern-gap 31, layout-change 78, ring 33, finale 120, stork 98
+  seed 12: 4927-5151 m 10.8 s rows 5 lane 2:road alcazaba-palmas Avenida Joaquín Costa: pattern-gap 80, layout-change 121, ring 76, bend 44, pedestrian 63, passage 31
+  seed 8: 3095-3320 m 10.3 s rows 2 lane 2:road san-francisco Avenida Enrique Segura Otaño: pattern-gap 30, layout-change 79, ring 34, finale 116, stork 99
+  seed 13: 4971-5181 m 10.2 s rows 5 lane 0:sidewalk alcazaba-palmas Avenida Joaquín Costa: pattern-gap 37, layout-change 120, ring 75, bend 44, pedestrian 93, passage 30
+  seed 6: 4062-4285 m 10.0 s rows 1 lane 0:pedestrian casco-antiguo Calle San Juan: finale 39, pedestrian 222, stork 101, zone-edge 16, passage 37, layout-change 17
+  seed 18: 4993-5194 m 9.8 s rows 4 lane 1:pedestrian alcazaba-palmas Avenida Joaquín Costa: pattern-gap 15, layout-change 120, ring 75, bend 44, pedestrian 106, passage 30
+  seed 18: 476-625 m 9.8 s rows 2 lane 0:sidewalk puente-real Puente Real: pattern-gap 19, layout-change 127, ring 88, zone-edge 16
+  seed 15: 3323-3534 m 9.7 s rows 4 lane 1:road san-francisco Avenida de Europa: finale 1, pattern-gap 24, stork 99, layout-change 65, bend 19, pedestrian 87
+  seed 17: 720-882 m 9.7 s rows 3 lane 1:road valdepasillas Puente Real: pattern-gap 54, stork 78, layout-change 92, ring 65
+first action at (m): median 47, max 50
+--- LAP 2: per 100 m (means over 30 seeds; quiet = longest stretch with no required action, median / worst seed)
+     m  zone             street                     lanes  rows forced% acts  gap s  quiet med/max
+     0  puente-real      Puente Real                srr     4.4     69   4.1    0.9    1.7/5.9
+   100  puente-real      Puente Real                srr     4.4     73   4.3    1.0    1.7/5.9
+   200  puente-real      Puente Real                srr     3.5     42   3.1    1.2    3.1/7.1
+   300  puente-real      Puente Real                srr     2.9      3   2.1    2.0    3.0/7.1
+   400  puente-real      Puente Real                srr     3.3     28   2.2    1.6    3.2/7.1
+   500  valdepasillas    Puente Real                srr     2.8      0   1.3    2.3    3.6/6.6
+   600  valdepasillas    Puente Real                srr     3.6     30   2.7    1.8    3.4/6.6
+   700  valdepasillas    Puente Real                srr     3.5      9   2.0    1.8    3.7/5.5
+   800  valdepasillas    Plaza Caldas da Rainha     srr     2.9      0   1.5    2.5    3.6/5.5
+   900  valdepasillas    Avenida Sinforiano Madroñe srr     2.5     62   2.7    1.4    3.5/7.1
+  1000  valdepasillas    Avenida Sinforiano Madroñe srr     2.8     34   2.0    2.2    3.5/7.1
+  1100  valdepasillas    Avenida Sinforiano Madroñe srr     2.7      4   1.7    2.4    3.9/8.4
+  1200  valdepasillas    Avenida Sinforiano Madroñe srr     2.9      6   1.5    2.3    4.0/8.4
+  1300  valdepasillas    Avenida Sinforiano Madroñe srr     2.8     37   2.1    2.2    4.0/8.4
+  1400  valdepasillas    Avenida Sinforiano Madroñe srr     2.7      6   2.0    2.0    3.4/7.6
+  1500  valdepasillas    Avenida Sinforiano Madroñe srr     3.0     24   2.0    2.2    3.7/7.6
+  1600  valdepasillas    Avenida Sinforiano Madroñe srr     2.9     42   2.5    1.7    3.0/5.3
+  1700  valdepasillas    Avenida Sinforiano Madroñe srr     2.8     21   2.4    1.5    3.7/6.7
+  1800  valdepasillas    Avenida María Auxiliadora  srr     2.5     12   1.6    2.6    3.9/7.2
+  1900  valdepasillas    Avenida María Auxiliadora  srr     2.8     52   2.8    1.3    2.6/7.2
+  2000  valdepasillas    Avenida María Auxiliadora  srr     3.4     55   3.3    1.3    2.6/7.2
+  2100  valdepasillas    Avenida María Auxiliadora  srr     3.4     50   2.9    1.3    2.5/5.2
+  2200  valdepasillas    Avenida María Auxiliadora  srr     2.7     41   2.1    1.5    3.0/4.7
+  2300  valdepasillas    Avenida María Auxiliadora  srr     3.8      1   2.5    2.0    3.0/7.3
+  2400  valdepasillas    Avenida María Auxiliadora  srr     2.5     39   1.5    1.6    2.8/7.3
+  2500  san-francisco    Avenida Villanueva         srr     4.0      5   2.1    2.2    3.7/7.3
+  2600  san-francisco    Avenida Miguel Ángel Celdr srr     2.3     17   1.5    2.1    3.9/6.4
+  2700  san-francisco    Avenida Miguel Ángel Celdr srr     3.8     35   3.2    1.7    3.3/6.8
+  2800  san-francisco    Avenida Miguel Ángel Celdr srr     3.4     29   2.7    1.2    3.2/6.8
+  2900  san-francisco    Avenida Enrique Segura Ota srs     3.5     18   2.0    2.2    3.7/5.1
+  3000  san-francisco    Avenida Enrique Segura Ota srs     3.9     16   2.4    1.5    4.1/10.2
+  3100  san-francisco    Avenida de Europa          srr     2.4      0   0.9    2.7    5.5/10.2
+  3200  san-francisco    Avenida de Europa          srr     2.0      0   1.4    4.5    5.5/10.2
+  3300  san-francisco    Avenida de Europa          srr     3.4      0   2.5    1.3    2.9/5.5
+  3400  san-francisco    Paseo San Francisco        ppp     3.2      3   1.7    2.6    3.8/5.1
+  3500  san-francisco    -                          ppp     4.0      0   1.7    2.2    3.8/6.5
+  3600  san-francisco    Plaza Minayo               srr     3.2     25   2.1    2.1    3.4/6.5
+  3700  casco-antiguo    Calle Obispo San Juan de R srs     4.4      3   2.5    1.5    3.3/7.7
+  3800  casco-antiguo    Plaza de España            ppp     3.6      0   1.3    2.4    4.4/8.2
+  3900  casco-antiguo    Calle San Juan             ppp     4.0     22   2.2    2.4    4.4/8.2
+  4000  casco-antiguo    Calle San Juan             ppp     3.0      0   2.2    2.1    3.1/8.2
+  4100  casco-antiguo    Calle Moreno Zancudo       ppp     3.6      0   1.9    1.4    4.9/9.2
+  4200  alcazaba-palmas  -                          ppp     1.2      0   0.6    3.3    5.0/9.2
+  4300  alcazaba-palmas  Plaza San José             ppp     4.1      0   2.0    3.1    5.0/9.8
+  4400  alcazaba-palmas  Calle San Atón             ppp     3.9      0   1.6    2.3    3.5/9.8
+  4500  alcazaba-palmas  Calle San Atón             ppp     3.3      0   1.4    2.5    3.8/9.8
+  4600  alcazaba-palmas  Avenida Joaquín Costa      srr     3.3      3   1.7    2.4    3.8/9.8
+  4700  alcazaba-palmas  Avenida Joaquín Costa      srr     3.7     14   2.4    2.0    3.4/8.4
+  4800  alcazaba-palmas  Avenida Joaquín Costa      srr     3.6     14   1.9    2.1    3.2/9.3
+  4900  alcazaba-palmas  Avenida Joaquín Costa      srr     3.5      9   2.1    1.7    5.9/9.8
+  5000  alcazaba-palmas  Plaza de los Reyes Católic srr     1.8      0   0.6    2.5    7.4/9.8
+  5100  alcazaba-palmas  -                          ppp     2.8     12   1.4    5.1    7.4/9.8
+  5200  alcazaba-palmas  Puente de Palmas           ppp     4.3     61   3.7    1.3    1.8/9.8
+  5300  alcazaba-palmas  Puente de Palmas           ppp     4.6     58   3.9    1.1    1.6/5.1
+  5400  alcazaba-palmas  Puente de Palmas           ppp     3.0     81   3.0    0.9    2.7/6.0
+  5500  alcazaba-palmas  Puente de Palmas           ppp     3.8      6   2.9    1.6    2.9/8.6
+  5600  alcazaba-palmas  Puente de Palmas           ppp     3.5     57   2.9    1.3    2.5/8.6
+  5700  margen-derecha   Puente de Palmas           ppp     3.5      4   2.4    1.7    3.7/8.6
+  5800  margen-derecha   Avenida Adolfo Díaz Ambron srm     3.0     26   2.2    1.8    3.1/7.1
+  5900  margen-derecha   Avenida Adolfo Díaz Ambron srm     4.4     35   3.5    1.2    2.2/7.1
+  6000  margen-derecha   Avenida Adolfo Díaz Ambron srm     2.7     28   2.6    1.1    3.3/6.9
+  6100  margen-derecha   Avenida Adolfo Díaz Ambron srm     3.1     25   1.9    2.5    3.7/6.9
+  6200  margen-derecha   Avenida Adolfo Díaz Ambron srm     2.9      5   1.9    2.0    3.1/7.5
+  6300  margen-derecha   Avenida Adolfo Díaz Ambron srr     2.9      0   1.5    2.2    3.5/7.5
+  6400  margen-derecha   Avenida Adolfo Díaz Ambron srr     2.8     61   2.8    1.7    3.5/7.5
+  6500  margen-derecha   Avenida Adolfo Díaz Ambron srr     2.8     30   1.7    1.6    3.2/6.1
+  6600  margen-derecha   Avenida Adolfo Díaz Ambron srr     3.6     30   2.6    1.9    3.3/7.1
+  6700  margen-derecha   Avenida Adolfo Díaz Ambron srr     3.0      4   1.7    2.1    3.3/7.1
+  6800  margen-derecha   Avenida de Elvas           srr     3.3      5   1.7    2.5    3.3/7.1
+  6900  margen-derecha   Avenida de Elvas           srr     3.5     42   3.0    1.4    2.6/7.0
+  7000  margen-derecha   Avenida de Elvas           srr     3.3     35   2.4    1.5    3.0/7.0
+  7100  margen-derecha   Avenida de Elvas           srr     3.0     32   2.2    1.9    3.1/5.8
+  7200  margen-derecha   Avenida de Elvas           srr     3.5     23   2.3    1.6    3.1/5.3
+  7300  margen-derecha   Avenida de Elvas           srr     3.0      1   1.1    2.1    3.7/5.3
+  7400  margen-derecha   Puente Real                srr     3.8     36   3.1    1.9    3.6/5.3
+  7500  margen-derecha   Puente Real                srr     3.8     35   3.0    1.2    2.3/6.2
+  7600  margen-derecha   Puente Real                srr     2.7     26   1.8    1.4    3.4/6.2
+  7700  margen-derecha   Puente Real                srr     3.5      1   2.6    2.1    3.4/6.7
+  7800  margen-derecha   Puente Real                srr     2.6     73   2.8    1.2    1.6/6.7
+--- LAP 2: by zone (per km; quiet = share of running time inside stretches longer than 4 s)
+puente-real      rows/km  41.0  forced  41%  acts/km  32.9  mean gap  1.35 s  worst   7.1 s  quiet   8%
+valdepasillas    rows/km  29.8  forced  26%  acts/km  21.8  mean gap  1.81 s  worst   8.4 s  quiet  19%
+san-francisco    rows/km  35.9  forced  14%  acts/km  22.1  mean gap  2.01 s  worst  10.2 s  quiet  31%
+casco-antiguo    rows/km  41.1  forced   8%  acts/km  22.9  mean gap  2.00 s  worst   9.2 s  quiet  30%
+alcazaba-palmas  rows/km  34.4  forced  23%  acts/km  21.9  mean gap  1.89 s  worst   9.8 s  quiet  27%
+margen-derecha   rows/km  33.5  forced  27%  acts/km  24.3  mean gap  1.67 s  worst   8.6 s  quiet  17%
+--- LAP 2: 376 quiet stretches > 4 s past 120 m (12.5 per lap), 31 with no row at all on the road
+runner's lane in them: 0:sidewalk 139 | 1:road 75 | 2:road 61 | 1:pedestrian 42 | 0:pedestrian 31 | 2:pedestrian 17 | 2:median 8 | 2:sidewalk 3
+causes (metres, a metre may have several): layout-change 17180 | pattern-gap 16599 | pedestrian 12446 | ring 7792 | stork 6377 | finale 4319 | passage 1569 | bend 1490 | zone-edge 652
+  seed 10: 3043-3299 m 10.2 s rows 5 lane 2:road san-francisco Avenida Enrique Segura Otaño: pattern-gap 82, layout-change 78, ring 33, finale 96
+  seed 28: 4381-4626 m 9.8 s rows 2 lane 2:pedestrian alcazaba-palmas Plaza San José: pedestrian 223, stork 111, layout-change 46
+  seed 10: 4984-5200 m 9.8 s rows 2 lane 0:pedestrian alcazaba-palmas Avenida Joaquín Costa: pattern-gap 23, layout-change 121, ring 76, bend 44, pedestrian 112, passage 31
+  seed 25: 4961-5172 m 9.6 s rows 2 lane 0:sidewalk alcazaba-palmas Avenida Joaquín Costa: pattern-gap 46, layout-change 121, ring 76, bend 44, pedestrian 84, passage 31
+  seed 28: 4937-5146 m 9.5 s rows 2 lane 2:road alcazaba-palmas Avenida Joaquín Costa: pattern-gap 70, layout-change 121, ring 76, bend 44, pedestrian 58, passage 31
+  seed 22: 4993-5199 m 9.4 s rows 2 lane 1:pedestrian alcazaba-palmas Avenida Joaquín Costa: pattern-gap 15, layout-change 120, ring 75, bend 44, pedestrian 111, passage 30
+  seed 13: 4899-5102 m 9.3 s rows 2 lane 1:road alcazaba-palmas Avenida Joaquín Costa: pattern-gap 66, stork 108, layout-change 94, ring 75, bend 44, pedestrian 14
+  seed 20: 4939-5141 m 9.2 s rows 2 lane 2:road alcazaba-palmas Avenida Joaquín Costa: pattern-gap 69, layout-change 120, ring 75, bend 44, pedestrian 53, passage 30
+  seed 5: 4115-4343 m 9.2 s rows 4 lane 1:pedestrian casco-antiguo Calle San Juan: pedestrian 228, zone-edge 15, passage 36, layout-change 64
+  seed 16: 3066-3297 m 9.2 s rows 4 lane 0:sidewalk san-francisco Avenida Enrique Segura Otaño: pattern-gap 59, layout-change 78, ring 33, finale 94
+  seed 26: 4980-5175 m 8.9 s rows 2 lane 1:road alcazaba-palmas Avenida Joaquín Costa: pattern-gap 28, layout-change 120, ring 75, bend 44, pedestrian 87, passage 30
+  seed 18: 4963-5157 m 8.9 s rows 3 lane 0:sidewalk alcazaba-palmas Avenida Joaquín Costa: pattern-gap 45, layout-change 120, ring 75, bend 44, pedestrian 69, passage 30
+first action at (m): median 8, max 29

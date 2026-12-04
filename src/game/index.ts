@@ -18,7 +18,7 @@ import {
 } from "../contracts";
 import { art } from "../art";
 import { Bot } from "./bot";
-import { ChaseCamera, type CameraMode, type SolidBox } from "./camera";
+import { ChaseCamera, frameEdge, type CameraMode, type SolidBox } from "./camera";
 import { layoutAt } from "./lanes";
 import { QualityGovernor, type QualityLevel } from "./quality";
 import { MEDIAN_GAP } from "./player";
@@ -626,7 +626,8 @@ class Game implements GameApi {
   private runnerAnim(run: Run): ActorAnim {
     const s = run.player;
     if (run.phase === "countdown" && run.intro) return "idle";
-    if (run.phase === "ending" || run.phase === "over") return run.cause === "caught" ? "caught" : "stumble";
+    // Caught: he stumbles to a stop, then the waiter's hand lands on his shoulder. A crash: he reels.
+    if (run.phase === "ending" || run.phase === "over") return run.cause === "caught" && this.grabbed(run) > 0.8 ? "caught" : "stumble";
     // Paused, or counting down to resume: keep the run cycle going (no standstill pose), so the
     // run picks up exactly where it stopped.
     if (this.state === "paused" || run.countdown > 0) return s.grounded ? (s.speed > 0 ? "run" : "idle") : "fall";
@@ -641,8 +642,14 @@ class Game implements GameApi {
     return "run";
   }
 
+  /** Caught: 0..1 how far the waiter's grab has gone (1 once his hand is on the runner); 0 otherwise. */
+  private grabbed(run: Run): number {
+    return run.cause === "caught" && run.phase !== "running" && run.phase !== "countdown" ? run.chaser.grabbed : 0;
+  }
+
   private waiterAnim(run: Run): ActorAnim {
     if (run.phase === "countdown" && run.intro) return "celebrate";
+    if (run.cause === "caught" && (run.phase === "ending" || run.phase === "over")) return this.grabbed(run) > 0.6 ? "caught" : "run";
     if (run.phase === "ending" || run.phase === "over") return run.endTime > 0.5 || run.phase === "over" ? "celebrate" : "run";
     if (this.state === "paused" || run.countdown > 0) return "idle";
     if (this.pathSample.rolling) return "roll";
@@ -762,13 +769,21 @@ class Game implements GameApi {
         this.waiterSide += (side - this.waiterSide) * Math.min(1, dt * 2.5);
         wx += this.waiterSide * sideOffset(gap);
       }
+      // The catch: he runs onto the runner's own line and surface, right behind him.
+      const grab = this.grabbed(run);
+      if (grab > 0) {
+        const k = grab * grab * (3 - 2 * grab);
+        wx += (px - wx) * k;
+        wy += (py - wy) * k;
+      }
       this.space.place(waiter.root, wz, wx, wy, 0, 0);
       world.placeBlob("waiter", wz, wx, 0, wy);
       this.waiterZ = -wz;
       // His own ground speed (the runner's plus how fast he closes in or drops back), so his stride
       // matches how he moves on screen.
-      const waiterSpeed = run.phase === "running" ? Math.max(0, speed + run.chaser.closing) : speed;
-      waiter.update(animDt, this.waiterAnim(run), Math.max(waiterSpeed, run.phase === "ending" ? 7 : 0));
+      const own = run.phase === "running" || (run.cause === "caught" && run.phase === "ending");
+      const waiterSpeed = own ? Math.max(0, speed + run.chaser.closing) : speed;
+      waiter.update(animDt, this.waiterAnim(run), Math.max(waiterSpeed, run.phase === "ending" && run.cause === "crash" ? 7 : 0));
       waiter.root.visible = gap < 40;
 
       if (s.grounded || py < this.groundY) this.groundY = py;
@@ -811,6 +826,8 @@ class Game implements GameApi {
       lookBias: run ? this.bendBias(p) : 0,
     });
     world.setCamera(this.cam.camera);
+    // Where the camera starts to show the waiter: plans his run-in after a stumble.
+    if (run) run.chaser.frameEdge = frameEdge(this.cam.narrowness, this.cam.camera.fov);
     // On the menu, keep the run's start built too (when the art can), so "Jugar" is instant.
     world.updateScenery(p, lap, this.cam.camera, run ? undefined : 0);
     world.updateAtmosphere(p, lap);
@@ -870,6 +887,13 @@ class Game implements GameApi {
   /** Side (+1 right, -1 left) of the runner with fewer obstacles, for the end shot. */
   private freeSide(run: Run): number {
     const s = run.player;
+    // The catch is framed from over the lanes (the street side has trees, poles and signs in the
+    // way): from an edge lane, the side towards the other lanes.
+    if (run.cause === "caught") {
+      const lanes = layoutAt(s.p).offsets.length;
+      if (s.lane <= 0) return 1;
+      if (s.lane >= lanes - 1) return -1;
+    }
     let left = 0;
     let right = 0;
     for (let i = 0; i < run.boxes.count; i++) {

@@ -349,6 +349,45 @@ def ring_arms(osm: OSM, geo: Geo, ring: Ring, route_ways: set[int]) -> list[dict
     return arms
 
 
+CAR_WAYS = ("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
+            "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "living_street", "service")
+
+
+def ring_through(osm: OSM, geo: Geo, ring: Ring) -> list[dict]:
+    """Carriageways that cross the ring's island (a "through-about": the main road goes straight on
+    through the middle, the ring only carries the turns). ring_arms keeps only legs that leave the
+    ring outwards, so a way from one ring node to another across the island was dropped and the
+    island was drawn whole over it."""
+    ring_nodes: set[int] = set()
+    for w in ring.ways:
+        ring_nodes.update(osm.ways[w].nodes)
+    for w in osm.ways.values():
+        if w.tags.get("junction") in ("roundabout", "circular") and "highway" in w.tags and set(w.nodes) & ring_nodes:
+            c = geo.way_xz(w)
+            if c is not None and abs(np.hypot(*(c.mean(0) - (ring.cx, ring.cz))) - ring.r) < ring.r * 0.6 + 3:
+                ring_nodes.update(w.nodes)
+    out = []
+    for w in osm.ways.values():
+        t = w.tags
+        if t.get("highway") not in CAR_WAYS or t.get("junction") in ("roundabout", "circular") or t.get("area") == "yes":
+            continue
+        if len(w.nodes) < 2 or w.nodes[0] not in ring_nodes or w.nodes[-1] not in ring_nodes or w.nodes[0] == w.nodes[-1]:
+            continue
+        c = geo.way_xz(w)
+        if c is None:
+            continue
+        d = np.hypot(c[:, 0] - ring.cx, c[:, 1] - ring.cz)
+        # through the island: every node within the ring's centreline and some well inside its inner kerb
+        if d.max() > ring.r + 1.0 or LineString(c).distance(Point(ring.cx, ring.cz)) > ring.rInner - 2.0:
+            continue
+        ow = t.get("oneway")
+        lanes = num(t.get("lanes"))
+        out.append({"way": w.id, "name": t.get("name"), "highway": t["highway"],
+                    "oneway": ow in ("yes", "1", "true", "-1"), "lanes": lanes, "width": num(t.get("width")),
+                    "line": c[::-1] if ow == "-1" else c})
+    return out
+
+
 def island_contents(osm: OSM, geo: Geo, ring: Ring) -> list[dict]:
     out = []
     c = Point(ring.cx, ring.cz)

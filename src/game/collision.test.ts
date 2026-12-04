@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LANE_WIDTH, OBSTACLE_DEFS, type ObstacleKind } from "../contracts";
-import { BoxSet, type Aabb, type Contact } from "./collision";
+import { BoxSet, ROOF_BRIDGE, type Aabb, type Contact } from "./collision";
 import { createEvents, createPlayer, prevRunnerBox, runnerBox, stepPlayer, type PlayerAction, type PlayerState } from "./player";
 import type { ObstacleSpawn } from "./spawns";
 import { TICK } from "./tuning";
@@ -89,6 +89,54 @@ describe("collisions", () => {
     expect(r.contact).toBe("front");
     // The runner's front met the vehicle's front close to the meeting distance.
     expect(Math.abs(r.state.p - car.d)).toBeLessThan(2.5);
+  });
+
+  it("a traffic jam of one vehicle type is one level walkway: no dip, no landing per vehicle (#47)", () => {
+    // Cars nose to tail with jam gaps from 0.4 to 2.5 m.
+    const cars: ObstacleSpawn[] = [];
+    let front = 6;
+    for (const gap of [0.4, 2.5, 1.2, 0.8, 2.0]) {
+      cars.push(obstacle("coche", 0, front));
+      front += OBSTACLE_DEFS.coche.length + gap;
+    }
+    cars.push(obstacle("coche", 0, front));
+    const world = new BoxSet(cars);
+    const s = createPlayer();
+    const ev = createEvents();
+    let landings = 0;
+    let lowest = Infinity;
+    for (let i = 0; i < Math.round(3 / TICK); i++) {
+      s.speed = 12;
+      stepPlayer(s, i === Math.round(0.2 / TICK) ? ["jump"] : [], TICK, world, ev);
+      if (ev.landed) landings++;
+      const onLine = s.p > 6 + 1 && s.p < front + OBSTACLE_DEFS.coche.length - 0.5;
+      if (onLine && s.supportId >= 0) lowest = Math.min(lowest, s.y);
+      if (onLine && landings > 0) {
+        expect(s.grounded).toBe(true);
+        expect(s.y).toBe(OBSTACLE_DEFS.coche.yMax);
+      }
+    }
+    expect(landings).toBe(1);
+    expect(lowest).toBe(OBSTACLE_DEFS.coche.yMax);
+  });
+
+  it("the walkway does not bridge a wider gap, a different height, or from the road", () => {
+    const at = (spawns: ObstacleSpawn[], p: number, feet: number): number => {
+      const world = new BoxSet([...spawns].sort((a, b) => a.d - b.d));
+      world.prepare(p, p);
+      return world.surface(0, p, feet).height;
+    };
+    const car = obstacle("coche", 0, 0);
+    const end = OBSTACLE_DEFS.coche.length;
+    // the same height within ROOF_BRIDGE: bridged
+    expect(at([car, obstacle("coche", 0, end + ROOF_BRIDGE - 0.1)], end + 1, 1.45)).toBe(OBSTACLE_DEFS.coche.yMax);
+    // wider: a real drop
+    expect(at([car, obstacle("coche", 0, end + ROOF_BRIDGE + 0.5)], end + 1, 1.45)).toBe(0);
+    // a car then a van (a step up beyond STEP_UP: jump), a van then a car (a step down: drop)
+    expect(at([car, obstacle("furgoneta", 0, end + 1)], end + 0.5, 1.45)).toBe(0);
+    expect(at([obstacle("furgoneta", 0, 0), obstacle("coche", 0, OBSTACLE_DEFS.furgoneta.length + 1)], OBSTACLE_DEFS.furgoneta.length + 0.5, 2.6)).toBe(0);
+    // from the road, nothing changes
+    expect(at([car, obstacle("coche", 0, end + 1)], end + 0.5, 0)).toBe(0);
   });
 
   it("a car in the next lane is harmless", () => {

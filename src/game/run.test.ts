@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { FLIGHT_HEIGHT, LANE_WIDTH, OBSTACLE_DEFS, POWERUPS, ZONES, type GameEvent, type ObstacleKind } from "../contracts";
 import { Bot } from "./bot";
 import { Run, reachesPickup, type RunFx } from "./run";
-import { TICK } from "./tuning";
+import { CHASER_GRAB } from "./chaser";
+import { CATCH_HOLD, CATCH_REACH_TIME, TICK } from "./tuning";
 
 /** Node global (the project has no @types/node). */
 declare const process: { env: Record<string, string | undefined> };
@@ -100,6 +101,30 @@ describe("run", () => {
     expect(events.some((e) => e.type === "caught")).toBe(true);
     const over = events.find((e) => e.type === "gameover");
     expect(over?.type === "gameover" && over.summary.cause).toBe("caught");
+  });
+
+  it("a catch: the runner stumbles to a stop as the waiter's hand lands, then a hold before game over", () => {
+    const { run, events } = startRunning(3);
+    put(run, "bus", -1, run.player.p - 2);
+    run.push("left");
+    ticks(run, 0.3);
+    ticks(run, 1.5);
+    put(run, "bus", 1, run.player.p - 2);
+    run.push("right");
+    for (let i = 0; i < 60 && run.phase === "running"; i++) run.tick(TICK);
+    expect(run.cause).toBe("caught");
+    const speed = run.player.speed;
+    expect(speed).toBeGreaterThan(5);
+    expect(run.catchTime).toBeGreaterThanOrEqual(CATCH_REACH_TIME);
+    ticks(run, run.catchTime + TICK);
+    expect(run.player.speed).toBe(0);
+    expect(run.chaser.gap).toBeCloseTo(CHASER_GRAB, 6);
+    expect(run.chaser.grabbed).toBe(1);
+    // The camera holds on the two before the game-over screen.
+    expect(events.some((e) => e.type === "gameover")).toBe(false);
+    ticks(run, CATCH_HOLD);
+    expect(run.phase).toBe("over");
+    expect(events.some((e) => e.type === "gameover")).toBe(true);
   });
 
   it("the patinete absorbs one crash", () => {

@@ -26,7 +26,7 @@ from fetch_osm import merged_path
 from lap import START_NODE, raw_lap, resample, radius_over, smooth_closed
 from osm import CACHE, OSM, Frame, Geo
 from rasters import DSM, DSM_LEAFOFF, DTM, Ndvi, Raster
-from ringpath import fluid_rings, island_contents, ring_arms, ring_geometry
+from ringpath import fluid_rings, island_contents, ring_arms, ring_geometry, ring_through
 from route import roundabout_islands
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1019,6 +1019,13 @@ def build_roundabouts(osm: OSM, geo: Geo, route: Route, secs: list[dict], rmeta:
         arms.sort(key=lambda a: a["bearing"])
         island = [{"osm": it["osm"], "x": qn(it["x"]), "z": qn(it["z"]), **({"area": qn(it["area"])} if "area" in it else {}), "tags": it["tags"]}
                   for it in island_contents(osm, geo, ring)]
+        # carriageways straight across the island (a through-about): width from the tag, else lanes
+        through = []
+        for tw in ring_through(osm, geo, ring):
+            n_lanes = int(tw["lanes"]) if tw["lanes"] else (2 if tw["highway"] in ("trunk", "primary", "secondary") else 1) * (1 if tw["oneway"] else 2)
+            through.append({"name": tw["name"], "highway": tw["highway"], "oneway": tw["oneway"], "lanes": n_lanes,
+                            "width": qn(tw["width"] or n_lanes * LANE_W.get(tw["highway"], 3.0)),
+                            "line": qflat(tw["line"]), "osmWay": tw["way"]})
         target = ring.r_target / e.get("relax", 1.0)
         rate_lim = e.get("rateRelax", 1.0) / ring.r_target / 12.0  # heading rate ramps over ≥ 12 m (relaxed if needed)
         out.append({
@@ -1038,6 +1045,7 @@ def build_roundabouts(osm: OSM, geo: Geo, route: Route, secs: list[dict], rmeta:
             "solved": "minRadiusAfter" in e,
             "arms": arms,
             "island": island,
+            "through": through,
         })
     return out
 

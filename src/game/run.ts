@@ -45,6 +45,7 @@ import {
   difficultyAt,
   reactionWindow,
   PATINETE_SPEED_FACTOR,
+  CATCH_HOLD,
   ROLL_HEIGHT,
   RUNNER_HALF_DEPTH,
   RUNNER_HALF_WIDTH,
@@ -98,6 +99,7 @@ interface NearTrack {
 }
 
 export const COUNTDOWN_TIME = 1.5;
+/** Seconds from a crash to the game-over screen. A catch takes its own time (`endingTime`). */
 export const ENDING_TIME = 1.25;
 /** Same-direction traffic is on screen for a long time before you overtake it: generate far ahead. */
 const GENERATE_AHEAD = 760;
@@ -154,6 +156,10 @@ export class Run {
   crashedId = -1;
   /** Running speed when the run ended (vehicles brake from their speed relative to it). */
   endSpeed = 0;
+  /** Seconds from the end of the run (crash or catch) to the game-over screen. */
+  endingTime = ENDING_TIME;
+  /** Caught: seconds until the waiter's hand lands and the runner has stumbled to a stop. */
+  catchTime = 0;
   readonly layoutFn: LayoutFn;
   /** Bellotas being pulled by the magnet: current position. */
   readonly magnet = new Map<number, { x: number; y: number; d: number; px: number; py: number; pd: number }>();
@@ -433,10 +439,11 @@ export class Run {
   private tickEnding(dt: number): void {
     const s = this.player;
     this.endTime += dt;
-    s.speed = this.cause === "crash" ? 0 : Math.max(0, s.speed - 30 * dt);
+    // Caught: the runner stumbles to a stop just as the waiter's hand lands (constant braking).
+    s.speed = this.cause === "crash" ? 0 : this.endSpeed * Math.max(0, 1 - this.endTime / this.catchTime);
     stepPlayer(s, [], dt, this.boxes, this.ev);
     this.chaser.update(dt);
-    if (this.endTime >= ENDING_TIME) {
+    if (this.endTime >= this.endingTime) {
       this.phase = "over";
       this.cfg.emit({ type: "gameover", summary: this.summary() });
     }
@@ -611,6 +618,7 @@ export class Run {
     this.crashedOn = kind;
     this.phase = "ending";
     this.endTime = 0;
+    this.endingTime = ENDING_TIME;
     this.chaser.arrive();
     const s = this.player;
     s.p = s.pp; // Do not draw the runner inside the obstacle.
@@ -626,7 +634,8 @@ export class Run {
     this.crashedOn = undefined;
     this.phase = "ending";
     this.endTime = 0;
-    this.chaser.grab();
+    this.catchTime = this.chaser.grab();
+    this.endingTime = this.catchTime + CATCH_HOLD;
     this.cfg.emit({ type: "caught" });
     this.cfg.fx({ type: "shake", amount: 0.5 });
   }

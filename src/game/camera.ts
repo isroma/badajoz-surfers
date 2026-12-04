@@ -103,6 +103,18 @@ export function boomFor(narrow: number): { back: number; up: number; lookUp: num
   return { back: BACK + (NARROW_BACK - BACK) * n, up: UP + (NARROW_UP - UP) * n, lookUp: NARROW_LOOK_UP * n };
 }
 
+/**
+ * How far behind the runner (m) a figure FIGURE_HEIGHT tall comes into the bottom of the chase
+ * camera's frame (his head first), for a street narrowness and vertical FOV (degrees).
+ */
+export function frameEdge(narrow: number, fov: number): number {
+  const boom = boomFor(narrow);
+  const down = Math.atan((boom.up - 1 - boom.lookUp) / (boom.back + LOOK_AHEAD));
+  const edge = down + ((fov * Math.PI) / 180) / 2;
+  return boom.back - (boom.up - FIGURE_HEIGHT) / Math.tan(edge);
+}
+const FIGURE_HEIGHT = 1.85;
+
 const BACK = 6.5;
 const UP = 3.2;
 const LOOK_AHEAD = 12;
@@ -288,6 +300,10 @@ export class ChaseCamera {
   private readonly sDip: Spring = { x: 0, v: 0 };
   /** Narrowness of the street (0..1, see streetNarrowness), through a spring. */
   private readonly sNarrow: Spring = { x: 0, v: 0 };
+  /** 0 (wide street) .. 1 (narrow): how far the boom is pulled in. */
+  get narrowness(): number {
+    return this.sNarrow.x;
+  }
   private fov = BASE_FOV;
   private punch = 0;
   private bobPhase = 0;

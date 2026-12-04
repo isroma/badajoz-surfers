@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { boomFor } from "./camera";
-import { CHASER_FAR, CHASER_GRAB, CHASER_HEELS, Chaser, heelsSide, sideOffset } from "./chaser";
-import { CHASER_CATCH_UP_TIME, CHASER_FALL_BACK_TIME, STUMBLE_WINDOW, TICK } from "./tuning";
+import { boomFor, frameEdge } from "./camera";
+import { CHASER_FAR, CHASER_GRAB, CHASER_HEELS, Chaser, FRAME_EDGE, HUD_HOT, grabTime, heelsSide, runIn, sideOffset } from "./chaser";
+import { CATCH_REACH_TIME, CHASER_ENTRY, CHASER_FALL_BACK_TIME, STUMBLE_WINDOW, TICK } from "./tuning";
 
-/** Roughly where the chase camera (6.5 m back, 3.2 m up) stops showing him: his head leaves the frame. */
-const IN_FRAME = 4.7;
+/** Where the wide-street chase camera (6.5 m back, 3.2 m up) stops showing him: his head leaves the frame (4.8 m measured in the game). */
+const IN_FRAME = FRAME_EDGE;
 
 interface Sample {
   t: number;
@@ -16,8 +16,9 @@ interface Sample {
 }
 
 /** A stumble with the waiter far behind, sampled every tick for `seconds`. */
-function stumbleTrace(seconds: number): Sample[] {
+function stumbleTrace(seconds: number, edge = FRAME_EDGE): Sample[] {
   const c = new Chaser();
+  c.frameEdge = edge;
   c.far();
   c.stumble();
   const out: Sample[] = [];
@@ -33,32 +34,68 @@ const firstIn = (trace: Sample[]): Sample | undefined => trace.find((s) => s.gap
 describe("the waiter after a stumble", () => {
   const trace = stumbleTrace(STUMBLE_WINDOW + CHASER_FALL_BACK_TIME + 1);
 
-  it("comes into frame over a believable time, not in a blink", () => {
+  it("the camera geometry agrees with the game: he shows from about 4.7 m back in a wide street, 3.1 m in a narrow one", () => {
+    expect(Math.abs(frameEdge(0, 62) - FRAME_EDGE)).toBeLessThan(0.15);
+    expect(frameEdge(1, 62)).toBeGreaterThan(2.9);
+    expect(frameEdge(1, 62)).toBeLessThan(3.4);
+    // A wider lens (speed, patinete) shows him from further back.
+    expect(frameEdge(0, 78)).toBeGreaterThan(frameEdge(0, 62));
+  });
+
+  it("starts running in from out of sight, behind the camera (no pop)", () => {
+    expect(CHASER_ENTRY).toBeGreaterThan(boomFor(0).back + 0.8);
+    for (const narrow of [0, 0.5, 1]) {
+      for (const fov of [62, 72, 78]) {
+        const plan = runIn(frameEdge(narrow, fov));
+        expect(plan.start).toBeGreaterThan(boomFor(narrow).back + 0.5);
+        expect(plan.start).toBeLessThan(9);
+        expect(plan.time).toBeLessThan(STUMBLE_WINDOW - 0.5);
+      }
+    }
+    expect(trace[0]?.gap ?? 0).toBeGreaterThan(runIn(FRAME_EDGE).start - 0.1);
+  });
+
+  for (const narrow of [0, 1]) {
+    it(`comes into frame about 0.55 s after the stumble (0.6-0.7 s in the game), running in at about 3 m/s (narrow ${narrow})`, () => {
+      const edge = frameEdge(narrow, 62);
+      const t = stumbleTrace(2, edge);
+      const entry = t.find((s) => s.gap < edge);
+      expect(entry?.t ?? 9).toBeGreaterThan(0.5);
+      expect(entry?.t ?? 9).toBeLessThan(0.6);
+      expect(entry?.closing ?? 0).toBeGreaterThan(3);
+      expect(entry?.closing ?? 9).toBeLessThan(3.6);
+    });
+  }
+
+  it("comes into frame soon (0.5-0.7 s), still running in, not in a blink", () => {
     const entry = firstIn(trace);
     expect(entry).toBeDefined();
-    // (was 0.33 s at 64 m/s faster than the runner: a pop-in)
-    expect(entry?.t ?? 0).toBeGreaterThan(1.2);
-    expect(entry?.t ?? 9).toBeLessThan(2);
+    // (was 0.33 s at 64 m/s faster than the runner, then 1.7 s)
+    expect(entry?.t ?? 0).toBeGreaterThan(0.5);
+    expect(entry?.t ?? 9).toBeLessThan(0.7);
+    expect(entry?.closing ?? 0).toBeGreaterThan(2);
+    expect(entry?.closing ?? 9).toBeLessThan(4.5);
   });
 
   it("slows down as he closes in on screen and never overshoots the heels", () => {
     for (const s of trace) {
       expect(s.gap).toBeGreaterThanOrEqual(CHASER_HEELS - 1e-9);
-      if (s.gap < IN_FRAME && s.t < STUMBLE_WINDOW) expect(s.closing).toBeLessThan(5);
+      if (s.gap < IN_FRAME && s.t < STUMBLE_WINDOW) expect(s.closing).toBeLessThan(4.5);
     }
     const onScreen = trace.filter((s) => s.gap < IN_FRAME && s.t < STUMBLE_WINDOW);
     for (let i = 1; i < onScreen.length; i++) expect(onScreen[i]?.closing ?? 0).toBeLessThanOrEqual((onScreen[i - 1]?.closing ?? 0) + 1e-9);
   });
 
-  it("is at the heels by CATCH_UP_TIME and stays there for the whole stumble window", () => {
+  it("is at the heels once the run-in ends and stays there for the whole stumble window", () => {
+    const arrive = runIn(FRAME_EDGE).time;
     for (const s of trace) {
-      if (s.t >= CHASER_CATCH_UP_TIME && s.t <= STUMBLE_WINDOW) expect(s.gap).toBeCloseTo(CHASER_HEELS, 6);
+      if (s.t >= arrive && s.t <= STUMBLE_WINDOW) expect(s.gap).toBeCloseTo(CHASER_HEELS, 6);
     }
   });
 
-  it("falls back gradually: on screen for more than 1.5 s after the window, gone by the end", () => {
+  it("falls back gradually once the window ends: about a second more on screen, gone by the end", () => {
     const leaves = trace.find((s) => s.t > STUMBLE_WINDOW && s.gap >= IN_FRAME);
-    expect(leaves?.t ?? 0).toBeGreaterThan(STUMBLE_WINDOW + 1.5);
+    expect(leaves?.t ?? 0).toBeGreaterThan(STUMBLE_WINDOW + 0.8);
     // No pop: a small step per tick while he is in frame.
     for (let i = 1; i < trace.length; i++) {
       const a = trace[i - 1];
@@ -68,13 +105,20 @@ describe("the waiter after a stumble", () => {
     expect(trace[trace.length - 1]?.gap).toBe(CHASER_FAR);
   });
 
-  it("is on screen for several seconds in all (was 2.5 s)", () => {
+  it("is on screen for about 5 s in all (was 8.2 s, and 2.5 s before that)", () => {
     const seen = trace.filter((s) => s.gap < IN_FRAME).length * TICK;
-    expect(seen).toBeGreaterThan(8);
+    expect(seen).toBeGreaterThan(4.5);
+    expect(seen).toBeLessThan(5.5);
   });
 
   it("keeps the rule: a second stumble catches you for exactly STUMBLE_WINDOW seconds", () => {
     for (const s of trace) expect(s.close).toBe(s.t < STUMBLE_WINDOW);
+  });
+
+  it("the window is what the screen shows: he is in frame for most of it", () => {
+    const inWindow = trace.filter((s) => s.t < STUMBLE_WINDOW);
+    const seen = inWindow.filter((s) => s.gap < IN_FRAME).length / inWindow.length;
+    expect(seen).toBeGreaterThan(0.8);
   });
 
   it("the HUD meter agrees with the screen: hot (0.6) while he is in frame, gone once he is out of sight", () => {
@@ -85,17 +129,58 @@ describe("the waiter after a stumble", () => {
     }
   });
 
-  it("a stumble while he falls back starts the catch-up from where he is (no jump)", () => {
+  it("the HUD meter is hot exactly while a second stumble would catch you", () => {
     const c = new Chaser();
     c.far();
     c.stumble();
-    for (let i = 0; i < (STUMBLE_WINDOW + 1.5) / TICK; i++) c.update(TICK);
+    for (let i = 1; i <= (STUMBLE_WINDOW + CHASER_FALL_BACK_TIME) / TICK; i++) {
+      c.update(TICK);
+      expect(c.hudValue > HUD_HOT).toBe(c.close);
+    }
+  });
+
+  it("a stumble while he falls back (still in frame) starts the run-in from where he is (no jump)", () => {
+    const c = new Chaser();
+    c.far();
+    c.stumble();
+    for (let i = 0; i < (STUMBLE_WINDOW + 0.8) / TICK; i++) c.update(TICK);
     const before = c.gap;
+    expect(before).toBeLessThan(IN_FRAME);
     expect(c.close).toBe(false);
     c.stumble();
     c.update(TICK);
     expect(Math.abs(c.gap - before)).toBeLessThan(0.1);
     expect(c.close).toBe(true);
+  });
+});
+
+describe("the catch", () => {
+  it("closes the last gap and stops with his hand on the runner, never overshooting", () => {
+    for (const ahead of [0.3, 1, 2.5]) {
+      const c = new Chaser();
+      c.far();
+      c.stumble();
+      for (let i = 0; i < ahead / TICK; i++) c.update(TICK);
+      const from = c.gap;
+      const t = c.grab();
+      expect(t).toBeGreaterThanOrEqual(CATCH_REACH_TIME);
+      expect(t).toBeCloseTo(grabTime(Math.min(from, CHASER_ENTRY)), 9);
+      let last = c.gap;
+      for (let i = 0; i < (t + 1) / TICK; i++) {
+        c.update(TICK);
+        expect(c.gap).toBeLessThanOrEqual(last + 1e-9);
+        expect(c.gap).toBeGreaterThanOrEqual(CHASER_GRAB - 1e-9);
+        last = c.gap;
+      }
+      expect(c.gap).toBeCloseTo(CHASER_GRAB, 9);
+      expect(c.grabbed).toBe(1);
+    }
+  });
+
+  it("from further back takes longer, at a believable sprint", () => {
+    expect(grabTime(CHASER_HEELS)).toBe(CATCH_REACH_TIME);
+    expect(grabTime(CHASER_ENTRY)).toBeGreaterThan(CATCH_REACH_TIME);
+    expect((CHASER_ENTRY - CHASER_GRAB) / grabTime(CHASER_ENTRY)).toBeLessThan(10);
   });
 });
 

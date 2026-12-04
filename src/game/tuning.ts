@@ -111,12 +111,18 @@ export const SPEED_CAP = 24;
 export const SPEED_CAP_PER_LAP = 2.5;
 export const SPEED_MAX = 34;
 
-/** Difficulty (0..1) by distance; it keeps rising into lap 2 and stays at 1 after. */
-export const DIFFICULTY_RAMP: readonly (readonly [number, number])[] = [[0, 0], [500, 0.22], [2000, 0.55], [6000, 0.85], [12000, 1]];
-/** Rows that force a jump or a roll (street-wide barriers, blocked neighbours) from this difficulty (≈ 500 m)... */
+/** Difficulty (0..1) by distance: a quarter from the start (#47), rising into lap 2, 1 from 10 km. */
+export const DIFFICULTY_RAMP: readonly (readonly [number, number])[] = [[0, 0.25], [500, 0.35], [2000, 0.6], [5000, 0.85], [10000, 1]];
+/** Rows that force a jump or a roll (street-wide barriers, blocked neighbours) from this difficulty (from the start, after the opening)... */
 export const FORCED_FROM = 0.2;
-/** ...and two forced actions in sequence (a fair gap apart) from this one (≈ 2 km). */
+/** ...and two forced actions in sequence (a fair gap apart) from this one (≈ 1.6 km). */
 export const DOUBLE_FORCED_FROM = 0.5;
+/**
+ * Where the route turns faster than this (rad/s of heading at the planned speed: a bend, a
+ * roundabout arc) no row forces a jump or a roll, nor within a reaction's running of it
+ * (track.ts nearBend): on a turn the runner only steers (#47, playtest of 4 December).
+ */
+export const BEND_YAW = 0.25;
 /**
  * A roof route may wall every ground lane (the ramp onto the roofs is the way through, #42) with
  * chance ROOF_ONLY_GAIN × difficulty, from FORCED_FROM and once the run has shown a roof route
@@ -132,32 +138,46 @@ export const REACTION_EASY = 0.65;
 export const REACTION_HARD = 0.5;
 /** Extra seconds between rows at difficulty 0 (none at 1: rows come down to the reaction window). */
 export const ROW_BREATH = 0.35;
-/** Extra seconds between patterns at difficulty 0, and a random extra up to PATTERN_JITTER s (both shrink to a third at 1). */
+/**
+ * A breathing pause of PATTERN_BREATH s after a pattern longer than LONG_PATTERN s (a hard run of
+ * rows), and a random extra up to PATTERN_JITTER s after every pattern (both shrink to a third at
+ * difficulty 1).
+ */
 export const PATTERN_BREATH = 0.35;
-export const PATTERN_JITTER = 0.35;
+export const LONG_PATTERN = 2.5;
+export const PATTERN_JITTER = 0.2;
 
 /**
- * The warm-up of lap 1 (track.ts), from the bridge head: until WELCOME_UNTIL m dodges only in
- * the road lanes (clutter on the pavement), two neighbouring lanes passable (an obvious open
- * lane), rows WELCOME_GAP s apart, oncoming traffic only on the far side. After it only the
- * fairness rule (fairness.ts) and the difficulty curve apply.
+ * No lane goes longer than this (s, at the cursor) without something standing in it: the next
+ * pattern must use it (track.ts), so a runner who keeps to one lane still meets things.
  */
-export const WELCOME_UNTIL = 200;
-export const WELCOME_GAP = 1.8;
+export const LANE_QUIET = 2;
 export const PATINETE_SPEED_FACTOR = 1.25;
 export const STUMBLE_SLOWDOWN = 0.65; // speed factor right after a stumble, recovers over ~1 s
-export const STUMBLE_WINDOW = 8; // a second stumble within this many seconds = caught
 /**
- * The waiter after a stumble (chaser.ts). He closes in like a first-order lag: what is left of
- * the gap shrinks as e^(-t/TAU), so he is quick while still out of frame and slows as he enters
- * it (about 3 m/s faster than the runner at the frame edge, 4.5-5 m behind), then settles at the
- * heels, exactly there by CATCH_UP_TIME. He stays at the heels for the rest of STUMBLE_WINDOW
- * (on screen for as long as a second stumble would catch you), then falls back over
- * FALL_BACK_TIME with a cubic ease-in: slowly at first, so he drops out of frame over ~2 s.
+ * A second stumble within this many seconds = caught. It matches what the screen shows: the
+ * waiter is in frame at the runner's heels for this long (see the chaser constants below).
  */
-export const CHASER_CATCH_UP_TAU = 0.7;
-export const CHASER_CATCH_UP_TIME = 4;
-export const CHASER_FALL_BACK_TIME = 4;
+export const STUMBLE_WINDOW = 4.5;
+/**
+ * The waiter after a stumble (chaser.ts). From far behind he starts just out of sight (behind the
+ * camera) and runs in with a cubic ease-out, planned so he comes into frame ENTER_TIME s after the
+ * stumble at ENTER_SPEED m/s faster than the runner (in wide and narrow streets alike), then slows
+ * to the heels. He stays at the heels until STUMBLE_WINDOW ends, then falls back over
+ * FALL_BACK_TIME with a cubic ease-in (slowly at first: he leaves the frame about 1.1 s later).
+ * On screen about 5 s in all. ENTRY caps where he starts after a crash or a grab.
+ */
+export const CHASER_ENTER_TIME = 0.55;
+export const CHASER_ENTER_SPEED = 3.3;
+export const CHASER_ENTRY = 7.6;
+export const CHASER_FALL_BACK_TIME = 2.4;
+/**
+ * The catch (a second stumble): the waiter closes the last gap in at least CATCH_REACH_TIME (more
+ * from further back) while the runner stumbles to a stop, his hand lands on the runner's shoulder
+ * as the runner stops, and the camera holds on the two for CATCH_HOLD before the game-over screen.
+ */
+export const CATCH_REACH_TIME = 0.45;
+export const CATCH_HOLD = 1.4;
 /** Metres behind the heels the HUD chase meter covers: full at the heels, "hot" (0.6) about where he enters the frame. */
 export const CHASER_METER_RANGE = 6;
 /** Metres the waiter runs to one side of the runner's path at the heels (a third of a lane), so he never hides the runner. */
@@ -255,7 +275,7 @@ export function setDifficultyOverride(value: number | null): void {
   difficultyOverride = value === null || !Number.isFinite(value) ? null : Math.min(1, Math.max(0, value));
 }
 
-/** 0..1 difficulty at a distance (DIFFICULTY_RAMP: full difficulty from 12 km, half-way through lap 2). */
+/** 0..1 difficulty at a distance (DIFFICULTY_RAMP: full difficulty from 10 km, early in lap 2). */
 export function difficultyAt(distance: number): number {
   return difficultyOverride ?? lookup(DIFFICULTY_RAMP, Math.max(0, distance));
 }

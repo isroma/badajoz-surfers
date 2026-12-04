@@ -338,9 +338,10 @@ function stumble(o: Float32Array, c: ClipCtx): void {
   const t = c.t;
   const trip = smooth(0, 0.08, t);
   const recover = smooth(0.12, 0.55, t);
-  // fast stutter steps
+  // fast stutter steps, settling to planted feet as the runner comes to a stop (no running on the spot)
   const u = frac((c.phase * 1.35) / TAU);
-  runLegs(o, u, 0.55, 0.8);
+  const go = smooth(0.5, 5, c.speed);
+  runLegs(o, u, 0.55 * go, 0.8 * go);
   const L = c.lead;
   const k = trip * (1 - recover);
   // the catch: one leg flung forward, one caught behind
@@ -371,15 +372,22 @@ function stumble(o: Float32Array, c: ClipCtx): void {
 function caught(o: Float32Array, c: ClipCtx): void {
   const t = c.time;
   if (c.waiter) {
-    // grabbing forward
-    spine(o, B.spine, 0.2);
-    spine(o, B.chest, 0.1);
-    for (const side of SIDES) arm(o, side, 1.45, 0.05, 0.2, 0.45, 0.15, 0.15);
-    leg(o, -1, 0.25, 0, 0, 0.3);
-    leg(o, 1, -0.15, 0, 0, 0.2);
+    // The grab, from right behind the runner: the left hand out flat on the runner's left
+    // shoulder, the unpaid bill held up high in the right and shaken; braced, left foot forward.
+    const sh = Math.sin(t * 14);
+    spine(o, B.hips, 0.04);
+    spine(o, B.spine, 0.12);
+    spine(o, B.chest, 0.06, 0.08);
+    spine(o, B.neck, -0.1);
+    spine(o, B.head, -0.06, 0, 0.06 * Math.sin(t * 7));
+    arm(o, -1, 1.5, -0.05, 0.1, 0.22, 0.12, 0.2, 0.55);
+    arm(o, 1, 2.6 + 0.1 * sh, 0.3, -0.2, 0.5 + 0.2 * Math.sin(t * 14 + 1), 0.25, 0, 0, 0.3 * Math.sin(t * 14 + 2));
+    leg(o, -1, 0.32, 0.02, 0, 0.3, 0.05);
+    leg(o, 1, -0.18, 0.02, 0.1, 0.22);
     face(o, "browAngry", 1);
     face(o, "smirk", 0.8);
     face(o, "squint", 0.4);
+    face(o, "open", 0.25 + 0.2 * Math.max(0, Math.sin(t * 7)));
     return;
   }
   // lifted by the collar: on tiptoe, shoulders up, sheepish grin, peeking back at the waiter
