@@ -1,4 +1,5 @@
 import { createGame } from "./game";
+import { preloadModels } from "./art/models";
 import { createShell } from "./ui";
 import { createTrack, loadCity } from "./city";
 
@@ -55,6 +56,8 @@ async function boot(): Promise<void> {
   const cityMs = performance.now() - t0;
   try {
     progress("la ciudad");
+    // (landmark models made in Blender: in memory before the city is built)
+    await preloadModels();
     const game = createGame(canvas, shell.gameOptions, world);
     // Keep the loading screen until the menu scene is built and every shader compiled.
     await (game as typeof game & { ready?: Promise<void> }).ready;

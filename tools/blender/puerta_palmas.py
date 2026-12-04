@@ -14,7 +14,13 @@ from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = argv[0] if argv else "/tmp/puerta_palmas.glb"
-PREVIEW = argv[1] if len(argv) > 1 else None
+PREVIEW = argv[1] if len(argv) > 1 and not argv[1].startswith("--") else None
+def arg(name, default):
+    return float(argv[argv.index(name) + 1]) if name in argv else default
+# The opening the game needs: half its width and the height its arch springs from (the runner's
+# three lanes pass through it; src/art/city/landmarks.ts palmasGate gives both).
+HALF = arg("--half", 3.81)
+SPRING = arg("--spring", 5.01)
 random.seed(11)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
@@ -37,6 +43,7 @@ def done(o, colour, bevel=0.05):
         bpy.context.view_layer.objects.active = o
         bpy.ops.object.modifier_apply(modifier="bevel")
     layer = o.data.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
+    o.data.color_attributes.active_color = layer
     for poly in o.data.polygons:
         c = colour(poly) if callable(colour) else colour
         for li in poly.loop_indices:
@@ -71,7 +78,7 @@ def cut(target, cutter):
     bpy.data.objects.remove(cutter, do_unlink=True)
 
 def tower(x):
-    R, H = 3.2, 10.4
+    R, H = 3.3, SPRING + HALF + 3.2
     # one clean shaft on a spreading foot; alternate facets a touch different so the roundness reads
     drum(R + 0.55, 1.5, x, 0, 0, taper=0.87, colour=STONE_B)
     drum(R, H - 1.5, x, 0, 1.5, colour=lambda p: STONE if p.index % 2 else STONE_B, bevel=0)
@@ -95,21 +102,21 @@ def tower(x):
         box(1.25, 0.62, 0.95, x + math.cos(a) * (R + 0.1), math.sin(a) * (R + 0.1), z + 1.3, colour=STONE, bevel=0.03, rot=(0, 0, a + math.pi / 2))
     drum(R - 0.2, 0.2, x, 0, z + 1.0, colour=STONE_B, bevel=0)   # the walk behind the merlons
     # arrow slits
-    for zz, a in ((3.4, -math.pi / 2), (6.9, -math.pi / 2), (5.0, -math.pi / 2 + (0.9 if x < 0 else -0.9))):
+    for zz, a in ((H * 0.3, -math.pi / 2), (H * 0.7, -math.pi / 2), (H * 0.3, math.pi / 2), (H * 0.7, math.pi / 2)):
         rr = R - 0.02
         box(0.26, 0.2, 1.25, x + math.cos(a) * rr, math.sin(a) * rr, zz, colour=DARK, bevel=0, rot=(0, 0, a + math.pi / 2))
 
 def gate():
-    W, D, H = 9.4, 3.4, 8.6
-    AW = 5.0
-    spring = 3.5
+    AW = 2 * HALF
+    spring = SPRING
+    W, D, H = AW + 4.6, 4.6, SPRING + HALF + 1.7
     body = raw_box(W, D, H, 0, 0, 0)
     cut(body, raw_box(AW, D + 2, spring, 0, 0, -0.01))
     cut(body, raw_drum(AW / 2, D + 2, 0, 0, spring - (D + 2) / 2, sides=20, rot=(math.pi / 2, 0, 0)))
     done(body, lambda p: DARK if abs(p.normal.y) < 0.5 and abs(p.center.x) < AW / 2 + 0.01 and p.center.z < spring + AW / 2 + 0.01 and abs(p.center.y) < D / 2 - 0.01 else STONE, bevel=0)
     # the arch's ring of wedge stones and the two imposts it springs from, on both faces
     r = AW / 2
-    n = 11
+    n = 15
     for face in (-1, 1):
         y = face * (D / 2 + 0.06)
         for k in range(n):
@@ -119,10 +126,10 @@ def gate():
             box(1.05, 0.34, 0.4, sx * (r + 0.42), y, spring - 0.4, colour=TRIM, bevel=0.03)
             box(0.86, 0.26, spring - 0.4, sx * (r + 0.42), y, 0, colour=BLOCKS[1], bevel=0.03)
             # a medallion either side of the arch
-            done(raw_drum(0.62, 0.22, sx * 3.55, y, spring + 2.2 - 0.11, sides=12, rot=(math.pi / 2, 0, 0)), TRIM, 0.03)
-            done(raw_drum(0.36, 0.3, sx * 3.55, y, spring + 2.2 - 0.15, sides=12, rot=(math.pi / 2, 0, 0)), BLOCKS[0], 0.02)
+            done(raw_drum(0.62, 0.22, sx * (r + 1.25), y, spring + r + 0.55 - 0.11, sides=12, rot=(math.pi / 2, 0, 0)), TRIM, 0.03)
+            done(raw_drum(0.36, 0.3, sx * (r + 1.25), y, spring + r + 0.55 - 0.15, sides=12, rot=(math.pi / 2, 0, 0)), BLOCKS[0], 0.02)
         for _ in range(4):   # a few blocks picked out of the wall
-            box(0.9 + random.random() * 0.4, 0.1, 0.45, (random.random() - 0.5) * (W - 1.6), face * (D / 2 + 0.01), 6.6 + random.random() * 1.2, colour=random.choice(BLOCKS), bevel=0.02)
+            box(0.9 + random.random() * 0.4, 0.1, 0.45, (random.random() - 0.5) * (W - 1.6), face * (D / 2 + 0.01), spring + r + 0.9 + random.random() * 0.5, colour=random.choice(BLOCKS), bevel=0.02)
     # cornice, then the pediment with the coat of arms on the outer face
     box(W + 0.5, D + 0.5, 0.36, 0, 0, H, colour=TRIM, bevel=0.04)
     box(5.4, D - 0.5, 2.3, 0, 0, H + 0.36, colour=STONE)
@@ -133,8 +140,8 @@ def gate():
         box(0.5, 0.5, 0.5, sx * 2.5, 0, H + 2.96, colour=TRIM, bevel=0.04)
         done(raw_drum(0.26, 1.0, sx * 2.5, 0, H + 3.46, sides=8, taper=0.15), TRIM, 0.02)
 
-tower(-7.7)
-tower(7.7)
+tower(-(HALF + 4.3))
+tower(HALF + 4.3)
 gate()
 
 bpy.ops.object.select_all(action="DESELECT")
@@ -193,7 +200,9 @@ model.data.materials.append(mat)
 print("TRIS", sum(len(p.vertices) - 2 for p in model.data.polygons))
 bpy.ops.object.select_all(action="DESELECT")
 model.select_set(True)
-bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True, export_yup=True, export_apply=True)
+model.data.color_attributes.active_color = model.data.color_attributes["Col"]
+model.data.color_attributes.render_color_index = model.data.color_attributes.find("Col")
+bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True, export_yup=True, export_apply=True, export_vertex_color="ACTIVE", export_materials="NONE", export_normals=False, export_texcoords=False)
 
 if PREVIEW:
     scene = bpy.context.scene
@@ -224,7 +233,7 @@ if PREVIEW:
     cam = bpy.data.cameras.new("cam")
     cam.lens = 30
     co = bpy.data.objects.new("cam", cam)
-    co.location = (15, -29, 7.5)
+    co.location = (19, -36, 8.5)
     scene.collection.objects.link(co)
     co.rotation_euler = (Vector((0, 0, 6.2)) - co.location).to_track_quat("-Z", "Y").to_euler()
     scene.camera = co

@@ -7,6 +7,7 @@
  * Universidad and Autonomía bridges, the templete of Paseo de San Francisco, storks' nests.
  */
 import { buildRoundabout, onAnyCarriageway, ringsOf, type Ring } from "./roundabouts";
+import { model } from "../models";
 import { arcadeEdges } from "./buildings";
 import { hash01 } from "./shared";
 import { footSolid, pool as lightPool } from "./dressing";
@@ -966,6 +967,9 @@ function espantaperros(p: Builder, m: THREE.Material): void {
 // ---------------------------------------------------------------------------------------------
 
 /** The gate's two round crenellated towers and the renaissance arch, aligned with the bridge. */
+/** The opening the Blender model of Puerta de Palmas was made for (its --half and --spring). */
+const PALMAS_MODEL = { half: 3.81, spring: 5.01 };
+
 function puertaPalmas(bag: Bag, ring: P2[], g0In: number, bridge: P2[], ctx: CityCtx): void {
   const gate = palmasGate(ctx, ring, g0In, bridge);
   const c = gate.c;
@@ -979,6 +983,24 @@ function puertaPalmas(bag: Bag, ring: P2[], g0In: number, bridge: P2[], ctx: Cit
   const topY = Math.max(11.5, spring + half + 2.2);
   const tr = 3.3;
   const tx = half + 3.5;
+  // The gate as modelled in Blender (tools/blender/puerta_palmas.py, made for an opening of
+  // PALMAS_MODEL), stretched across if the lanes here need a wider one.
+  const made = model("puerta-palmas");
+  if (made) {
+    const acc = bag.acc(flatMaterial());
+    const m4 = xf(c.x, g0, c.z, Math.max(1, half / PALMAS_MODEL.half), Math.max(1, spring / PALMAS_MODEL.spring), 1, 0, ry, 0);
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+    const col = new THREE.Color();
+    const P = made.positions;
+    for (let i = 0, t = 0; i + 8 < P.length; i += 9, t += 3) {
+      A.set(P[i]!, P[i + 1]!, P[i + 2]!).applyMatrix4(m4);
+      B.set(P[i + 3]!, P[i + 4]!, P[i + 5]!).applyMatrix4(m4);
+      C.set(P[i + 6]!, P[i + 7]!, P[i + 8]!).applyMatrix4(m4);
+      acc.tri(A, B, C, [0, 0], [0, 0], [0, 0], col.setRGB(made.colours[t]!, made.colours[t + 1]!, made.colours[t + 2]!));
+    }
+    storkNest(bag, c.x + Math.cos(ry) * (PALMAS_MODEL.half + 4.3), g0 + PALMAS_MODEL.spring + PALMAS_MODEL.half + 3.2 + 1.5, c.z - Math.sin(ry) * (PALMAS_MODEL.half + 4.3));
+    return;
+  }
   p.push(xf(c.x, g0, c.z, 1, 1, 1, 0, ry, 0));
   for (const sx of [-1, 1]) {
     stoneBox(p, sx * (half + (tx - half) / 2), topY / 2, 0, tx - half, topY, depth, GRANITE, m);
