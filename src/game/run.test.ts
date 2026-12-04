@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FLIGHT_HEIGHT, LANE_WIDTH, OBSTACLE_DEFS, POWERUPS, ZONES, type GameEvent, type ObstacleKind } from "../contracts";
 import { Bot } from "./bot";
-import { Run, reachesPickup, type RunFx } from "./run";
-import { CHASER_GRAB } from "./chaser";
+import { COUNTDOWN_TIME, ENDING_TIME, Run, reachesPickup, type RunFx } from "./run";
+import { CHASER_GRAB, CHASER_HEELS, HUD_HOT } from "./chaser";
 import { CATCH_HOLD, CATCH_REACH_TIME, TICK } from "./tuning";
 
 /** Node global (the project has no @types/node). */
@@ -361,15 +361,53 @@ describe("run", () => {
     expect(letters).toEqual([0]);
   });
 
-  it("the HUD chaser starts as a head start and fades", () => {
+  it("the start: the waiter chases right behind for 4-5 s, then drops back out of frame; the HUD follows him, never hot", () => {
     const { run } = makeRun(16);
-    // (the opening now meets a parked car 30-40 m in: this test is about the HUD, not dodging)
+    // (the opening now meets a parked car 30-40 m in: this test is about the chase, not dodging)
     run.invincible = true;
-    for (let i = 0; i < 1.6 / TICK; i++) run.tick(TICK);
-    const start = run.chaser.hudValue;
-    expect(start).toBeLessThanOrEqual(0.5);
-    expect(start).toBeGreaterThan(0.3);
-    ticks(run, 4.2);
+    for (let i = 0; i < COUNTDOWN_TIME / TICK + 1; i++) run.tick(TICK);
+    let close = 0;
+    let gone = -1;
+    let worstHud = 0;
+    for (let t = 0; t < 9; t += TICK) {
+      run.tick(TICK);
+      // In frame and close: within the wide street camera's frame edge (≈ 4.7 m).
+      if (run.chaser.gap <= 4) close += TICK;
+      if (gone < 0 && run.chaser.gap > 8) gone = t;
+      expect(run.chaser.gap).toBeGreaterThanOrEqual(CHASER_HEELS);
+      worstHud = Math.max(worstHud, run.chaser.hudValue);
+    }
+    expect(close).toBeGreaterThan(4);
+    expect(close).toBeLessThan(6);
+    // Drops back gradually (not a pop): out of frame well after the close chase ends.
+    expect(gone).toBeGreaterThan(close + 0.8);
+    expect(worstHud).toBeLessThan(HUD_HOT);
     expect(run.chaser.hudValue).toBeLessThan(0.05);
   });
+
+  it("a crash ends in a catch: the runner reels, the waiter runs in and grabs him, a hold, then game over (about 2 s)", () => {
+    const { run, events } = startRunning(5);
+    run.chaser.far();
+    put(run, "coche", 0, run.player.p + 6);
+    for (let i = 0; i < 2 / TICK && run.phase === "running"; i++) run.tick(TICK);
+    expect(run.phase).toBe("ending");
+    expect(run.cause).toBe("crash");
+    expect(events.some((e) => e.type === "crash")).toBe(true);
+    const crashedAt = run.player.p;
+    let grabbedAt = -1;
+    let t = 0;
+    while (run.phase === "ending") {
+      run.tick(TICK);
+      t += TICK;
+      if (grabbedAt < 0 && run.chaser.grabbed >= 1) grabbedAt = t;
+    }
+    expect(run.player.p).toBeCloseTo(crashedAt, 6);
+    expect(grabbedAt).toBeGreaterThan(0.3);
+    expect(run.chaser.gap).toBeCloseTo(CHASER_GRAB, 6);
+    expect(t).toBeGreaterThan(1.6);
+    expect(t).toBeLessThanOrEqual(ENDING_TIME + TICK);
+    const over = events.find((e) => e.type === "gameover");
+    expect(over?.type === "gameover" && over.summary.cause).toBe("crash");
+  });
+
 });

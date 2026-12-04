@@ -15,8 +15,10 @@ import { CHAR } from "./characters/material";
 import { B, instantiate } from "./characters/rig";
 import { FACE_CHANNELS, FX, faceGeometry } from "./characters/face";
 import {
-  BIKE_BB, BIKE_CRANK, FACE, GMASK, GROUND, HX, HY, HZ, LIFT, NCH, ROLLK, SPIN, addLanding, evalClip, smooth, type Clip, type ClipCtx,
+  ARM_BONES, BIKE_BB, BIKE_CRANK, FACE, GMASK, GROUND, HX, HY, HZ, LIFT, NCH, ROLLK, SPIN, addLanding, evalClip, holdArms, smooth, type Clip, type ClipCtx,
 } from "./characters/anim";
+import { Builder } from "./geom";
+import { VACUUM_MOUTH, buildVacuum } from "./vacuum";
 import { StorkRig, createStork } from "./characters/stork";
 import { HUMAN_BONES } from "./outfits";
 import { P, STORK } from "./proportions";
@@ -106,6 +108,41 @@ function bikeGeometry(): THREE.BufferGeometry {
   return BIKE;
 }
 
+let VACUUM: THREE.BufferGeometry | null = null;
+/** The held vacuum (./vacuum.ts) in the characters' material. */
+function vacuumGeometry(): THREE.BufferGeometry {
+  if (VACUUM) return VACUUM;
+  const b = new Builder();
+  buildVacuum(b, CHAR);
+  const m = b.build(true).children[0];
+  VACUUM = m instanceof THREE.Mesh ? (m.geometry as THREE.BufferGeometry) : new THREE.BufferGeometry();
+  return VACUUM;
+}
+
+let SUCTION: { geo: THREE.BufferGeometry; mat: THREE.MeshBasicMaterial } | null = null;
+/** Three faint rings in front of the nozzle that stream into it: the suction. */
+function suction(): { geo: THREE.BufferGeometry; mat: THREE.MeshBasicMaterial } {
+  if (SUCTION) return SUCTION;
+  const rings: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < 3; k++) {
+    const r = 0.05 + k * 0.03;
+    rings.push(new THREE.TorusGeometry(r, 0.007, 4, 18).scale(1.7, 0.8, 1).translate(0, 0, -0.06 - k * 0.12));
+  }
+  const geo = new THREE.BufferGeometry();
+  const parts = rings.map((g) => g.toNonIndexed());
+  const n = parts.reduce((s, g) => s + g.getAttribute("position").count, 0);
+  const pos = new Float32Array(n * 3);
+  let o = 0;
+  for (const g of parts) {
+    pos.set(g.getAttribute("position").array as Float32Array, o);
+    o += g.getAttribute("position").count * 3;
+  }
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.MeshBasicMaterial({ color: 0xe8f6ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+  SUCTION = { geo, mat };
+  return SUCTION;
+}
+
 // ---------------------------------------------------------------------------
 // actor
 // ---------------------------------------------------------------------------
@@ -191,6 +228,26 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
     scooter.castShadow = true;
     scooter.visible = false;
     root.add(scooter);
+  }
+
+  // the vacuum cleaner (the "iman" power-up, #47): held in both hands in front, nozzle forward,
+  // with the suction streaming into its mouth; placed every frame between the two palms
+  let vacuum: THREE.Group | null = null;
+  let suck: THREE.Mesh | null = null;
+  let holding = false;
+  let holdK = 0;
+  const holdPose = new Float32Array(NCH);
+  if (!waiter) {
+    vacuum = new THREE.Group();
+    const vm = new THREE.Mesh(vacuumGeometry(), CHAR);
+    vm.castShadow = true;
+    vacuum.add(vm);
+    const s = suction();
+    suck = new THREE.Mesh(s.geo, s.mat);
+    suck.position.set(VACUUM_MOUTH[0], VACUUM_MOUTH[1], VACUUM_MOUTH[2]);
+    vacuum.add(suck);
+    vacuum.visible = false;
+    inner.add(vacuum);
   }
 
   // springs
@@ -313,6 +370,23 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
       wind.set(0, 0, 1).applyQuaternion(_q).multiplyScalar(Math.min(12, curSpeed * 0.55));
       for (const s of springs) step(s, dt);
     }
+  }
+
+  /** The vacuum between the two palms, turned with the chest; the suction streams into the mouth. */
+  function placeVacuum(): void {
+    if (!vacuum) return;
+    vacuum.visible = holdK > 0.5;
+    if (!vacuum.visible) return;
+    root.updateMatrixWorld(true);
+    const pl = bone(B.handL).localToWorld(_p.set(0, -0.07, 0));
+    const pr = bone(B.handR).localToWorld(_v.set(0, -0.07, 0));
+    inner.worldToLocal(pl);
+    inner.worldToLocal(pr);
+    vacuum.position.addVectors(pl, pr).multiplyScalar(0.5);
+    // level, pointing ahead and a little to the right: straight ahead, the chase camera would see
+    // the wand and nozzle only through the runner's body
+    vacuum.rotation.set(0, -0.5, Math.atan2(pr.y - pl.y, pr.x - pl.x) * 0.25);
+    if (suck) suck.position.z = VACUUM_MOUTH[2] + ((time * 2.4) % 1) * 0.12;
   }
 
   function step(s: Spring, dt: number): void {
@@ -473,7 +547,21 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
         pose[FACE + FX.blink] = Math.max(pose[FACE + FX.blink] ?? 0, bk);
       }
       if (fade >= fadeDur && Math.abs(pose[SPIN] ?? 0) > Math.PI * 2 - 1e-3) pose[SPIN] = 0;
+      // holding the vacuum: the arms take the hold (not while the stork carries or at the end)
+      // (tucked away for a roll: a long wand cannot roll with the body)
+      const wantHold = holding && clip !== "carried" && clip !== "caught" && clip !== "celebrate" && clip !== "roll";
+      holdK += ((wantHold ? 1 : 0) - holdK) * (1 - Math.exp(-stepT / 0.07));
+      if (holdK > 1e-3) {
+        holdArms(holdPose, ctx);
+        for (const bi of ARM_BONES) {
+          for (let k = 0; k < 3; k++) {
+            const i = bi * 3 + k;
+            pose[i] = (pose[i] ?? 0) + ((holdPose[i] ?? 0) - (pose[i] ?? 0)) * holdK;
+          }
+        }
+      }
       apply(stepT);
+      placeVacuum();
       updateStork(stepT);
     },
   };
@@ -482,6 +570,11 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
     actor.setRiding = (on: boolean) => {
       riding = on;
       sc.visible = on;
+    };
+  }
+  if (vacuum) {
+    actor.setVacuum = (on: boolean) => {
+      holding = on;
     };
   }
   if (stork) {

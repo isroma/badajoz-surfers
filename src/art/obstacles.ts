@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { OBSTACLE_DEFS, type ObstacleKind, type ObstacleVariant } from "../contracts";
 import { Builder, T, instance, xf } from "./geom";
-import { CLOTH, GLASS, GLOW, NET, PAINT, SOLID } from "./materials";
+import { CLOTH, GLASS, GLOW, NET, PAINT, SOLID, tickHazards } from "./materials";
 import { signAtlas } from "./text";
 import { buildPedestrian } from "./pedestrians";
 import { buildBus, buildCar, buildMoto, buildRampTruck, buildVan, wheelAt, wheelSink } from "./vehicles";
@@ -251,10 +251,11 @@ const BUILD: Record<ObstacleKind, Builders> = {
   andamio: (b, s) => buildAndamio(b, s),
   pancarta: (b, s) => buildPancarta(b, s),
   contenedor: (b, s) => buildContenedor(b, s),
-  coche: (b, s, lit, look) => buildCar(b, s, lit, look === "broken"),
-  moto: (b, s, lit) => buildMoto(b, s, lit),
-  furgoneta: (b, s, lit) => buildVan(b, s, lit),
-  bus: (b, s, lit, look) => buildBus(b, s, lit, look === "doors-open"),
+  // a broken-down car has crashed for one variant in three (its bonnet is up otherwise)
+  coche: (b, s, lit, look) => buildCar(b, s, lit, look === "broken" ? (s % 3 === 1 ? "crashed" : "broken") : look ? "hazard" : "none"),
+  moto: (b, s, lit, look) => buildMoto(b, s, lit, look !== undefined),
+  furgoneta: (b, s, lit, look) => buildVan(b, s, lit, look !== undefined),
+  bus: (b, s, lit, look) => buildBus(b, s, lit, look === "doors-open" ? "doors-open" : look ? "hazard" : "none"),
   "camion-rampa": (b, s) => buildRampTruck(b, s),
   bolardos: (b) => buildBolardos(b),
   maceta: (b, s) => buildMaceta(b, s),
@@ -279,7 +280,7 @@ const VARIANTS: Record<ObstacleKind, number> = {
   bolardos: 1,
   maceta: 3,
   mesa: 4,
-  peaton: 8,
+  peaton: 24, // eight people (seed % 8) in three seeded colourings each
 };
 
 const cache = new Map<string, THREE.Group>();
@@ -393,6 +394,8 @@ function template(kind: ObstacleKind, variant: number, moving: boolean, look?: O
     }
   }
   if (kind !== "pancarta") fitToBox(tpl, kind);
+  // hazard lamps blink on one shared uniform, advanced by whichever of them draws first
+  if (look !== undefined || kind === "camion-rampa") for (const m of tpl.children) if (m instanceof THREE.Mesh && m.material === SOLID) m.onBeforeRender = tickHazards;
   if (moving && OBSTACLE_DEFS[kind].vehicle) {
     // a moving vehicle differs from the parked one only in its lamps (GLOW bucket): share the rest
     const parked = template(kind, variant, false);
@@ -426,7 +429,10 @@ export function createObstacle(
   const n = VARIANTS[kind];
   const safe = Number.isFinite(seed) ? Math.floor(Math.abs(seed)) : 0;
   // the stopped look is explicit (never read from the seed) and never shown on a moving vehicle
-  const look = !isMoving && ((kind === "coche" && variant === "broken") || (kind === "bus" && variant === "doors-open")) ? variant : undefined;
+  const look = isMoving || !def.vehicle || variant === undefined ? undefined
+    : variant === "broken" ? (kind === "coche" ? "broken" : "hazard")
+    : variant === "doors-open" ? (kind === "bus" ? "doors-open" : "hazard")
+    : "hazard";
   const tpl = template(kind, safe % n, isMoving, look);
   const inner = instance(tpl);
   // moving vehicles drive towards the runner: turn them so the front faces +Z

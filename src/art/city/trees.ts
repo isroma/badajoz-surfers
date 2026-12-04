@@ -58,16 +58,94 @@ function emitGeo(acc: Acc, g: THREE.BufferGeometry, m: THREE.Matrix4, col: THREE
 
 const ORANGE = new THREE.Color(PAL.orangeFruit);
 
-/** The fruit of an orange tree: small faceted oranges standing out of the crown's surface. */
-export function emitOranges(acc: Acc, x: number, cy: number, z: number, rx: number, ry: number, seed: number, ph: number): void {
-  const n = 9;
+/** One faceted piece of a crown as emitTree draws it: geometry, placement, tone and its sway. */
+export interface CrownLump {
+  geo: THREE.BufferGeometry;
+  m: THREE.Matrix4;
+  col: THREE.Color;
+  swayBase: number;
+  swayTop: number;
+  ph: number;
+}
+
+/** A fruit on a crown: its centre, radius and the sway (weight, phase) of the crown under it. */
+export interface Fruit {
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  w: number;
+  ph: number;
+}
+
+const _ray = new THREE.Ray();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _c = new THREE.Vector3();
+const _hit = new THREE.Vector3();
+
+/** Lowest and highest point of a lump (emitGeo grades the sway weight between them). */
+function lumpSpan(l: CrownLump): [number, number] {
+  const p = l.geo.getAttribute("position");
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < p.count; i++) {
+    const y = _a.fromBufferAttribute(p, i).applyMatrix4(l.m).y;
+    lo = Math.min(lo, y);
+    hi = Math.max(hi, y);
+  }
+  return [lo, hi];
+}
+
+/**
+ * Fruit sitting on the crown's surface (#47: the oranges had drifted off the reshaped crowns). A
+ * ray from the crown's centre in each fruit's direction; the fruit goes where the ray last leaves
+ * the crown's lumps (the outer surface, whatever the lumps' sizes, offsets or trim near walls),
+ * sunk a little into it, and sways with the lump it sits on (the same weight at that height and
+ * the same phase), so it stays on when the wind moves the tree.
+ */
+export function fruitOnCrown(lumps: readonly CrownLump[], cx: number, cy: number, cz: number, n: number, seed: number, r: number): Fruit[] {
+  const out: Fruit[] = [];
+  const spans = lumps.map(lumpSpan);
+  const origin = new THREE.Vector3(cx, cy, cz);
   for (let k = 0; k < n; k++) {
     const a = seed * 31 + k * 2.4;
     const el = -0.35 + 0.9 * hash01(Math.floor(seed * 1e5) + k, 5);
-    const ce = Math.cos(el);
-    const r = Math.max(0.11, Math.min(0.16, rx * 0.08));
-    emitGeo(acc, OCT, xf(x + Math.cos(a) * ce * rx * 0.97, cy + Math.sin(el) * ry * 0.97, z + Math.sin(a) * ce * rx * 0.97, r, r, r, a), ORANGE, 0.3, 0.7, ph);
+    const dir = new THREE.Vector3(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el));
+    _ray.set(origin, dir);
+    let best = -1;
+    let bestLump = -1;
+    lumps.forEach((l, li) => {
+      const p = l.geo.getAttribute("position");
+      const idx = l.geo.getIndex();
+      const count = idx ? idx.count : p.count;
+      for (let i = 0; i + 2 < count; i += 3) {
+        _a.fromBufferAttribute(p, idx ? idx.getX(i) : i).applyMatrix4(l.m);
+        _b.fromBufferAttribute(p, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(l.m);
+        _c.fromBufferAttribute(p, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(l.m);
+        if (!_ray.intersectTriangle(_a, _b, _c, false, _hit)) continue;
+        const t = _hit.distanceTo(origin);
+        if (t > best) {
+          best = t;
+          bestLump = li;
+        }
+      }
+    });
+    const lump = lumps[bestLump];
+    const span = spans[bestLump];
+    if (!lump || !span || best <= 0) continue;
+    const d = best - r * 0.25;
+    const y = cy + dir.y * best;
+    const t = span[1] > span[0] ? Math.min(1, Math.max(0, (y - span[0]) / (span[1] - span[0]))) : 0;
+    out.push({ x: cx + dir.x * d, y: cy + dir.y * d, z: cz + dir.z * d, r, w: lump.swayBase + (lump.swayTop - lump.swayBase) * t, ph: lump.ph });
   }
+  return out;
+}
+
+/** The fruit of an orange tree: small faceted oranges on its crown's surface, swaying with it. */
+function emitOranges(acc: Acc, lumps: readonly CrownLump[], x: number, cy: number, z: number, rx: number, seed: number, n: number): void {
+  const r = Math.max(0.11, Math.min(0.16, rx * 0.08));
+  for (const f of fruitOnCrown(lumps, x, cy, z, n, seed, r)) emitGeo(acc, OCT, xf(f.x, f.y, f.z, f.r, f.r, f.r, f.ph), ORANGE, f.w, f.w, f.ph);
 }
 
 const xf = (x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0): THREE.Matrix4 =>
@@ -78,15 +156,20 @@ const xf = (x: number, y: number, z: number, sx: number, sy: number, sz: number,
  * centre (a big one and two smaller ones, offset and turned by the seed, each its own tone of
  * green) instead of one smooth ellipsoid; 60 faces, fewer than the old 80-face crown.
  */
-function lumpyCrown(acc: Acc, x: number, cy: number, z: number, rx: number, ry: number, col: THREE.Color, seed: number, ph: number, swayBase: number): void {
+function lumpyCrown(x: number, cy: number, z: number, rx: number, ry: number, col: THREE.Color, seed: number, ph: number, swayBase: number): CrownLump[] {
   const spin = seed * 6.28;
-  emitGeo(acc, ICO, xf(x, cy, z, rx * 0.86, ry * 0.9, rx * 0.86, spin), col, swayBase, 1, ph);
+  const lumps: CrownLump[] = [{ geo: ICO, m: xf(x, cy, z, rx * 0.86, ry * 0.9, rx * 0.86, spin), col, swayBase, swayTop: 1, ph }];
   for (let k = 0; k < 2; k++) {
     const a = spin + k * 2.6 + 0.7;
     const s = 0.62 + 0.12 * hash01(Math.floor(seed * 1e5) + k, 7);
     const tone = col.clone().multiplyScalar(k ? 1.07 : 0.93);
-    emitGeo(acc, ICO, xf(x + Math.cos(a) * rx * 0.5, cy + ry * (k ? 0.28 : -0.12), z + Math.sin(a) * rx * 0.5, rx * s, ry * s, rx * s, spin + k), tone, swayBase, 1, ph + k);
+    lumps.push({ geo: ICO, m: xf(x + Math.cos(a) * rx * 0.5, cy + ry * (k ? 0.28 : -0.12), z + Math.sin(a) * rx * 0.5, rx * s, ry * s, rx * s, spin + k), col: tone, swayBase, swayTop: 1, ph: ph + k });
   }
+  return lumps;
+}
+
+function emitLumps(acc: Acc, lumps: readonly CrownLump[]): void {
+  for (const l of lumps) emitGeo(acc, l.geo, l.m, l.col, l.swayBase, l.swayTop, l.ph);
 }
 
 /** Emit one tree; `detail` (trees along the route) gets the fuller crown. */
@@ -152,16 +235,20 @@ export function emitTree(acc: Acc, t: TreeSpec, detail: boolean): void {
       emitGeo(acc, TRUNK, xf(x, y + H * 0.18, z, 0.12, H * 0.36, 0.12), trunk, 0, 0, ph);
       const R = Math.min(rr, 2);
       const cy = y + H * 0.62;
-      if (detail) lumpyCrown(acc, x, cy, z, R, H * 0.4, new THREE.Color(PAL.orangeLeaf), t.seed, ph, 0.2);
-      else emitGeo(acc, crownGeo, xf(x, cy, z, R, H * 0.4, R, spin), new THREE.Color(PAL.orangeLeaf), 0.2, 0.8, ph);
-      if (detail) emitOranges(acc, x, cy, z, R, H * 0.4, t.seed, ph);
+      const leaf = new THREE.Color(PAL.orangeLeaf);
+      const lumps = detail
+        ? lumpyCrown(x, cy, z, R, H * 0.4, leaf, t.seed, ph, 0.2)
+        : [{ geo: crownGeo, m: xf(x, cy, z, R, H * 0.4, R, spin), col: leaf, swayBase: 0.2, swayTop: 0.8, ph }];
+      emitLumps(acc, lumps);
+      // the far crown (one 20-face lump) carries a few oranges too, on its own surface
+      emitOranges(acc, lumps, x, cy, z, R, t.seed, detail ? 9 : 4);
       return;
     }
     default: {
       // plane tree (and jacaranda, green too): trunk and a broad round crown
       const tH = h * 0.4;
       emitGeo(acc, TRUNK, xf(x, y + tH / 2, z, Math.min(0.35, 0.1 + h * 0.015), tH, Math.min(0.35, 0.1 + h * 0.015)), trunk, 0, 0.1, ph);
-      if (detail) lumpyCrown(acc, x, y + tH + (h - tH) * 0.48, z, rr, (h - tH) * 0.55, crown, t.seed, ph, 0.3);
+      if (detail) emitLumps(acc, lumpyCrown(x, y + tH + (h - tH) * 0.48, z, rr, (h - tH) * 0.55, crown, t.seed, ph, 0.3));
       else emitGeo(acc, crownGeo, xf(x, y + tH + (h - tH) * 0.48, z, rr, (h - tH) * 0.55, rr, spin), crown, 0.3, 1, ph);
     }
   }

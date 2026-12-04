@@ -14,10 +14,12 @@ import { hash01 } from "./shared";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { clipOutsideJunctions, inRingFootprint } from "./roundabouts";
 import { junctionRadius, junctionRingAt } from "./junctions";
-import { inMouth, mouthKeep, mouthsOf } from "./mouths";
+import { inMouth, inThrough, mouthKeep, mouthsOf } from "./mouths";
 import { GROUND_SCALE, type GroundName } from "./textures";
 import { PAL } from "../palette";
 import type { LaneLayout, TrackStretch } from "./track";
+import { reportArrow } from "./arrows";
+import { pointInFlat } from "./geo";
 
 export const KERB = 0.13;
 /** Lane and kerb geometry eases over this length after a stretch boundary (src/city TRANSITION_LENGTH). */
@@ -236,8 +238,14 @@ class RoadPainter {
   /** While true, paint avoids every carriageway actually laid at each s (path colour never on a road). */
   offRoad = false;
 
+  /** The carriageways as drawn at s (drawnCarriageways, set per stretch piece), else the layout's. */
+  cws: ((s: number) => readonly { from: number; to: number }[]) | null = null;
+  private cwsAt(s: number): readonly { from: number; to: number }[] {
+    return this.cws ? this.cws(s) : this.ts.track.layoutAt(s).carriageways;
+  }
+
   private cwAt(s: number, l: number): { from: number; to: number } | null {
-    return this.ts.track.layoutAt(s).carriageways.find((c) => l >= c.from - 0.01 && l <= c.to + 0.01) ?? null;
+    return this.cwsAt(s).find((c) => l >= c.from - 0.01 && l <= c.to + 0.01) ?? null;
   }
 
   /** Paint between laterals l0 < l1 (numbers, or functions of s: lanes blending at a boundary). */
@@ -262,8 +270,10 @@ class RoadPainter {
         if (l1 - l0 < 0.05) continue;
       }
       if (this.offRoad) {
+        // nor over a side street's carriageway running across (mouths.ts: the lane crosses it on a zebra)
+        if (this.hole !== null && this.hole(sm, (l0 + l1) / 2, false)) continue;
         // path paint never over a carriageway actually laid at either end of the piece
-        const cws = [...this.ts.track.layoutAt(ss[i]!).carriageways, ...this.ts.track.layoutAt(ss[i + 1]!).carriageways];
+        const cws = [...this.cwsAt(ss[i]!), ...this.cwsAt(ss[i + 1]!)];
         let pieces: [number, number][] = [[l0, l1]];
         for (const c of cws) pieces = pieces.flatMap(([p0, p1]) => (c.to <= p0 || c.from >= p1 ? [[p0, p1]] : ([[p0, c.from], [c.to, p1]] as [number, number][]).filter(([q0, q1]) => q1 - q0 > 0.05)));
         if (pieces.length !== 1 || pieces[0]![0] !== l0 || pieces[0]![1] !== l1) {
@@ -335,6 +345,57 @@ export interface RoadResult {
 }
 
 /** Lateral limits of the paved/runnable stuff, without the outer pavement. */
+const smoothstep = (t: number): number => {
+  const k = Math.min(1, Math.max(0, t));
+  return k * k * (3 - 2 * k);
+};
+
+/**
+ * The carriageways as drawn at s on stretch `st` (laterals): the layout's kerbs eased across the
+ * stretch boundary (when the neighbour has the same strips), then made to follow the runner's
+ * lanes as they blend (issue #47, "composition changes"): a carriageway reaches under every car
+ * lane and never under a pavement lane at its ends, so where a car lane becomes pavement (or the
+ * lanes shift) the kerb line moves with the lanes and the surfaces change along their edges.
+ */
+export function drawnCarriageways(track: TS["track"], st: TrackStretch, s: number): { from: number; to: number }[] {
+  const lay = st.layout;
+  if (lay.carriageways.length === 0) return [];
+  const prev = track.layoutAt(st.fromS - 0.5);
+  const next = track.layoutAt(st.toS + 0.5);
+  const same = (o: LaneLayout): boolean => o !== lay && o.carriageways.length === lay.carriageways.length && o.sidewalks.length === lay.sidewalks.length && o.median.length === lay.median.length;
+  const eased = (get: (l: LaneLayout) => number): number => {
+    const v1 = get(lay);
+    if (s < st.fromS + TRANSITION / 2 && same(prev)) return get(prev) + (v1 - get(prev)) * smoothstep((s - st.fromS + TRANSITION / 2) / TRANSITION);
+    if (s > st.toS - TRANSITION / 2 && same(next)) return v1 + (get(next) - v1) * smoothstep((s - st.toS + TRANSITION / 2) / TRANSITION);
+    return v1;
+  };
+  const lanes = lay.kinds.map((k, i) => {
+    const o = laneOffsetAt(track, i, s);
+    const h = laneWidthAt(track, i, s) / 2;
+    return { road: k === "road", from: o - h, to: o + h };
+  });
+  const gap = (c: { from: number; to: number }, x: number): number => (x < c.from ? c.from - x : x > c.to ? x - c.to : 0);
+  return lay.carriageways.map((c, ci) => {
+    let from = eased((l) => l.carriageways[ci]!.from);
+    let to = eased((l) => l.carriageways[ci]!.to);
+    const mid = (c.from + c.to) / 2;
+    // under every car lane that belongs to it (the nearest carriageway's)
+    for (const l of lanes) {
+      const x = (l.from + l.to) / 2;
+      if (!l.road || lay.carriageways.some((o) => gap(o, x) < gap(c, x))) continue;
+      from = Math.min(from, l.from);
+      to = Math.max(to, l.to);
+    }
+    // never under a pavement lane at either end (it is pavement there; the lane crosses side streets on zebras)
+    for (const l of lanes) {
+      if (l.road || l.to <= from || l.from >= to) continue;
+      if ((l.from + l.to) / 2 < mid) from = Math.max(from, l.to);
+      else to = Math.min(to, l.from);
+    }
+    return { from, to: Math.max(from, to) };
+  });
+}
+
 function innerExtents(lay: LaneLayout): [number, number] {
   let lo = lay.left;
   let hi = lay.right;
@@ -386,7 +447,7 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
   P.paintExclude = (x, z, margin) => inRingFootprint(ctx, x, z, margin) !== null;
   P.ctxRef = ctx;
   // side-street mouths: the raised pavement and kerbs stop, the side street's carriageway runs on
-  P.hole = (s, l, raised) => raised && inMouth(ctx, s, l);
+  P.hole = (s, l) => inMouth(ctx, s, l);
   const mouths = mouthsOf(ctx).filter((m) => m.to > s0 - 1 && m.from < s1 + 1);
   const edges: EdgeSample[] = [];
   const hyd = groundMaterial("hydraulic");
@@ -406,6 +467,14 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
     const ped = lay.carriageways.length === 0;
     const surf = surfaceOf(sec, zone);
     const surfMat = groundMaterial(surf);
+    // the carriageways as drawn (following the lanes as they blend), memoised per s
+    const cwMemo = new Map<number, { from: number; to: number }[]>();
+    const cwq = (q: number): { from: number; to: number }[] => {
+      let v = cwMemo.get(q);
+      if (!v) cwMemo.set(q, (v = drawnCarriageways(ctx.track, st, q)));
+      return v;
+    };
+    P.cws = cwq;
     const [lo, hi] = innerExtents(lay);
     // ease strip edges over TRANSITION m after a stretch boundary when the previous layout has the
     // same strips (eased instead of steps); E(get) turns a layout edge into a function of s
@@ -465,6 +534,27 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
     const idx = (s: number): number => Math.max(0, Math.min(ss.length - 1, ss.findIndex((v) => Math.abs(v - s) < 1e-6)));
     const outerR = (s: number): number => oR[idx(s)] ?? hi + 2;
     const outerL = (s: number): number => -(oL[idx(s)] ?? -lo + 2);
+    // An open pedestrian floor (issue #47, Plaza Alta): on a mapped square, or where the paving
+    // reaches well beyond the lanes on a side. It is paved like the square around it (pavement
+    // colour), not as a strip of path colour laid over the plaza; the bands mark the way.
+    const gardenPiece = ped && (() => {
+      const mf = ts.f((a + b) / 2);
+      return ctx.greenAt(mf.x, mf.z);
+    })();
+    const open0 = ss.map((q, i) => ped && !bridge && !gardenPiece && (onSquare(ctx, q) || (oR[i] ?? 0) - lay.right > OPEN_FLOOR || (oL[i] ?? 0) + lay.left > OPEN_FLOOR));
+    // (no flicker: the majority over five samples)
+    const open = open0.map((_, i) => open0.slice(Math.max(0, i - 2), i + 3).filter(Boolean).length * 2 > Math.min(ss.length, i + 3) - Math.max(0, i - 2));
+    /** The samples in runs of the same openness (each run shares its end sample with the next). */
+    const floorRuns: { ss: number[]; open: boolean }[] = [];
+    for (let i = 0; i < ss.length; i++) {
+      const last = floorRuns[floorRuns.length - 1];
+      if (last && last.open === open[i]) last.ss.push(ss[i]!);
+      else {
+        if (last) last.ss.push(ss[i]!);
+        floorRuns.push({ ss: i > 0 ? [ss[i - 1]!, ss[i]!] : [ss[i]!], open: open[i]! });
+      }
+    }
+    const openAt = (q: number): boolean => open[ss.reduce((bi, v, i) => (Math.abs(v - q) < Math.abs(ss[bi]! - q) ? i : bi), 0)] ?? false;
     const yWalk = ped ? 0 : KERB;
     const shade = new THREE.Color(0.8, 0.79, 0.77);
     if (!bridge) {
@@ -479,20 +569,28 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
         for (const side of [1, -1] as const) {
           const lat = side > 0 ? lay.right + 0.35 : lay.left - 0.35;
           for (let k = 0; k + 1 < ss.length; k++) {
+            if (inThrough(ctx, (ss[k]! + ss[k + 1]!) / 2)) continue; // (a road crosses here)
             const A = ts.p(ss[k]!, lat, 0);
             const B = ts.p(ss[k + 1]!, lat, 0);
             bag.props.beam([A.x, A.y + 0.3, A.z], [B.x, B.y + 0.3, B.z], 0.5, PAL.trees[2], flatMaterial());
           }
         }
       }
-      P.strip(outerMat, ss, E((l) => innerExtents(l)[1]), outerR, yWalk, GROUND_SCALE.hydraulic, C1, sh);
-      P.strip(outerMat, ss, outerL, E((l) => innerExtents(l)[0]), yWalk, GROUND_SCALE.hydraulic, sh.clone(), C1);
+      for (const r of floorRuns) {
+        if (r.ss.length < 2) continue;
+        const mat = r.open ? hyd : outerMat;
+        P.strip(mat, r.ss, E((l) => innerExtents(l)[1]), outerR, yWalk, GROUND_SCALE.hydraulic, C1, sh);
+        P.strip(mat, r.ss, outerL, E((l) => innerExtents(l)[0]), yWalk, GROUND_SCALE.hydraulic, sh.clone(), C1);
+      }
       // narrow old-town streets: a darker strip where the floor meets the walls, so the street floor reads
       const narrow = (oR[Math.floor(oR.length / 2)] ?? 99) + (oL[Math.floor(oL.length / 2)] ?? 99) < 16;
       if (!garden && narrow) {
         const dk = new THREE.Color(0.8, 0.77, 0.72);
-        P.strip(outerMat, ss, (s) => outerR(s) - 0.45, outerR, yWalk + 0.008, GROUND_SCALE.hydraulic, dk, dk);
-        P.strip(outerMat, ss, outerL, (s) => outerL(s) + 0.45, yWalk + 0.008, GROUND_SCALE.hydraulic, dk, dk);
+        for (const r of floorRuns) {
+          if (r.ss.length < 2 || r.open) continue;
+          P.strip(outerMat, r.ss, (s) => outerR(s) - 0.45, outerR, yWalk + 0.008, GROUND_SCALE.hydraulic, dk, dk);
+          P.strip(outerMat, r.ss, outerL, (s) => outerL(s) + 0.45, yWalk + 0.008, GROUND_SCALE.hydraulic, dk, dk);
+        }
       }
       // skirts so no gap shows where the terrain falls away
       P.face(groundMaterial("granite"), ss, outerR, yWalk - 4.5, yWalk, 1, new THREE.Color(0.6, 0.58, 0.55));
@@ -509,6 +607,18 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
       P.face(solidGroundMaterial("granite"), ss, E((l) => innerExtents(l)[0]), 0, DECK_EDGE, 1, cap);
     }
 
+    // --- a main road crossing a pedestrian stretch: its asphalt right across the floor (mouths.ts) ---
+    if (!bridge && ped) {
+      for (const m of mouths) {
+        if (m.through !== true) continue;
+        const ssm = ss.filter((q) => q >= Math.max(a, m.from) - 1e-6 && q <= Math.min(b, m.to) + 1e-6);
+        if (ssm.length < 2) continue;
+        P.hole = null;
+        P.strip(groundMaterial("asphalt"), ssm, outerL, outerR, 0, GROUND_SCALE.asphalt);
+        P.hole = (s, l) => inMouth(ctx, s, l);
+      }
+    }
+
     // --- side-street mouths: asphalt from what the route keeps out to the pavement's edge, the
     // pavement's kerb faces across at both ends ----------------------------------------------------
     if (!bridge && !ped) {
@@ -522,7 +632,7 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
           // the median's gap: asphalt between the two carriageways, the median's kerbs across its ends
           P.hole = null;
           lay.median.forEach((_, mi) => P.strip(groundMaterial("asphalt"), ssm, E((l) => l.median[mi]?.from), E((l) => l.median[mi]?.to), 0, GROUND_SCALE.asphalt));
-          P.hole = (s, l, raised) => raised && inMouth(ctx, s, l);
+          P.hole = (s, l) => inMouth(ctx, s, l);
           for (const md of lay.median) {
             if (m.from >= a && m.from <= b) P.crossFace(solidGroundMaterial("granite"), m.from, md.from, md.to, 0, KERB + 0.04, 1, new THREE.Color(0.82, 0.8, 0.77));
             if (m.to >= a && m.to <= b) P.crossFace(solidGroundMaterial("granite"), m.to, md.from, md.to, 0, KERB + 0.04, -1, new THREE.Color(0.82, 0.8, 0.77));
@@ -534,31 +644,47 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
         P.hole = null;
         if (m.side > 0) P.strip(groundMaterial("asphalt"), ssm, keep, out, 0, GROUND_SCALE.asphalt);
         else P.strip(groundMaterial("asphalt"), ssm, out, keep, 0, GROUND_SCALE.asphalt);
-        P.hole = (s, l, raised) => raised && inMouth(ctx, s, l);
+        P.hole = (s, l) => inMouth(ctx, s, l);
         const granite = solidGroundMaterial("granite");
         const kc = new THREE.Color(0.82, 0.8, 0.77);
-        const l0l1 = (q: number): [number, number] => (m.side > 0 ? [keep(q), out(q)] : [out(q), keep(q)]);
-        if (m.from >= a && m.from <= b) P.crossFace(granite, m.from, ...l0l1(m.from), 0, yWalk, 1, kc);
-        if (m.to >= a && m.to <= b) P.crossFace(granite, m.to, ...l0l1(m.to), 0, yWalk, -1, kc);
+        // the pavement's end faces across the mouth: as high as the pavement there (a runnable
+        // pavement lane is flush, the raised pavement beyond it kerb high)
+        const endFace = (q: number, dirS: 1 | -1): void => {
+          const k = keep(q), o = out(q);
+          const lq = ctx.track.layoutAt(q);
+          const flush = lq.sidewalks.find((w) => (m.side > 0 ? Math.abs(w.from - k) < 0.05 : Math.abs(w.to - k) < 0.05) && lq.offsets.some((oo, i) => lq.kinds[i] !== "road" && oo > w.from - 0.1 && oo < w.to + 0.1));
+          const f = flush ? (m.side > 0 ? Math.min(flush.to, o) : Math.max(flush.from, o)) : k;
+          if (flush) P.crossFace(granite, q, Math.min(k, f), Math.max(k, f), 0, FLUSH, dirS, kc);
+          if (Math.abs(o - f) > 0.05) P.crossFace(granite, q, Math.min(f, o), Math.max(f, o), 0, yWalk, dirS, kc);
+        };
+        if (m.from >= a && m.from <= b) endFace(m.from, 1);
+        if (m.to >= a && m.to <= b) endFace(m.to, -1);
       }
     }
 
     // --- carriageways -------------------------------------------------------------------------
     lay.carriageways.forEach((_, ci) => {
-      P.strip(surfMat, ss, E((l) => l.carriageways[ci]?.from), E((l) => l.carriageways[ci]?.to), 0, GROUND_SCALE[surf]);
+      P.strip(surfMat, ss, (q) => cwq(q)[ci]!.from, (q) => cwq(q)[ci]!.to, 0, GROUND_SCALE[surf]);
     });
     // --- sidewalks (layout strips) ------------------------------------------------------------
     const ringApron = sec.roundabout !== null;
     lay.sidewalks.forEach((w, wi) => {
       const inner = ringApron && w.to <= lay.carriageways[0]!.from + 0.01;
-      const wf = E((l) => l.sidewalks[wi]?.from);
-      const wt = E((l) => l.sidewalks[wi]?.to);
+      // (the edge it shares with a carriageway is that carriageway's drawn kerb)
+      const ciL = lay.carriageways.findIndex((c) => Math.abs(c.to - w.from) < 0.05);
+      const ciR = lay.carriageways.findIndex((c) => Math.abs(c.from - w.to) < 0.05);
+      const wf = ciL >= 0 ? (q: number): number => cwq(q)[ciL]!.to : E((l) => l.sidewalks[wi]?.from);
+      const wt = ciR >= 0 ? (q: number): number => cwq(q)[ciR]!.from : E((l) => l.sidewalks[wi]?.to);
       if (ped) {
         // a street without carriageway (pedestrian or shared street) is paved, even where the
         // section is tagged asphalt: one floor, wall to wall (asphalt here left dark bands beside
         // the lanes' runnable paint)
-        if (surf === "asphalt") P.strip(groundMaterial("slabs"), ss, wf, wt, 0, GROUND_SCALE.hydraulic);
-        else P.strip(surfMat, ss, wf, wt, 0, GROUND_SCALE[surf]);
+        for (const r of floorRuns) {
+          if (r.ss.length < 2) continue;
+          if (r.open) P.strip(hyd, r.ss, wf, wt, 0, GROUND_SCALE.hydraulic);
+          else if (surf === "asphalt") P.strip(groundMaterial("slabs"), r.ss, wf, wt, 0, GROUND_SCALE.hydraulic);
+          else P.strip(surfMat, r.ss, wf, wt, 0, GROUND_SCALE[surf]);
+        }
         return;
       }
       if (inner) {
@@ -584,8 +710,8 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
         const touchesL = lay.sidewalks.some((w) => Math.abs(w.to - c.from) < 0.05) || lay.median.some((m) => Math.abs(m.to - c.from) < 0.05);
         // no raised kerb against a runnable sidewalk (it is flush: stepping onto it is a lane change)
         const runnableAt = (edge: number): boolean => lay.sidewalks.some((w) => (Math.abs(w.to - edge) < 0.05 || Math.abs(w.from - edge) < 0.05) && lay.offsets.some((o, k) => lay.kinds[k] !== "road" && o > w.from - 0.1 && o < w.to + 0.1));
-        if (!(ringApron && touchesL && lay.sidewalks.some((w) => Math.abs(w.to - c.from) < 0.05)) && !runnableAt(c.from)) P.kerb(ss, E((l) => l.carriageways[ci]?.from), 1);
-        if (!runnableAt(c.to)) P.kerb(ss, E((l) => l.carriageways[ci]?.to), -1);
+        if (!(ringApron && touchesL && lay.sidewalks.some((w) => Math.abs(w.to - c.from) < 0.05)) && !runnableAt(c.from)) P.kerb(ss, (q) => cwq(q)[ci]!.from, 1);
+        if (!runnableAt(c.to)) P.kerb(ss, (q) => cwq(q)[ci]!.to, -1);
       });
     }
     // --- medians ------------------------------------------------------------------------------
@@ -631,7 +757,7 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
 
     // --- markings (after the tints: drawn later and higher in the same paint mesh, they win the
     // depth test over the tint they lie on) ------------------------------------------------------
-    legibility(P, lay, a, b, ped, ss, !bridge && (sec.medianKind === "planting" || sec.medianKind === "unmapped" || sec.medianKind === null), bridge);
+    legibility(P, lay, a, b, ped, ss, !bridge && (sec.medianKind === "planting" || sec.medianKind === "unmapped" || sec.medianKind === null), bridge, openAt);
     if (!ped && surf === "asphalt") {
       P.roadOnly = true;
       markings(ctx, P, lay, sec, a, b, st);
@@ -827,9 +953,22 @@ function arrow(P: RoadPainter, s: number, l: number, dir: 1 | -1 = 1): void {
   const base = s + dir * 3.2;
   P.paint(Math.min(s, base), Math.max(s, base), l - 0.08, l + 0.08);
   P.paintTri(dir > 0 ? [[base, l - 0.4], [base, l + 0.4], [tip, l]] : [[base, l + 0.4], [base, l - 0.4], [tip, l]]);
+  const f = P.ts.f(s + dir * 2.5);
+  const m = P.ts.p(s + dir * 2.5, l, 0);
+  reportArrow({ x: m.x, z: m.z, ux: f.tx * dir, uz: f.tz * dir, what: "approach" });
 }
 
 const RUN = new THREE.Color(PAL.runnable);
+/** A pedestrian floor reaching this far (m) beyond the lanes on a side is open ground (a plaza). */
+const OPEN_FLOOR = 3;
+
+/** The route at s runs on a mapped square's floor (plaza). */
+export function onSquare(ctx: CityCtx, s: number): boolean {
+  const L = ctx.track.lapLength;
+  const f = ctx.track.frameAt(((s % L) + L) % L);
+  // (the centre or a lane's width either side: a route along a plaza's edge runs on its floor too)
+  return [-3, 0, 3].some((l) => ctx.city.squares.some((q) => pointInFlat(f.x + f.nx * l, f.z + f.nz * l, q.ring)));
+}
 const OFF = new THREE.Color(PAL.roadOff);
 /** The off-road tint lies under the markings (they are drawn at 6 mm). */
 const TINT_Y = 0.003;
@@ -842,16 +981,26 @@ const HEDGE = PAL.trees[2];
  * runner cannot use. The edges of the runnable area and the lines between path lanes are the
  * borders module's (borders.ts).
  */
-function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: boolean, ss: number[], planted: boolean, bridge: boolean): void {
+function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: boolean, ss: number[], planted: boolean, bridge: boolean, square: (s: number) => boolean): void {
   const lanes = lay.offsets.map((o, i) => ({ from: o - lay.widths[i]! / 2, to: o + lay.widths[i]! / 2, kind: lay.kinds[i] as string, flow: lay.flow[i]! }));
   // runnable path lanes in the runnable colour on every surface, pedestrian streets included (the
   // rest of the floor to the walls stays in pavement colour)
   P.offRoad = true;
   const yRun = ped ? 0.045 : FLUSH + 0.045;
   const tr = P.ts.track;
+  // (across a mapped square the lanes keep the square's own floor: only the bands and the lines
+  // between the lanes mark the way, as a route marked across a real plaza would be)
+  const runs: [number, number][] = [];
+  for (let q = a; q < b - 1e-6; q = Math.min(b, q + 1)) {
+    const q1 = Math.min(b, q + 1);
+    if (square((q + q1) / 2)) continue;
+    const last = runs[runs.length - 1];
+    if (last && Math.abs(last[1] - q) < 1e-6) last[1] = q1;
+    else runs.push([q, q1]);
+  }
   lay.kinds.forEach((kind, k) => {
     if (kind === "road") return;
-    P.paint(a, b, (s) => laneOffsetAt(tr, k, s) - laneWidthAt(tr, k, s) / 2, (s) => laneOffsetAt(tr, k, s) + laneWidthAt(tr, k, s) / 2, RUN, yRun);
+    for (const [r0, r1] of runs) P.paint(r0, r1, (s) => laneOffsetAt(tr, k, s) - laneWidthAt(tr, k, s) / 2, (s) => laneOffsetAt(tr, k, s) + laneWidthAt(tr, k, s) / 2, RUN, yRun);
   });
   P.offRoad = false;
   // carriageway the runner cannot use (the tint follows the straight kerbs: it stops square before a junction)

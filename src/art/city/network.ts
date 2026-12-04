@@ -18,6 +18,7 @@ import type { CityCtx } from "./context";
 import { Grid, pointInFlat } from "./geo";
 import type { GroundLayer } from "./ground";
 import { newFrame } from "./track";
+import { absorbedStreets } from "./mouths";
 import { ARM_LEN, clipOutsideJunctions, ringsOf } from "./roundabouts";
 import { SURF, SURF_DY, junctionRadius, junctionRingAt, partitionOf } from "./junctions";
 
@@ -149,7 +150,8 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     }
     return false;
   };
-  const streets = ctx.city.streets.filter((st) => !st.onRoute && !st.tunnel && !isRingWay(st));
+  const absorbed = absorbedStreets(ctx);
+  const streets = ctx.city.streets.filter((st) => (!st.onRoute || absorbed.has(st.osmWay)) && !st.tunnel && !isRingWay(st));
   // index the near vehicle streets' centrelines (pavements must not cross another street)
   const segGrid = new Grid<Seg>(30);
   streets.forEach((st, id) => {

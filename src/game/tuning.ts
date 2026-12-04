@@ -178,12 +178,26 @@ export const CHASER_FALL_BACK_TIME = 2.4;
  */
 export const CATCH_REACH_TIME = 0.45;
 export const CATCH_HOLD = 1.4;
+/**
+ * The start of a run: the waiter, out of the bar, chases right behind the runner (CHASER_START_GAP
+ * m back, a little to the side) for CHASER_START_TIME s after "¡Ya!", then drops back out of
+ * frame over CHASER_START_FALL_BACK s (eased in and out): the escape reads as an escape (#47).
+ */
+export const CHASER_START_GAP = 3.0;
+export const CHASER_START_TIME = 4.5;
+export const CHASER_START_FALL_BACK = 3;
 /** Metres behind the heels the HUD chase meter covers: full at the heels, "hot" (0.6) about where he enters the frame. */
 export const CHASER_METER_RANGE = 6;
 /** Metres the waiter runs to one side of the runner's path at the heels (a third of a lane), so he never hides the runner. */
 export const CHASER_SIDE_OFFSET = 0.9;
 export const SHIELD_INVULNERABLE_TIME = 1.2;
 export const MAGNET_RADIUS = 6;
+/**
+ * Where the "iman" (the vacuum cleaner, #47) pulls bellotas to: its floor nozzle on the street
+ * ahead of the runner and a little to its right (metres ahead of, to the right of and above the
+ * feet, as the art holds it), taken when they get within `swallow` of it.
+ */
+export const VACUUM_PULL = { ahead: 1.85, side: 0.78, up: 0.12, swallow: 0.25 } as const;
 
 // Stork flight ("ciguena").
 export const FLIGHT_SPEED_FACTOR = 1.15;

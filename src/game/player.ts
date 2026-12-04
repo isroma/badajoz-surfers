@@ -76,13 +76,18 @@ export interface PlayerState {
   changeOffset: number;
   /** changeOffset at the start of the current lane change. */
   changeFrom: number;
+  /**
+   * Lateral speed (m/s) the current lane change started with: a change that interrupts another
+   * carries its motion on (see `changeAt`), so a reverse or a double tap never snaps.
+   */
+  changeVel: number;
   /** Layout discontinuity being eased out (see the module comment): value at `driftAt`. */
   driftFrom: number;
   driftAt: number;
   /** Kind and flow of the target lane (to stay on the same side when the street changes). */
   laneKind: LaneKind;
   laneFlow: Flow;
-  /** One queued lane change: -1, 0 or 1. */
+  /** One buffered lane change (-1, 0 or 1): only while already heading two lanes over. */
   queuedDir: number;
   y: number;
   vy: number;
@@ -131,7 +136,7 @@ export function createPlayer(p = 0, lane?: number, layout: LaneLayout = layoutAt
   const x = courseLaneX(layout, l, p);
   return {
     p, speed: 0, x, lane: l, targetX: x, prevLane: l, fromX: x, laneT: 1, laneDur: LANE_CHANGE_TIME, queuedDir: 0,
-    changeOffset: 0, changeFrom: 0, driftFrom: 0, driftAt: p,
+    changeOffset: 0, changeFrom: 0, changeVel: 0, driftFrom: 0, driftAt: p,
     laneKind: laneKind(layout, l), laneFlow: layout.flow[l] ?? 0,
     y: 0, vy: 0, grounded: true, supportId: -1, coyote: 0, jumpBuffer: 0, roll: 0, rollQueued: false,
     superJump: false, carried: false, flightY: 0, air: 0, pp: p, px: x, py: 0, prolling: false,
@@ -157,6 +162,34 @@ export function createEvents(): StepEvents {
 export function laneEase(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
+
+/** Derivative of laneEase. */
+function laneEaseRate(t: number): number {
+  return t < 0.5 ? 12 * t * t : 3 * (2 - 2 * t) * (2 - 2 * t);
+}
+
+/**
+ * A lane change's offset from its target lane `t` (0..1) of the way through: the eased offset
+ * plus the carried lateral speed `vel` (m/s, over `dur` s) fading out as fast as the ease settles
+ * (so it never overshoots the target) and ending at rest. Pure.
+ */
+export function changeAt(from: number, vel: number, dur: number, t: number): number {
+  const u = Math.min(1, Math.max(0, t));
+  return from * (1 - laneEase(u)) + vel * dur * u * (1 - u) * (1 - u) * (1 - u);
+}
+
+/** Lateral speed (m/s) of a lane change `t` of the way through. Pure. */
+export function changeRate(from: number, vel: number, dur: number, t: number): number {
+  const u = Math.min(1, Math.max(0, t));
+  if (u >= 1) return 0;
+  return (-from * laneEaseRate(u)) / dur + vel * (1 - u) * (1 - u) * (1 - 4 * u);
+}
+
+/**
+ * Share of the lateral speed a reversed lane change keeps (the rest stops at once): enough that
+ * the turn-round reads as a body changing direction, little enough that it turns at once.
+ */
+export const REVERSE_CARRY = 0.15;
 
 /**
  * Lane-change duration for a lateral distance: 0.18 s at 1.6 m, 0.22 s from 2.6 to 3 m, 0.24 s for a 3.3 m lane,
@@ -189,17 +222,42 @@ function setTarget(s: PlayerState, layout: LaneLayout, lane: number): void {
   s.laneFlow = layout.flow[lane] ?? 0;
 }
 
-/** Start easing from the current position into `lane` (no event). */
+/**
+ * Start easing from the current position into `lane` (no event). A change under way is
+ * interrupted where the runner is: its lateral speed carries on into the new one (all of it
+ * towards the new lane, REVERSE_CARRY of it when turning back), so the motion never snaps.
+ */
 function moveTo(s: PlayerState, layout: LaneLayout, lane: number, world: PlayerWorld | null): void {
   const target = laneXOf(world, layout, lane, s.p);
+  const interrupted = s.laneT < 1;
+  const rate = interrupted ? changeRate(s.changeFrom, s.changeVel, s.laneDur, s.laneT) : 0;
   s.prevLane = s.lane;
   s.fromX = s.x;
   s.targetX = target;
   setTarget(s, layout, lane);
   s.changeFrom = s.x - driftAt(s) - target;
   s.changeOffset = s.changeFrom;
-  s.laneT = Math.abs(s.changeFrom) < 1e-9 ? 1 : 0;
-  s.laneDur = laneChangeTime(s.changeFrom);
+  // Moving towards the new lane: keep the speed; away from it (a reverse): keep a little.
+  s.changeVel = rate * -s.changeFrom > 0 ? rate : rate * REVERSE_CARRY;
+  s.laneT = Math.abs(s.changeFrom) < 1e-9 && Math.abs(s.changeVel) < 1e-9 ? 1 : 0;
+  s.laneDur = interrupted ? interruptTime(s.changeFrom) : laneChangeTime(s.changeFrom);
+}
+
+/**
+ * Duration of a lane change that interrupts another: over a short way (turning back halfway) it
+ * scales like a constant push (with the square root of the distance), so a reverse is as brisk as
+ * a fresh change; never longer than a fresh change over the same distance. Pure.
+ */
+export function interruptTime(distance: number): number {
+  const d = Math.abs(distance);
+  return Math.min(laneChangeTime(d), Math.max(0.1, LANE_CHANGE_TIME * Math.sqrt(d / 3)));
+}
+
+/** Lateral distance from the target lane to its neighbour in direction `dir` (a lane width when there is none). */
+function laneGapAt(s: PlayerState, layout: LaneLayout, world: PlayerWorld | null, dir: number): number {
+  const next = neighbour(s, layout, dir);
+  if (next === s.lane) return Math.abs(laneXOf(world, layout, s.lane, s.p) - laneXOf(world, layout, s.lane - dir, s.p)) || 3;
+  return Math.abs(laneXOf(world, layout, next, s.p) - laneXOf(world, layout, s.lane, s.p));
 }
 
 /** The next lane in direction `dir`, or the runner's own when there is none. */
@@ -321,8 +379,14 @@ export function stepPlayer(s: PlayerState, actions: readonly PlayerAction[], dt:
       case "left":
       case "right": {
         const dir = action === "left" ? -1 : 1;
-        if (s.laneT < 1) s.queuedDir = dir;
-        else startLaneChange(s, dir, layout, ev, world);
+        // Lane changes are interruptible: a press acts at once from where the runner is (back
+        // the other way, or on to the next lane). Only a further lane in the same direction while
+        // already more than a lane short of the target waits (one press buffered).
+        if (s.laneT < 1 && dir * -s.changeOffset > laneGapAt(s, layout, world, dir) * 1.25) s.queuedDir = dir;
+        else {
+          if (s.queuedDir !== dir) s.queuedDir = 0;
+          startLaneChange(s, dir, layout, ev, world);
+        }
         break;
       }
       case "jump":
@@ -360,15 +424,18 @@ export function stepPlayer(s: PlayerState, actions: readonly PlayerAction[], dt:
   // Lane change: ease the offset from the target lane out.
   if (s.laneT < 1) {
     s.laneT = Math.min(1, s.laneT + dt / s.laneDur);
-    s.changeOffset = s.changeFrom * (1 - laneEase(s.laneT));
+    s.changeOffset = changeAt(s.changeFrom, s.changeVel, s.laneDur, s.laneT);
     if (s.laneT >= 1) {
       s.changeOffset = 0;
-      if (s.queuedDir !== 0) {
-        const dir = s.queuedDir;
-        s.queuedDir = 0;
-        startLaneChange(s, dir, layout, ev, world);
-      }
+      s.changeVel = 0;
     }
+  }
+  // The buffered press goes as soon as the runner is within a lane of the target.
+  if (s.queuedDir !== 0 && (s.laneT >= 1 || s.queuedDir * -s.changeOffset <= laneGapAt(s, layout, world, s.queuedDir) * 1.25)) {
+    const dir = s.queuedDir;
+    s.queuedDir = 0;
+    s.x = laneXOf(world, layout, s.lane, s.p) + driftAt(s) + s.changeOffset;
+    startLaneChange(s, dir, layout, ev, world);
   }
 
   // Forward.

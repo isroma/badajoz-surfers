@@ -7,6 +7,7 @@
  *   ?view=outfits                           every outfit, front and back rows (&anim, &ride=1)
  *   ?view=storks                            the stork flying, carrying and standing (&beat=<0..1> freezes the flap)
  *   ?view=pickups                           all pickups
+ *   ?view=people                            the pedestrians standing and walking (&face=side, &frames=<n>&who=<0-7>)
  *   ?view=zone&zone=<id>&from=<i>&n=<count> consecutive segments, chase-cam view; &fly=1 flies forward
  *   ?view=city|citystats|cityleak|citycheck the real city (see src/gallery-city.ts)
  * Extra: &cam=x,y,z,tx,ty,tz overrides the camera; &t=<sec> pre-advances animations.
@@ -17,6 +18,13 @@ import { art } from "./art";
 import { showCityView } from "./gallery-city";
 import { actorDebug, createStork } from "./art/characters";
 import { StorkRig } from "./art/characters/stork";
+import { PEDESTRIAN_STRIDE } from "./art/pedestrians";
+import { SOLID, setHazardPhase } from "./art/materials";
+import { Builder } from "./art/geom";
+import { Acc } from "./art/city/acc";
+import { foliageMaterial } from "./art/city/cmats";
+import { emitTree } from "./art/city/trees";
+import { pottedCrown } from "./art/city/dressing";
 import {
   OBSTACLE_DEFS,
   SEGMENT_LENGTH,
@@ -273,6 +281,7 @@ function showActors(): void {
   for (const a of actors) {
     a.setRiding?.(riding);
     a.setCarried?.(carry);
+    a.setVacuum?.(params.get("vacuum") === "1");
     if (carry) a.root.position.y = 0.3;
   }
   // reference heights
@@ -348,6 +357,7 @@ function showSheet(): void {
     a.root.position.set(x, 0, 0);
     a.root.rotation.y = view === "side" ? -Math.PI / 2 : 0;
     scene.add(a.root);
+    a.setVacuum?.(params.get("vacuum") === "1");
     if (prev) for (let k = 0; k < 20; k++) a.update(1 / 60, prev, speed);
     a.setCarried?.(carry);
     const turn = params.get("turn") === "1";
@@ -453,6 +463,159 @@ function showPickups(): void {
     controls.target.set(0, 1.2, 0);
   }
   setSunAround(new THREE.Vector3(0, 0, 0));
+}
+
+/**
+ * Pedestrians up close (#47): the eight people standing and walking (&face=side turns them to
+ * profile), or a walk cycle (&frames=<n>&who=<0-7>): n copies of one walker, each a stride
+ * fraction further along its way, so the sheet shows the cycle the vertex shader draws from the
+ * walker's position. &seeds overrides the seeds of the first two rows.
+ */
+function showPeople(): void {
+  scene.background = new THREE.Color(0x9cc9f5);
+  scene.add(groundPlane(80, 0xb9b2a5));
+  const side = params.get("face") === "side";
+  const frames = Number(params.get("frames") ?? "0");
+  const lines: string[] = [];
+  if (frames > 0) {
+    const who = Number(params.get("who") ?? "0");
+    const cycle = PEDESTRIAN_STRIDE * 2;
+    for (let k = 0; k < frames; k++) {
+      const o = art.createObstacle("peaton", who, true);
+      // facing +X; each copy a whole cycle plus k/n of one further on
+      o.rotation.y = Math.PI / 2;
+      o.position.set(k * cycle * (1 + 1 / frames) - frames * 0.8, 0, 0);
+      scene.add(o);
+    }
+    if (!params.get("cam")) {
+      camera.position.set(0, 1.0, 9.5);
+      camera.fov = 40;
+      camera.updateProjectionMatrix();
+      controls.target.set(0, 0.85, 0);
+    }
+    lines.push(`peaton ${who}: walk cycle, ${frames} frames`);
+  } else {
+    const seeds = (params.get("seeds") ?? "0,1,2,3,4,5,6,7").split(",").map(Number);
+    seeds.forEach((seed, i) => {
+      for (const [row, moving] of [[0, false], [1, true]] as const) {
+        const o = art.createObstacle("peaton", seed, moving);
+        o.position.set((i - (seeds.length - 1) / 2) * 1.5, 0, -row * 2.6);
+        if (side) o.rotation.y = Math.PI / 2;
+        scene.add(o);
+        if (row === 0) {
+          const st = countStats(o);
+          lines.push(`peaton ${seed}: draws ${st.draws} (incl. blob)  tris ${st.tris}`);
+        }
+      }
+    });
+    if (!params.get("cam")) {
+      camera.position.set(0, 1.5, side ? 7.5 : 6.8);
+      camera.fov = 50;
+      camera.updateProjectionMatrix();
+      controls.target.set(0, 0.85, -1.3);
+    }
+  }
+  label.textContent = lines.join("\n");
+  setSunAround(new THREE.Vector3(0, 0, 0));
+  let n = 0;
+  updaters.push(() => {
+    if (++n === 20) (globalThis as { __shotReady?: boolean }).__shotReady = true;
+  });
+}
+
+/**
+ * Stopped vehicles (#47): every stopped look from the front (the near row, turned to face the
+ * camera as in an oncoming lane) and from behind (the far row): broken-down and crashed cars, vans,
+ * buses and scooters on their hazard lights, a bus at its stop, a car waiting at a light.
+ * &hazard=on|off freezes the blink; &night=1.
+ */
+function showStopped(): void {
+  const night = params.get("night") === "1";
+  scene.background = new THREE.Color(night ? 0x10182c : 0x9cc9f5);
+  scene.add(groundPlane(120, 0x5d6066));
+  if (night) {
+    hemi.intensity = 0.35;
+    sun.intensity = 0.4;
+  }
+  const hz = params.get("hazard");
+  setHazardPhase(hz === "on" ? true : hz === "off" ? false : null);
+  const list: { kind: ObstacleKind; seed: number; look?: ObstacleVariant; name: string }[] = [
+    { kind: "coche", seed: 0, look: "broken", name: "broken" },
+    { kind: "coche", seed: 1, look: "broken", name: "crashed" },
+    { kind: "coche", seed: 4, look: "broken", name: "crashed" },
+    { kind: "coche", seed: 5, look: "hazard", name: "hazard" },
+    { kind: "furgoneta", seed: 1, look: "hazard", name: "van" },
+    { kind: "bus", seed: 0, look: "doors-open", name: "bus stop" },
+    { kind: "moto", seed: 1, look: "hazard", name: "moto" },
+    { kind: "coche", seed: 2, name: "at a light" },
+  ];
+  const gap = 3.6;
+  let x = -((list.length - 1) / 2) * gap;
+  for (const v of list) {
+    const half = OBSTACLE_DEFS[v.kind].length / 2;
+    for (const [row, yaw] of [[0, Math.PI], [1, 0]] as const) {
+      const o = art.createObstacle(v.kind, v.seed, false, undefined, v.look);
+      o.rotation.y = yaw;
+      // near row: fronts lined up at z = 0; far row: rears lined up at z = -18
+      o.position.set(x, 0, row === 0 ? -half : -18 + half);
+      scene.add(o);
+    }
+    const lab = textSprite(v.name);
+    lab.scale.set(3.4, 0.42, 1);
+    lab.position.set(x, 3.7, 0.5);
+    scene.add(lab);
+    x += gap;
+  }
+  if (!params.get("cam")) {
+    camera.position.set(0, 3.4, 19);
+    camera.fov = 55;
+    camera.updateProjectionMatrix();
+    controls.target.set(0, 0.6, -4);
+  }
+  setSunAround(new THREE.Vector3(0, 0, -8));
+  let n = 0;
+  updaters.push(() => {
+    if (++n === 20) (globalThis as { __shotReady?: boolean }).__shotReady = true;
+  });
+}
+
+/**
+ * Orange trees (#47): the near crown (three lumps) and the far one (one lump) at a few sizes and
+ * trims, and potted ones, each with its oranges.
+ */
+function showOranges(): void {
+  scene.background = new THREE.Color(0x9cc9f5);
+  scene.add(groundPlane(80, 0xc9b48a));
+  const acc = new Acc({ aSway: 2, aChunk: 1 });
+  const row = (z: number, detail: boolean): void => {
+    [[1, 3.2], [1.6, 4.2], [2.4, 5.5], [3, 6.5]].forEach(([r, h], i) => {
+      emitTree(acc, { x: (i - 1.5) * 5.5, y: 0, z, h: h ?? 4, r: r ?? 1, sp: "orange", seed: 0.17 + i * 0.23, chunk: 0 }, detail);
+    });
+  };
+  row(0, true);
+  row(-9, false);
+  const m = acc.mesh(foliageMaterial(false), "trees");
+  if (m) scene.add(m);
+  const b = new Builder();
+  const fruitGeo = new THREE.OctahedronGeometry(1, 0);
+  for (let i = 0; i < 4; i++) {
+    const x = (i - 1.5) * 2.2;
+    const { crown, fruit } = pottedCrown(x, 0, 5, i * 0.31);
+    b.cyl(x, 0, 5, 0.34, 0.55, 0xb5653a, 6, SOLID, 0.44);
+    b.cyl(x, 0.6, 5, 0.06, 0.7, 0x7b5a3f, 5, SOLID);
+    b.add(crown.geo, crown.m, 0x3f7f35, SOLID);
+    for (const f of fruit) b.add(fruitGeo, new THREE.Matrix4().makeScale(f.r, f.r, f.r).setPosition(f.x, f.y, f.z), 0xf2831f, SOLID);
+  }
+  scene.add(b.build(true));
+  if (!params.get("cam")) {
+    camera.position.set(0, 4.5, 15);
+    controls.target.set(0, 2.2, -2);
+  }
+  setSunAround(new THREE.Vector3(0, 0, 0));
+  let n = 0;
+  updaters.push(() => {
+    if (++n === 20) (globalThis as { __shotReady?: boolean }).__shotReady = true;
+  });
 }
 
 function showZone(): void {
@@ -800,6 +963,15 @@ switch (view) {
     break;
   case "pickups":
     showPickups();
+    break;
+  case "people":
+    showPeople();
+    break;
+  case "stopped":
+    showStopped();
+    break;
+  case "oranges":
+    showOranges();
     break;
   case "zone":
     showZone();

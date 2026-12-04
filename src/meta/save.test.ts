@@ -38,6 +38,13 @@ describe("parseSave", () => {
     expect(parseSaveJson(null)).toEqual(defaultSave());
   });
 
+  it("starts new players at half volume and keeps a saved volume", () => {
+    expect(defaultSave().settings.volume).toBe(0.5);
+    expect(parseSave({}).settings.volume).toBe(0.5);
+    expect(parseSave({ settings: { volume: 0.7 } }).settings.volume).toBe(0.7);
+    expect(parseSave({ settings: { volume: 1 } }).settings.volume).toBe(1);
+  });
+
   it("clamps and sanitises values", () => {
     const s = parseSave({
       wallet: -5,

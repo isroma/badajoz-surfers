@@ -8,6 +8,7 @@ import type { PickupKind, PickupMesh } from "../contracts";
 import { Builder, T, xf } from "./geom";
 import { glowTexture, letterMat, sparkleTexture } from "./text";
 import { storkIcon } from "./characters/stork";
+import { buildVacuum } from "./vacuum";
 import { withRim } from "./toon/shading";
 
 /** The bellota: toon gold with a warm glow of its own and the rim, so it reads by day and by night. */
@@ -59,12 +60,13 @@ function acorn(b: Builder): void {
   b.cyl(0, 0.18, 0, 0.025, 0.1, 0x7a4a10, 6, GOLD);
 }
 
-function magnet(b: Builder): void {
-  b.add(T.torus(Math.PI, 0.38, 8, 14), xf(0, 0.02, 0, 0.22, 0.22, 0.22), 0xe0262b, ITEM);
-  for (const sx of [-1, 1]) {
-    b.add(T.cyl(10), xf(sx * 0.22, -0.08, 0, 0.085, 0.2, 0.085), 0xe0262b, ITEM);
-    b.add(T.cyl(10), xf(sx * 0.22, -0.24, 0, 0.087, 0.13, 0.087), 0xdfe4ea, ITEM);
-  }
+/** The vacuum cleaner (the "iman" power-up, #47), side on so its nozzle and cup read as it spins. */
+function vacuumItem(b: Builder): void {
+  b.push(xf(0, 0, 0, 0.62, 0.62, 0.62, 0, Math.PI / 2, 0));
+  b.push(xf(0, 0.46, 0.8));
+  buildVacuum(b, ITEM);
+  b.pop();
+  b.pop();
 }
 
 function trainer(b: Builder): void {
@@ -121,7 +123,7 @@ function bike(b: Builder): void {
 }
 
 const ITEM_BUILD: Record<"iman" | "zapatillas" | "jamon" | "patinete", (b: Builder) => void> = {
-  iman: magnet,
+  iman: vacuumItem,
   zapatillas: trainer,
   jamon: ham,
   patinete: bike,
