@@ -290,7 +290,7 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
       accs.flat.quad(A, B, C, D, [0, 0], [0, 0], [0, 0], [0, 0], pc, pc, pc, pc, n.clone().negate());
       // a cornice under the parapet on the street faces near the route: a band that stands out
       // of the wall and its underside in shade (#47: facades read as boxes without one)
-      if (!party && pb.src.dist <= CORNICE_REACH && len > 2) {
+      if (!party && pb.src.dist <= CORNICE_REACH && len > 2 && facesRoute(ctx, pb, (a.x + d.x) / 2, (a.z + d.z) / 2, n.x, n.z)) {
         const out = 0.26;
         const cc = st.wall.clone().multiplyScalar(1.02);
         const under = st.wall.clone().multiplyScalar(0.82);
@@ -302,14 +302,18 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
         C.set(d.x, yTo - 0.26, d.z);
         D.set(a.x, yTo - 0.26, a.z);
         accs.flat.quad(D, C, B, A, [0, 0], [0, 0], [0, 0], [0, 0], under, under, under, under, DOWN);
-        C.set(d.x + n.x * out, yTo + 0.06, d.z + n.z * out);
-        D.set(a.x + n.x * out, yTo + 0.06, a.z + n.z * out);
-        A.set(a.x, yTo + 0.06, a.z);
-        B.set(d.x, yTo + 0.06, d.z);
-        accs.flat.quad(A, D, C, B, [0, 0], [0, 0], [0, 0], [0, 0], cc, cc, cc, cc, UP);
       }
     }
   }
+}
+
+/** A face (midpoint m, outward normal n) looks towards the route (within ~70°). */
+function facesRoute(ctx: CityCtx, pb: PreparedBuilding, mx: number, mz: number, nx: number, nz: number): boolean {
+  const fr = ctx.track.frameAt(ctx.track.project(mx, mz, pb.src.s).s);
+  const dx = fr.x - mx;
+  const dz = fr.z - mz;
+  const dist = Math.hypot(dx, dz);
+  return dist > 0.01 && (dx * nx + dz * nz) / dist > 0.35;
 }
 
 /** Buildings this close to the route (m) get cornices and eaves with a depth. */
@@ -356,10 +360,9 @@ function hipRoof(acc: Acc, ring: P2[], y: number, col: THREE.Color, eaves = fals
   const o = obb(ring);
   if (!hipFits(ring)) return false;
   if (eaves) {
-    // near the route: the tiles' thick edge along the eaves and the whitewashed soffit under them
+    // near the route: the tiles' thick edge along the eaves
     const E = (u: number, v: number, h: number): THREE.Vector3 => new THREE.Vector3(o.cx + o.ux * u - o.uz * v, y + h, o.cz + o.uz * u + o.ux * v);
     const edge = col.clone().multiplyScalar(0.72);
-    const soffit = c(PAL.whitewash).multiplyScalar(0.8);
     const L = o.hl + 0.3;
     const W = o.hw + 0.3;
     const corners: [number, number][] = [[-L, -W], [L, -W], [L, W], [-L, W]];
@@ -369,10 +372,6 @@ function hipRoof(acc: Acc, ring: P2[], y: number, col: THREE.Color, eaves = fals
       const mid = E((u0 + u1) / 2, (v0 + v1) / 2, 0);
       const outDir = { x: mid.x - o.cx, y: 0, z: mid.z - o.cz };
       quadTo(acc, E(u0, v0, -0.16), E(u1, v1, -0.16), E(u1, v1, 0.02), E(u0, v0, 0.02), outDir, edge);
-      // (the soffit runs in from the eave to the walls' box, 0.32 m)
-      const inU = (L - 0.32) / L;
-      const inV = (W - 0.32) / W;
-      quadTo(acc, E(u0, v0, -0.16), E(u1, v1, -0.16), E(u1 * inU, v1 * inV, -0.16), E(u0 * inU, v0 * inV, -0.16), { x: 0, y: -1, z: 0 }, soffit);
     }
   }
   const hl = o.hl + 0.3;

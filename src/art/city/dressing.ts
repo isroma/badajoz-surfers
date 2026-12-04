@@ -416,13 +416,13 @@ function pottedOrange(b: Bag, x: number, y: number, z: number, seed: number): vo
   if (blockedAt(x, z, y)) return;
   const p = b.props;
   const m = propMaterial(true);
-  p.cyl(x, y, z, 0.34, 0.55, PAL.pot, 8, m, 0.44);
-  p.cyl(x, y + 0.55, z, 0.46, 0.08, new THREE.Color(PAL.pot).multiplyScalar(0.88), 8, m);
+  p.cyl(x, y, z, 0.34, 0.55, PAL.pot, 6, m, 0.44);
+  p.cyl(x, y + 0.55, z, 0.46, 0.08, new THREE.Color(PAL.pot).multiplyScalar(0.88), 6, m);
   p.cyl(x, y + 0.6, z, 0.06, 0.7, PAL.trunk, 5, m);
   const r = 0.62 + seed * 0.15;
   const cy = y + 1.55;
   p.add(POT_CROWN, new THREE.Matrix4().compose(new THREE.Vector3(x, cy, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), seed * 6.28), new THREE.Vector3(r, r * 0.9, r)), PAL.orangeLeaf, m);
-  for (let k = 0; k < 6; k++) {
+  for (let k = 0; k < 5; k++) {
     const a = seed * 20 + k * 1.9;
     const el = -0.2 + 0.25 * (k % 3);
     p.add(FRUIT, new THREE.Matrix4().makeScale(0.09, 0.09, 0.09).setPosition(x + Math.cos(a) * Math.cos(el) * r * 0.95, cy + Math.sin(el) * r * 0.9, z + Math.sin(a) * Math.cos(el) * r * 0.95), PAL.orangeFruit, m);
