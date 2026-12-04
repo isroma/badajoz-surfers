@@ -53,7 +53,9 @@ function prism(b: Builder, y0: number, y1: number, hw0: number, z0a: number, z0b
   b.hexa(c, color, mat);
 }
 
-const CAR_COLOURS = [0xffffff, 0xffffff, 0xe5484d, 0x3e7bd6, 0xf2b632, 0x3a3f4b, 0xc9ccd1, 0xffffff, 0x3a3f4b, 0xe5484d, 0x3e7bd6, 0xc9ccd1];
+// a bright toy-car spread: white and silver are common on the real streets, but a street of them
+// reads as unpainted models
+const CAR_COLOURS = [0xffffff, 0xe5484d, 0x3e7bd6, 0xf2b632, 0x2a9d8f, 0xf08a3c, 0x3a3f4b, 0xc9ccd1, 0x7bb661, 0xd64f8c, 0x3e7bd6, 0xe5484d];
 
 export type CarShape = "mpv" | "estate" | "suv";
 
