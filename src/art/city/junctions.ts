@@ -29,6 +29,7 @@ import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { widthOf } from "./network";
 import { pavementOuter } from "./road";
 import { RING_CIRCULATION } from "./arrows";
+import { inWorks, worksZones } from "./works";
 
 /** Arms belong to the junction this far beyond the ring's outer kerb; the street network takes over from there. */
 export const ARM_LEN = 14;
@@ -394,6 +395,8 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
   const t0 = performance.now();
   const tr = ctx.track;
   const rb = ring.rb;
+  const zones = worksZones(ctx);
+  const worksHere = (x: number, z: number): boolean => zones.length > 0 && inWorks(ctx, tr.project(x, z, rb.passFromS).s);
   const cx = rb.cx;
   const cz = rb.cz;
   const R = junctionRadius(rb);
@@ -773,6 +776,8 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     // the ground under a path lane is what it really is: a carriageway stays asphalt where a
     // pavement lane blends across it (issue #47; the borders carry "runnable" there)
     if ((fC.at(x, z) <= 0 || d < rb.rOuter) && oGreen.at(x, z) > 0 && oHard.at(x, z) > 0) return SURF.ROAD;
+    // (a works zone: the corridor runs along a street there, on its asphalt: works.ts)
+    if (fRun.at(x, z) <= 0 && worksHere(x, z)) return SURF.ROAD;
     if (fRun.at(x, z) <= 0) return SURF.RUN;
     if (oGreen.at(x, z) <= 0) return SURF.GREEN;
     if (oHard.at(x, z) <= 0) return SURF.HARD;
