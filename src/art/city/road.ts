@@ -346,6 +346,8 @@ export interface RoadResult {
 }
 
 /** Lateral limits of the paved/runnable stuff, without the outer pavement. */
+/** Half-length of the kerb taper where the lanes' make-up changes (m either side of the boundary). */
+const TAPER = 10;
 const smoothstep = (t: number): number => {
   const k = Math.min(1, Math.max(0, t));
   return k * k * (3 - 2 * k);
@@ -361,40 +363,52 @@ const smoothstep = (t: number): number => {
 export function drawnCarriageways(track: TS["track"], st: TrackStretch, s: number): { from: number; to: number }[] {
   const lay = st.layout;
   if (lay.carriageways.length === 0) return [];
-  const prev = track.layoutAt(st.fromS - 0.5);
-  const next = track.layoutAt(st.toS + 0.5);
-  const same = (o: LaneLayout): boolean => o !== lay && o.carriageways.length === lay.carriageways.length && o.sidewalks.length === lay.sidewalks.length && o.median.length === lay.median.length;
-  const eased = (get: (l: LaneLayout) => number): number => {
-    const v1 = get(lay);
-    if (s < st.fromS + TRANSITION / 2 && same(prev)) return get(prev) + (v1 - get(prev)) * smoothstep((s - st.fromS + TRANSITION / 2) / TRANSITION);
-    if (s > st.toS - TRANSITION / 2 && same(next)) return v1 + (get(next) - v1) * smoothstep((s - st.toS + TRANSITION / 2) / TRANSITION);
-    return v1;
+  /** The carriageways of layout `l` at s: its kerbs, then under every car lane and never under a pavement lane at its ends. */
+  const shaped = (l: LaneLayout): { from: number; to: number }[] => {
+    const lanes = l.kinds.map((k, i) => {
+      const o = laneOffsetAt(track, i, s);
+      const h = laneWidthAt(track, i, s) / 2;
+      return { road: k === "road", from: o - h, to: o + h };
+    });
+    const gap = (c: { from: number; to: number }, x: number): number => (x < c.from ? c.from - x : x > c.to ? x - c.to : 0);
+    return l.carriageways.map((c) => {
+      let from = c.from;
+      let to = c.to;
+      const mid = (c.from + c.to) / 2;
+      // under every car lane that belongs to it (the nearest carriageway's)
+      for (const ln of lanes) {
+        const x = (ln.from + ln.to) / 2;
+        if (!ln.road || l.carriageways.some((o) => gap(o, x) < gap(c, x))) continue;
+        from = Math.min(from, ln.from);
+        to = Math.max(to, ln.to);
+      }
+      // never under a pavement lane at either end (it is pavement there; the lane crosses side streets on zebras)
+      for (const ln of lanes) {
+        if (ln.road || ln.to <= from || ln.from >= to) continue;
+        if ((ln.from + ln.to) / 2 < mid) from = Math.max(from, ln.to);
+        else to = Math.min(to, ln.from);
+      }
+      return { from, to: Math.max(from, to) };
+    });
   };
-  const lanes = lay.kinds.map((k, i) => {
-    const o = laneOffsetAt(track, i, s);
-    const h = laneWidthAt(track, i, s) / 2;
-    return { road: k === "road", from: o - h, to: o + h };
-  });
-  const gap = (c: { from: number; to: number }, x: number): number => (x < c.from ? c.from - x : x > c.to ? x - c.to : 0);
-  return lay.carriageways.map((c, ci) => {
-    let from = eased((l) => l.carriageways[ci]!.from);
-    let to = eased((l) => l.carriageways[ci]!.to);
-    const mid = (c.from + c.to) / 2;
-    // under every car lane that belongs to it (the nearest carriageway's)
-    for (const l of lanes) {
-      const x = (l.from + l.to) / 2;
-      if (!l.road || lay.carriageways.some((o) => gap(o, x) < gap(c, x))) continue;
-      from = Math.min(from, l.from);
-      to = Math.max(to, l.to);
-    }
-    // never under a pavement lane at either end (it is pavement there; the lane crosses side streets on zebras)
-    for (const l of lanes) {
-      if (l.road || l.to <= from || l.from >= to) continue;
-      if ((l.from + l.to) / 2 < mid) from = Math.max(from, l.to);
-      else to = Math.min(to, l.from);
-    }
-    return { from, to: Math.max(from, to) };
-  });
+  const own = shaped(lay);
+  // Towards a neighbouring stretch with the same number of carriageways, the kerbs run in a taper
+  // from one stretch's shape to the other's over TAPER m either side of the boundary: where a car
+  // lane becomes pavement (or the reverse) the kerb comes across the lane like a real build-out,
+  // instead of the surface changing along a square edge (playtest of 4 December 2026).
+  const blend = (other: LaneLayout, w: number): { from: number; to: number }[] => {
+    if (other === lay || other.carriageways.length !== lay.carriageways.length || w <= 0) return own;
+    const oth = shaped(other);
+    return own.map((c, i) => {
+      const o = oth[i]!;
+      const from = c.from + (o.from - c.from) * w;
+      const to = c.to + (o.to - c.to) * w;
+      return { from, to: Math.max(from, to) };
+    });
+  };
+  if (s > st.toS - TAPER) return blend(track.layoutAt(st.toS + 0.5), 0.5 * smoothstep((s - (st.toS - TAPER)) / TAPER));
+  if (s < st.fromS + TAPER) return blend(track.layoutAt(st.fromS - 0.5), 0.5 * smoothstep((st.fromS + TAPER - s) / TAPER));
+  return own;
 }
 
 function innerExtents(lay: LaneLayout): [number, number] {

@@ -14,8 +14,12 @@ export const PAL = {
   /** Carriageway the runner cannot use (beyond a median, side streets): a lighter, greyer road. */
   roadOff: 0x7d8494,
   marking: 0xffffff,
-  /** Runnable non-road lanes: albero sand, clearly a path next to the paler pavement. */
-  runnable: 0xe3bd86,
+  /**
+   * Runnable non-road lanes: the pavement's own colour. A darker "path" strip read as a fake
+   * pavement laid over the street (playtest of 4 December 2026); the yellow bands and the lane
+   * lines say where the runner can go.
+   */
+  runnable: 0xe8dcc6,
   kerb: 0xd0c4af,
   /** Walls: matte plasters, whitewash to cream, ochre, sand and peach (varied per building, seeded). */
   buildings: [0xf7f0e2, 0xf3e1bd, 0xeccb8f, 0xf2d3b6, 0xe8c9a1, 0xfaf6ee, 0xeee3c6, 0xe9bfa2] as const,
