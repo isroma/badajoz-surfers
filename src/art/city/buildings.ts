@@ -9,9 +9,10 @@
 import * as THREE from "three";
 import { PAL } from "../palette";
 import { Acc } from "./acc";
-import { flatMaterial, windowsMaterial } from "./cmats";
+import { flatMaterial, shopGlassUv, windowsMaterial } from "./cmats";
 import { CLEARANCE, wallFeet, type CityCtx, type PreparedBuilding, type Typology } from "./context";
-import { centroid, obb, pointInRing, signedArea, type P2 } from "./geo";
+import { centroid, obb, pointInFlat, pointInRing, ringPoints, signedArea, type P2 } from "./geo";
+import { patUv, patV, type PatKind } from "./paving";
 import { hash01 } from "./shared";
 import { SHADOW_REACH, ShadowProxies } from "./shadows";
 
@@ -33,6 +34,39 @@ export interface BuildingStyle {
   flat: boolean;
   parapet: number;
   windows: boolean;
+  /** Painted wall pattern on the facades that face Plaza Alta (paving.ts), else null. */
+  pat: PatKind | null;
+  /** Plaza Alta's look for this house, else null. */
+  plaza: PlazaLook | null;
+  /** Bare stone (towers, walls, churches): the masonry pattern of every flat face, else null. */
+  masonry: PatKind | null;
+}
+
+/**
+ * Plaza Alta's houses (#47): the Casas Coloradas' almagra-and-white blocks along the north row
+ * and the east end, white with grey lozenges by the Torre de los Caballeros (as in the photos of
+ * the square), and the south row whitewashed over its arcade with albero trim.
+ */
+export type PlazaLook = "colorada" | "mudejar" | "white";
+const PLAZA_LOOK = new WeakMap<PreparedBuilding, PlazaLook>();
+
+/** Decide every Plaza Alta house's look (from the square's footprint and the tower in its row). */
+function assignPlazaLooks(ctx: CityCtx): void {
+  const fp = ctx.landmark("plaza-alta")?.footprint?.[0];
+  if (!fp) return;
+  const o = obb(ringPoints(fp));
+  const tower = ctx.buildings.find((b) => b.src.tags?.["name"] === "Torre de los Caballeros");
+  const side = (p: P2): number => Math.sign((p.x - o.cx) * o.uz * -1 + (p.z - o.cz) * o.ux);
+  const tc = tower ? centroid(tower.ring) : null;
+  const towerSide = tc ? side(tc) : 0;
+  for (const pb of ctx.buildings) {
+    if (pb.typ !== "plazaAlta") continue;
+    const cc = centroid(pb.ring);
+    let look: PlazaLook = "colorada";
+    if (tc && side(cc) !== towerSide) look = "white";
+    else if (tc && Math.hypot(cc.x - tc.x, cc.z - tc.z) < 9) look = "mudejar";
+    PLAZA_LOOK.set(pb, look);
+  }
 }
 
 const c = (hex: number): THREE.Color => new THREE.Color(hex);
@@ -70,10 +104,11 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
       roof = c(PAL.terracotta);
       break;
     case "plazaAlta":
-      // the almagra red and white painted houses over the arcades
+      // painted houses over the arcades: the pattern is drawn on the walls facing the square
+      // (arcadeEdges); the backs are whitewash
       wall.setHex(PAL.whitewash);
-      accentKind = "brick";
-      accent = c(PAL.almagra);
+      accentKind = PLAZA_LOOK.get(pb) === "white" ? "albero" : "none";
+      accent = c(PAL.albero);
       ground = c(PAL.whitewash);
       roof = c(PAL.terracotta);
       break;
@@ -126,7 +161,9 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
     floors = 0;
   }
   const flat = !pb.pitched;
-  return { wall, ground, accent, accentKind, roof, floors, Gf, flat, parapet: flat ? (t === "casco" ? 0.5 : 0.9) : 0, windows };
+  const plaza = t === "plazaAlta" ? PLAZA_LOOK.get(pb) ?? "colorada" : null;
+  const pat: PatKind | null = plaza === "colorada" || plaza === "mudejar" ? plaza : null;
+  return { wall, ground, accent, accentKind, roof, floors, Gf, flat, parapet: flat ? (t === "casco" || t === "plazaAlta" ? 0.5 : 0.9) : 0, windows, pat, plaza, masonry: t === "stone" ? "rubble" : t === "church" ? "ashlar" : null };
 }
 
 export interface FacadeAccs {
@@ -142,7 +179,7 @@ export function newFacadeAccs(): FacadeAccs {
  * Walls of one ring: ground band (+ baked dark base), window band, parapet. The foot of each wall
  * is the drawn surface in front of it (feet: one per vertex, ctx.surfaceAt), or yFrom when given.
  */
-function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: BuildingStyle, ring: P2[], feet: readonly number[], yFrom: number | null, yTo: number, parapet: number, own: ReadonlySet<number> = new Set()): void {
+function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: BuildingStyle, ring: P2[], feet: readonly number[], yFrom: number | null, yTo: number, parapet: number, own: ReadonlySet<number> = new Set(), arcs: ReadonlySet<number> = new Set()): void {
   const A = new THREE.Vector3();
   const B = new THREE.Vector3();
   const C = new THREE.Vector3();
@@ -169,7 +206,8 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
       B.set(dx, y0d, dz);
       C.set(dx, y1d, dz);
       D.set(ax, y1a, az);
-      const [u0, v0, u1, v1] = uv ?? [0, 0, 0, 0];
+      // (bare stone buildings: every flat face is masonry)
+      const [u0, v0, u1, v1] = uv ?? (st.masonry && acc === accs.flat ? [patUv(st.masonry)[0], 0, patUv(st.masonry)[0], 0] : [0, 0, 0, 0]);
       acc.quad(A, B, C, D, [u0, v0], [u1, v0], [u1, v1], [u0, v1], c0, c0, c1, c1, n);
     };
     const gTop = Math.min(st.Gf, yTo);
@@ -190,12 +228,18 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
     // one dark quad from below the street up to 0.6 m above the foot (hides slopes, the base band),
     // the whole length of the wall (every step's top is above it)
     const base = (t: number): number => Math.min(steps[t > 0.5 ? steps.length - 1 : 0]!.top, ga + (gd - ga) * t + 0.6);
-    if (yFrom === null && !far) q(accs.flat, ga - 3, gd - 3, base(0), base(1), dark, dark);
+    // (an arcaded face: the arcade draws the ground floor, the floors above take the painted pattern)
+    const arc = arcs.has(i);
+    // (Plaza Alta's painted houses are painted on every street face, round the corners too)
+    const pv = st.pat && !party ? patV(st.pat) : 0;
+    if (yFrom === null && !far && !arc) q(accs.flat, ga - 3, gd - 3, base(0), base(1), dark, dark);
     for (const sp of steps) {
       const { t0, t1, top } = sp;
       const fa = ga + (gd - ga) * t0;
       const fd = ga + (gd - ga) * t1;
-      if (yFrom === null && far) q(accs.flat, fa - 3, fd - 3, top, top, dark, st.ground, undefined, t0, t1);
+      if (arc) {
+        // the arcade below
+      } else if (yFrom === null && far) q(accs.flat, fa - 3, fd - 3, top, top, dark, st.ground, undefined, t0, t1);
       else if (yFrom === null) q(accs.flat, Math.min(top, fa + 0.6), Math.min(top, fd + 0.6), top, top, st.ground, st.ground, undefined, t0, t1);
       else q(accs.flat, fa, fd, top, top, st.ground, st.ground, undefined, t0, t1);
       // upper floors: windows (not on party walls or windowless typologies)
@@ -205,7 +249,7 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
         else {
           const accentBand = st.accentKind === "brick" ? Math.min(yTo, top + FLOOR_H * Math.min(2, sp.floors)) : top;
           if (accentBand > top) q(accs.win, top, top, accentBand, accentBand, st.accent, st.accent, [0, 0, bays / 4, (accentBand - top) / FLOOR_H / 4], t0, t1);
-          q(accs.win, accentBand, accentBand, yTo, yTo, st.wall, st.wall, [0, ((accentBand - top) / FLOOR_H) / 4, bays / 4, sp.floors / 4], t0, t1);
+          q(accs.win, accentBand, accentBand, yTo, yTo, st.wall, st.wall, [0, ((accentBand - top) / FLOOR_H) / 4 + pv, bays / 4, sp.floors / 4 + pv], t0, t1);
         }
       }
     }
@@ -274,8 +318,10 @@ function hipRoof(acc: Acc, ring: P2[], y: number, col: THREE.Color): boolean {
     const nrm = new THREE.Vector3().subVectors(pts[1]!, pts[0]!).cross(new THREE.Vector3().subVectors(pts[2]!, pts[0]!));
     const list = nrm.y < 0 ? [...pts].reverse() : pts;
     const cc = col.clone().multiplyScalar(k % 2 ? 0.92 : 1);
-    if (list.length === 4) acc.quad(list[0]!, list[1]!, list[2]!, list[3]!, [0, 0], [0, 0], [0, 0], [0, 0], cc);
-    else acc.tri(list[0]!, list[1]!, list[2]!, [0, 0], [0, 0], [0, 0], cc);
+    // terracotta tiles in rows down the slope (paving.ts)
+    const t = patUv("tiles");
+    if (list.length === 4) acc.quad(list[0]!, list[1]!, list[2]!, list[3]!, t, t, t, t, cc);
+    else acc.tri(list[0]!, list[1]!, list[2]!, t, t, t, cc);
   });
   return true;
 }
@@ -470,6 +516,187 @@ function passageArch(acc: Acc, upper: P2[], piers: P2[][], openings: Opening[], 
   }
 }
 
+/** An arcade's depth behind the facade line (m) and the wall thickness its arches cut through. */
+const ARCADE_DEPTH = 3.2;
+const ARCADE_WALL = 0.5;
+/** Height of the arches' springing (the columns' capitals) above the walk (m). */
+const ARCADE_SPRING = 2.1;
+const ARCADES = new WeakMap<PreparedBuilding, Map<number, number>>();
+
+/**
+ * The faces of a Plaza Alta house that carry the arcade (edge index → arcade depth): every wall
+ * of 3 m or more that is not a party wall and looks onto the square (a point 3 m out lies in the
+ * square's footprint), deep enough for a walk inside the footprint.
+ */
+export function arcadeEdges(ctx: CityCtx, pb: PreparedBuilding): Map<number, number> {
+  let m = ARCADES.get(pb);
+  if (m) return m;
+  m = new Map();
+  ARCADES.set(pb, m);
+  const fp = ctx.landmark("plaza-alta")?.footprint?.[0];
+  if (pb.typ !== "plazaAlta" || !fp || pb.upperRing) return m;
+  const ring = pb.ring;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!;
+    const d = ring[(i + 1) % ring.length]!;
+    const len = Math.hypot(d.x - a.x, d.z - a.z);
+    if (len < 3 || ctx.isParty(pb.index, a.x, a.z, d.x, d.z)) continue;
+    const nx = -(d.z - a.z) / len;
+    const nz = (d.x - a.x) / len;
+    const mx = (a.x + d.x) / 2;
+    const mz = (a.z + d.z) / 2;
+    if (!pointInFlat(mx + nx * 3, mz + nz * 3, fp)) continue;
+    // as deep as the footprint allows along the whole face (never less than a 1.8 m walk)
+    let depth = ARCADE_DEPTH;
+    const inside = (dp: number): boolean => [0.08, 0.5, 0.92].every((t) => pointInRing(a.x + (d.x - a.x) * t - nx * dp, a.z + (d.z - a.z) * t - nz * dp, ring));
+    while (depth >= 1.8 && !inside(depth + 0.2)) depth -= 0.4;
+    if (depth >= 1.8) m.set(i, depth);
+  }
+  return m;
+}
+
+/** Put the four corners in the order whose face normal points along `dir` (Lambert is one-sided). */
+function quadTo(acc: Acc, a: THREE.Vector3, b: THREE.Vector3, cc: THREE.Vector3, d: THREE.Vector3, dir: THREE.Vector3Like, col: THREE.Color, uv: [number, number] = [0, 0]): void {
+  const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(d, a));
+  if (n.x * dir.x + n.y * dir.y + n.z * dir.z >= 0) acc.quad(a, b, cc, d, uv, uv, uv, uv, col);
+  else acc.quad(a, d, cc, b, uv, uv, uv, uv, col);
+}
+
+/**
+ * The arcade of a Plaza Alta house along face i (#47, after the photos of the square): round
+ * arches cut through the facade wall (their soffits in the wall's thickness, a voussoir ring painted
+ * in the house's colours), on granite columns with a capital and a base, the walk behind (paved
+ * floor, a ceiling, a whitewashed back wall on a granite plinth with a shop or a door in each bay,
+ * the shop glass lit at night) and the walk's ends closed where the face turns.
+ */
+function arcade(accs: FacadeAccs, pb: PreparedBuilding, st: BuildingStyle, ring: P2[], i: number, depth: number, feet: readonly number[], yTo: number, arcs: ReadonlyMap<number, number>): void {
+  const a = ring[i]!;
+  const d = ring[(i + 1) % ring.length]!;
+  const len = Math.hypot(d.x - a.x, d.z - a.z);
+  const ux = (d.x - a.x) / len;
+  const uz = (d.z - a.z) / len;
+  const nx = -uz;
+  const nz = ux;
+  const out = new THREE.Vector3(nx, 0, nz);
+  const fa = feet[i]!;
+  const fd = feet[(i + 1) % ring.length]!;
+  const P = (t: number, y: number, off: number): THREE.Vector3 => new THREE.Vector3(a.x + ux * t + nx * off, y, a.z + uz * t + nz * off);
+  const flat = accs.flat;
+  const white = c(PAL.whitewash);
+  const front = st.wall.clone();
+  const frontUv: [number, number] = st.pat ? patUv(st.pat) : [0, 0];
+  // the walk is in shade all day: its faces are a little darker than the sunlit whitewash
+  const soffit = white.clone().multiplyScalar(0.82);
+  const granite = c(PAL.granite);
+  const capital = granite.clone().multiplyScalar(0.9);
+  const ring2 = st.plaza === "colorada" ? [c(PAL.almagra), white] : st.plaza === "mudejar" ? [c(0x77737c), white] : [granite, granite.clone().multiplyScalar(0.88)];
+  const backWall = white.clone().multiplyScalar(0.74);
+  const ceiling = white.clone().multiplyScalar(0.7);
+  const shopFrame = c(0x5a3a2a);
+  const door = c(0x4a3426);
+  const floorC = c(PAL.pavement);
+  const glassAcc = accs.win;
+  const [gu0, gv0, gu1, gv1] = shopGlassUv();
+  const N = 6;
+  const T = ARCADE_WALL;
+  const colR = 0.19;
+  for (const sp of groundSteps(pb, st, len, fa, fd, yTo)) {
+    const s0 = sp.t0 * len;
+    const s1 = sp.t1 * len;
+    const top = sp.top;
+    const bays = Math.max(1, Math.round((s1 - s0) / 3.0));
+    const bw = (s1 - s0) / bays;
+    const footAt = (t: number): number => fa + (fd - fa) * (t / len);
+    const low = Math.min(footAt(s0), footAt(s1));
+    // the walk: paved floor (sloping with the street), ceiling, back wall with its granite plinth
+    quadTo(flat, P(s0, footAt(s0) + 0.02, 0), P(s1, footAt(s1) + 0.02, 0), P(s1, footAt(s1) + 0.02, -depth), P(s0, footAt(s0) + 0.02, -depth), { x: 0, y: 1, z: 0 }, floorC);
+    quadTo(flat, P(s0, top - 0.02, -T), P(s1, top - 0.02, -T), P(s1, top - 0.02, -depth), P(s0, top - 0.02, -depth), { x: 0, y: -1, z: 0 }, ceiling);
+    quadTo(flat, P(s0, footAt(s0) + 1.0, -depth), P(s1, footAt(s1) + 1.0, -depth), P(s1, top, -depth), P(s0, top, -depth), out, backWall);
+    quadTo(flat, P(s0, low - 0.6, -depth), P(s1, low - 0.6, -depth), P(s1, footAt(s1) + 1.0, -depth), P(s0, footAt(s0) + 1.0, -depth), out, granite, patUv("ashlar"));
+    for (let k = 0; k < bays; k++) {
+      const cx = s0 + (k + 0.5) * bw;
+      const g = footAt(cx);
+      const half = bw / 2 - colR;
+      const spring = g + ARCADE_SPRING;
+      const rise = Math.min(half, top - 0.25 - spring);
+      if (rise < 0.4) continue;
+      // the front face round the arch: two strips beside it and the spandrel over it
+      quadTo(flat, P(cx - bw / 2, spring, 0), P(cx - half, spring, 0), P(cx - half, top, 0), P(cx - bw / 2, top, 0), out, front, frontUv);
+      quadTo(flat, P(cx + half, spring, 0), P(cx + bw / 2, spring, 0), P(cx + bw / 2, top, 0), P(cx + half, top, 0), out, front, frontUv);
+      const curve = (grow: number, off: number): THREE.Vector3[] => Array.from({ length: N + 1 }, (_, j) => {
+        const th = Math.PI * (1 - j / N);
+        return P(cx + Math.cos(th) * (half + grow), spring + Math.sin(th) * (rise + grow), off);
+      });
+      const intra = curve(0, 0);
+      const back = curve(0, -T);
+      const rim = curve(0.3, 0.025);
+      const inner = curve(0, 0.025);
+      const centre = P(cx, spring, -T / 2);
+      for (let j = 0; j < N; j++) {
+        const p0 = intra[j]!;
+        const p1 = intra[j + 1]!;
+        quadTo(flat, p0, p1, new THREE.Vector3(p1.x, top, p1.z), new THREE.Vector3(p0.x, top, p0.z), out, front, frontUv);
+        // the soffit through the wall's thickness, facing the opening
+        const dir = centre.clone().sub(p0.clone().add(p1).multiplyScalar(0.5));
+        quadTo(flat, p0, p1, back[j + 1]!, back[j]!, dir, soffit);
+        // the voussoir ring, painted in the house's colours, a little proud of the face
+        quadTo(flat, inner[j]!, inner[j + 1]!, rim[j + 1]!, rim[j]!, out, ring2[j % 2]!);
+      }
+      // the back of the bay: a shop window (lit at night) or a door, in a dark frame
+      const sw = Math.min(half - 0.35, 1.0);
+      if (sw > 0.4) {
+        const yb = g + 0.25;
+        const yt = Math.min(top - 0.5, g + 2.5);
+        quadTo(flat, P(cx - sw - 0.08, yb - 0.1, -depth + 0.03), P(cx + sw + 0.08, yb - 0.1, -depth + 0.03), P(cx + sw + 0.08, yt + 0.08, -depth + 0.03), P(cx - sw - 0.08, yt + 0.08, -depth + 0.03), out, shopFrame);
+        if (hash01(pb.index * 41 + k, 23) < 0.3) quadTo(flat, P(cx - sw * 0.55, yb - 0.1, -depth + 0.05), P(cx + sw * 0.55, yb - 0.1, -depth + 0.05), P(cx + sw * 0.55, yt - 0.2, -depth + 0.05), P(cx - sw * 0.55, yt - 0.2, -depth + 0.05), out, door);
+        else {
+          const A = P(cx - sw, yb + 0.5, -depth + 0.05);
+          const B = P(cx + sw, yb + 0.5, -depth + 0.05);
+          const C = P(cx + sw, yt - 0.1, -depth + 0.05);
+          const D = P(cx - sw, yt - 0.1, -depth + 0.05);
+          const w1 = new THREE.Color(1, 1, 1);
+          glassAcc.quad(A, B, C, D, [gu0, gv0], [gu1, gv0], [gu1, gv1], [gu0, gv1], w1, w1, w1, w1, out);
+        }
+      }
+    }
+    // granite columns at every bay line (a six-sided shaft, a square capital and base)
+    for (let k = 0; k <= bays; k++) {
+      const t = s0 + k * bw;
+      // the end columns stand inside the face, clear of the corners
+      const tc = Math.min(s1 - colR - 0.05, Math.max(s0 + colR + 0.05, t));
+      const g = footAt(tc);
+      const spring = g + ARCADE_SPRING;
+      const cxz = P(tc, 0, -T / 2);
+      const pts = Array.from({ length: 6 }, (_, j) => {
+        const an = (j / 6) * Math.PI * 2;
+        return { x: cxz.x + Math.cos(an) * colR, z: cxz.z + Math.sin(an) * colR, ox: Math.cos(an), oz: Math.sin(an) };
+      });
+      for (let j = 0; j < 6; j++) {
+        const p = pts[j]!;
+        const q = pts[(j + 1) % 6]!;
+        quadTo(flat, new THREE.Vector3(p.x, g + 0.3, p.z), new THREE.Vector3(q.x, g + 0.3, q.z), new THREE.Vector3(q.x, spring - 0.3, q.z), new THREE.Vector3(p.x, spring - 0.3, p.z), { x: p.ox + q.ox, y: 0, z: p.oz + q.oz }, granite);
+      }
+      const block = (y0: number, y1: number, r: number, col: THREE.Color): void => {
+        const cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([su, sn]) => ({ x: cxz.x + ux * su! * r + nx * sn! * r, z: cxz.z + uz * su! * r + nz * sn! * r }));
+        for (let j = 0; j < 4; j++) {
+          const p = cs[j]!;
+          const q = cs[(j + 1) % 4]!;
+          quadTo(flat, new THREE.Vector3(p.x, y0, p.z), new THREE.Vector3(q.x, y0, q.z), new THREE.Vector3(q.x, y1, q.z), new THREE.Vector3(p.x, y1, p.z), { x: (p.x + q.x) / 2 - cxz.x, y: 0, z: (p.z + q.z) / 2 - cxz.z }, col);
+        }
+      };
+      block(spring - 0.32, spring, colR + 0.12, capital);
+      block(g - 0.2, g + 0.3, colR + 0.08, capital);
+    }
+  }
+  // close the walk where the face turns (not where it runs on into the next arcade)
+  for (const [t, nb] of [[0, (i + ring.length - 1) % ring.length], [len, (i + 1) % ring.length]] as const) {
+    if (arcs.has(nb)) continue;
+    const g = fa + (fd - fa) * (t / len);
+    const top = Math.min(st.Gf, yTo);
+    quadTo(flat, P(t, g - 0.5, 0), P(t, g - 0.5, -depth), P(t, top, -depth), P(t, top, 0), { x: t === 0 ? ux : -ux, y: 0, z: t === 0 ? uz : -uz }, backWall);
+  }
+}
+
 /** Extrude one prepared building into the accumulators. */
 export function emitBuilding(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding): void {
   const st = styleOf(pb);
@@ -489,7 +716,11 @@ export function emitBuilding(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuildin
   }
   for (const r of rings) {
     const pitched = pb.pitched && hipRoof(accs.flat, r, roofY - 0.6, st.roof);
-    walls(accs, ctx, pb, st, r, wallFeet(ctx, r), null, pitched ? roofY - 0.6 : roofY, pitched ? 0 : st.parapet);
+    const feet = wallFeet(ctx, r);
+    const yTo = pitched ? roofY - 0.6 : roofY;
+    const arcs = r === pb.ring ? arcadeEdges(ctx, pb) : new Map<number, number>();
+    walls(accs, ctx, pb, st, r, feet, null, yTo, pitched ? 0 : st.parapet, new Set(), new Set(arcs.keys()));
+    for (const [i, depth] of arcs) arcade(accs, pb, st, r, i, depth, feet, yTo, arcs);
     if (!pitched) roofFlat(accs.flat, r, roofY, st.roof);
     extras(accs.flat, pb, st, r);
     // lift overrun on apartment blocks
@@ -513,6 +744,7 @@ export function buildAllBuildings(ctx: CityCtx): THREE.Group {
   const g = new THREE.Group();
   g.name = "buildings";
   const tiles = new Map<string, FacadeAccs>();
+  assignPlazaLooks(ctx);
   for (const pb of ctx.buildings) {
     const T = 360;
     const key = `${Math.floor((pb.ring[0]?.x ?? 0) / T)},${Math.floor((pb.ring[0]?.z ?? 0) / T)}`;

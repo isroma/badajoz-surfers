@@ -10,7 +10,7 @@ import type { CityPoi } from "../../city/data";
 import { PAL } from "../palette";
 import { T, xf } from "../geom";
 import type { Bag } from "./bag";
-import { groundSteps, styleOf } from "./buildings";
+import { arcadeEdges, groundSteps, styleOf } from "./buildings";
 import { drawLabel, flatMaterial, glowMaterial, shopGlassUv, signMaterial, signSlot, windowsMaterial } from "./cmats";
 import { CLEARANCE, plausibleName, wallFeet, type CityCtx, type PreparedBuilding } from "./context";
 import { hash01 } from "./shared";
@@ -82,47 +82,14 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       const mz = (a.z + d.z) / 2;
       const g = footAt(i, 0.5);
       const ry = Math.atan2(nx, nz);
-      // Plaza Alta: the arcade under the red and white houses, drawn with depth: each arch shows
-      // its soffit and jambs (the wall's thickness, in shade), the dark walk behind, and the
-      // shop fronts at the back of the arcade (a warm window and a door)
-      if (pb.typ === "plazaAlta") {
-        const bays = Math.max(1, Math.round(len / 3.2));
-        const bw = len / bays;
-        const acc = bag.acc(m);
-        const reveal = new THREE.Color(PAL.whitewash).multiplyScalar(0.6);
-        const dark = new THREE.Color(0x3b2c26);
-        const shop = new THREE.Color(0x9a7650);
-        const door = new THREE.Color(0x4a3426);
-        const r = bw / 2 - 0.35;
-        const nn = new THREE.Vector3(nx, 0, nz);
-        for (let k = 0; k < bays; k++) {
-          const along = (k + 0.5) * bw;
-          const V = (du: number, y: number, off: number): THREE.Vector3 => new THREE.Vector3(a.x + ux * (along + du) + nx * off, g + y, a.z + uz * (along + du) + nz * off);
-          const arch = (rr: number, spring: number, off: number, col: THREE.Color): void => {
-            acc.quad(V(-rr, 0, off), V(rr, 0, off), V(rr, spring, off), V(-rr, spring, off), [0, 0], [0, 0], [0, 0], [0, 0], col, col, col, col, nn);
-            for (let j = 0; j < 8; j++) {
-              const a0 = (j / 8) * Math.PI;
-              const a1 = ((j + 1) / 8) * Math.PI;
-              acc.tri(V(0, spring, off), V(Math.cos(a0) * rr, spring + Math.sin(a0) * rr * 0.9, off), V(Math.cos(a1) * rr, spring + Math.sin(a1) * rr * 0.9, off), [0, 0], [0, 0], [0, 0], col, nn);
-            }
-          };
-          arch(r, 2.2, 0.04, reveal);
-          // the opening seen through the wall's thickness: offset down and to one side
-          arch(r - 0.24, 2.12, 0.06, dark);
-          // the shop front at the back of the arcade, framed by the arch
-          const sw = Math.min(r - 0.45, 0.95);
-          acc.quad(V(-sw, 0.15, 0.08), V(sw, 0.15, 0.08), V(sw, 2.1, 0.08), V(-sw, 2.1, 0.08), [0, 0], [0, 0], [0, 0], [0, 0], shop, shop, shop, shop, nn);
-          const dw = sw * 0.42;
-          const dx = hash01(pb.index * 13 + k, 7) < 0.5 ? -sw + dw + 0.1 : sw - dw - 0.1;
-          acc.quad(V(dx - dw, 0.15, 0.09), V(dx + dw, 0.15, 0.09), V(dx + dw, 1.95, 0.09), V(dx - dw, 1.95, 0.09), [0, 0], [0, 0], [0, 0], [0, 0], door, door, door, door, nn);
-        }
-      }
+      // (Plaza Alta's faces onto the square carry the arcade, drawn with the building: arcadeEdges)
+      const arcaded = arcadeEdges(ctx, pb).has(i);
       const steps = groundSteps(pb, st, len, footAt(i, 0), footAt(i, 1), pb.top);
       // the ground floor of every façade facing the route: shop fronts on the blocks along the wider
       // streets, doors and barred windows everywhere else (narrow old-town streets, sheds, schools,
       // churches), so no wall beside the route reads as one blank plane, by day or at night
       const band = st.Gf - g;
-      if (pb.typ !== "plazaAlta" && pb.typ !== "stone" && pb.top - g > 2.8) {
+      if (!arcaded && pb.typ !== "stone" && pb.top - g > 2.8) {
         const bays = Math.max(1, Math.round(len / 3.2));
         const bw = len / bays;
         const acc = bag.acc(m);
