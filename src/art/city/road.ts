@@ -14,7 +14,7 @@ import { hash01 } from "./shared";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { clipOutsideJunctions, inRingFootprint } from "./roundabouts";
 import { junctionRadius, junctionRingAt } from "./junctions";
-import { inMouth, mouthKeep, mouthsOf } from "./mouths";
+import { inMouth, inThrough, mouthKeep, mouthsOf } from "./mouths";
 import { GROUND_SCALE, type GroundName } from "./textures";
 import { PAL } from "../palette";
 import type { LaneLayout, TrackStretch } from "./track";
@@ -547,6 +547,7 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
         for (const side of [1, -1] as const) {
           const lat = side > 0 ? lay.right + 0.35 : lay.left - 0.35;
           for (let k = 0; k + 1 < ss.length; k++) {
+            if (inThrough(ctx, (ss[k]! + ss[k + 1]!) / 2)) continue; // (a road crosses here)
             const A = ts.p(ss[k]!, lat, 0);
             const B = ts.p(ss[k + 1]!, lat, 0);
             bag.props.beam([A.x, A.y + 0.3, A.z], [B.x, B.y + 0.3, B.z], 0.5, PAL.trees[2], flatMaterial());
@@ -575,6 +576,18 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
       P.strip(groundMaterial("granite"), ss, outerL, E((l) => innerExtents(l)[0]), DECK_EDGE, 2, cap, cap);
       P.face(solidGroundMaterial("granite"), ss, E((l) => innerExtents(l)[1]), 0, DECK_EDGE, -1, cap);
       P.face(solidGroundMaterial("granite"), ss, E((l) => innerExtents(l)[0]), 0, DECK_EDGE, 1, cap);
+    }
+
+    // --- a main road crossing a pedestrian stretch: its asphalt right across the floor (mouths.ts) ---
+    if (!bridge && ped) {
+      for (const m of mouths) {
+        if (m.through !== true) continue;
+        const ssm = ss.filter((q) => q >= Math.max(a, m.from) - 1e-6 && q <= Math.min(b, m.to) + 1e-6);
+        if (ssm.length < 2) continue;
+        P.hole = null;
+        P.strip(groundMaterial("asphalt"), ssm, outerL, outerR, 0, GROUND_SCALE.asphalt);
+        P.hole = (s, l) => inMouth(ctx, s, l);
+      }
     }
 
     // --- side-street mouths: asphalt from what the route keeps out to the pavement's edge, the

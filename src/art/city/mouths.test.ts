@@ -28,6 +28,7 @@ describe("side-street mouths (issue #47: junctions that did not follow the map)"
     const inner = (s: number, l: number): string | null => {
       for (const m of mouths) {
         if (s < m.from + MOUTH_CORNER || s > m.to - MOUTH_CORNER) continue;
+        if (m.through === true) continue;
         if (m.median) {
           if (track.layoutAt(s).median.some((md) => l > md.from + 0.3 && l < md.to - 0.3)) return `the median gap for ${m.name ?? "unnamed"} (${m.osmWay}) at s ${m.s.toFixed(0)}`;
           continue;
@@ -64,7 +65,7 @@ describe("side-street mouths (issue #47: junctions that did not follow the map)"
     }
     // props keep off the mouth: it counts as carriageway
     for (const m of mouths) {
-      if (m.median) continue;
+      if (m.median || m.through === true) continue;
       const s = (m.from + m.to) / 2;
       const k = mouthKeep(track.layoutAt(s), m.side);
       const sp = ctx.routeSpan(s);

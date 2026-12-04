@@ -28,7 +28,7 @@ describe("city art: pavement lanes cross carriageways on zebras (issue #47)", ()
     const missing: string[] = [];
     let crossed = 0;
     for (const m of mouthsOf(ctx)) {
-      if (m.median) continue;
+      if (m.median || m.through === true) continue;
       const s = (m.from + m.to) / 2;
       const lay = track.layoutAt(((s % L) + L) % L);
       const k = m.side > 0 ? 2 : 0;
@@ -38,6 +38,13 @@ describe("city art: pavement lanes cross carriageways on zebras (issue #47)", ()
     }
     expect(crossed).toBeGreaterThan(10);
     expect(missing).toEqual([]);
+    // a main road crossing a pedestrian stretch runs on across it, on a zebra under all three lanes
+    // (Avenida Entrepuentes between Puerta de Palmas and Puente de Palmas)
+    const js = city.junctions.filter((j) => j.name === "Avenida Entrepuentes" && track.layoutAt(j.s).carriageways.length === 0);
+    expect(js.length).toBeGreaterThan(0);
+    const mains = mouthsOf(ctx).filter((m) => m.through === true && js.some((j) => m.from < j.s && m.to > j.s));
+    expect(mains.length).toBe(1);
+    for (const m of mains) for (let k = 0; k < 3; k++) expect(onCrossing(ctx, (m.from + m.to) / 2, laneOffsetAt(track, k, (m.from + m.to) / 2))).toBe(true);
 
     // the lap's crossings (1 m steps) and the white lines along the route in the borders' paint
     let zebraMetres = 0;

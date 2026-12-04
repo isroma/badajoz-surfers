@@ -64,28 +64,35 @@ export function buildLaneCrossings(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s
   for (let s = Math.ceil(s0 / PITCH) * PITCH; s < s1; s += PITCH) {
     const sm = s + BAR / 2;
     const lay = tr.layoutAt(((sm % tr.lapLength) + tr.lapLength) % tr.lapLength);
+    // the non-road lanes side by side make one crossing (no gap between their bars)
+    const groups: [number, number][] = [];
     lay.kinds.forEach((kind, k) => {
       if (kind === "road") return;
       const c = laneOffsetAt(tr, k, sm);
-      const h = laneWidthAt(tr, k, sm) / 2 - INSET;
-      const n = Math.max(1, Math.round((2 * h) / CELL));
-      const cw = (2 * h) / n;
+      const w = laneWidthAt(tr, k, sm) / 2;
+      const last = groups[groups.length - 1];
+      if (last && c - w < last[1] + 0.3) last[1] = Math.max(last[1], c + w);
+      else groups.push([c - w, c + w]);
+    });
+    for (const [g0, g1] of groups) {
+      const lo = g0 + INSET, hi = g1 - INSET;
+      const n = Math.max(1, Math.round((hi - lo) / CELL));
+      const cw = (hi - lo) / n;
       // runs of cells over carriageway, each painted as one bar piece
       let run: { a: number; y: number | null } | null = null;
       const flush = (b: number): void => {
         if (!run) return;
         const r = run;
-        const ya = r.y, yb = r.y;
-        acc.quad(at(s, r.a, ya), at(s, b, yb), at(s + BAR, b, yb), at(s + BAR, r.a, ya), [0, 0], [0, 0], [0, 0], [0, 0], white, white, white, white, up);
+        acc.quad(at(s, r.a, r.y), at(s, b, r.y), at(s + BAR, b, r.y), at(s + BAR, r.a, r.y), [0, 0], [0, 0], [0, 0], [0, 0], white, white, white, white, up);
         run = null;
       };
       for (let i = 0; i < n; i++) {
-        const l0 = c - h + i * cw;
+        const l0 = lo + i * cw;
         const u = carriagewayUnder(ctx, sm, l0 + cw / 2);
         if (u.road && !run) run = { a: l0, y: u.y };
         else if (!u.road) flush(l0);
       }
-      flush(c + h);
-    });
+      flush(hi);
+    }
   }
 }

@@ -34,7 +34,15 @@ export interface Mouth {
   s: number;
   /** A gap in the route's median where the street crosses it (side unused), not a mouth at a pavement. */
   median: boolean;
+  /** A main street crossing a pedestrian stretch (side unused): its carriageway runs on right across
+   *  the route's floor and the runner's lanes cross it on a zebra (crossings.ts). */
+  through?: boolean;
 }
+
+/** Streets that run on across a pedestrian stretch (Avenida Entrepuentes by Puerta de Palmas):
+ *  main roads, and any street with two or more lanes. Narrow old-town streets meet a pedestrian
+ *  street at grade, on its paving. */
+const MAIN = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
 
 const cache = new WeakMap<CityCtx, Mouth[]>();
 
@@ -59,6 +67,31 @@ function densePts(flat: readonly number[], x: number, z: number): { x: number; z
   });
 }
 
+const absorbedCache = new WeakMap<CityCtx, Set<number>>();
+
+/**
+ * Streets the route follows for a few metres inside a pedestrian stretch (by Puerta de Palmas the
+ * lap leaves Plaza de los Reyes Católicos along Avenida de Santiago Ramón y Cajal and Plaza de los
+ * Reyes Católicos before taking the footway to the gate): the stretch is drawn as the footway, so
+ * these carriageways are drawn as the streets they are (network.ts) and the runner's lanes cross
+ * them on zebras. Car streets whose every route section lies in a pedestrian stretch.
+ */
+export function absorbedStreets(ctx: CityCtx): Set<number> {
+  const hit = absorbedCache.get(ctx);
+  if (hit) return hit;
+  const tr = ctx.track;
+  const out = new Set<number>();
+  const ways = new Map<number, boolean>();
+  for (const sec of ctx.city.sections) {
+    if (sec.pedestrian || sec.roundabout || sec.bridge !== null) continue;
+    const ped = tr.layoutAt((sec.fromS + sec.toS) / 2).carriageways.length === 0;
+    for (const w of sec.osmWays) ways.set(w, (ways.get(w) ?? true) && ped);
+  }
+  for (const st of ctx.city.streets) if (st.onRoute && CAR.has(st.highway) && ways.get(st.osmWay) === true) out.add(st.osmWay);
+  absorbedCache.set(ctx, out);
+  return out;
+}
+
 /** Every side-street mouth of the lap, from the data's junction list. */
 export function mouthsOf(ctx: CityCtx): Mouth[] {
   const hit = cache.get(ctx);
@@ -76,9 +109,21 @@ export function mouthsOf(ctx: CityCtx): Mouth[] {
     // (nothing meets a deck from the side)
     if (ctx.city.meta.bridges.some((b) => j.s > b.fromS - 3 && j.s < b.toS + 3)) continue;
     const lay = tr.layoutAt(j.s);
-    if (lay.carriageways.length === 0) continue; // a pedestrian stretch: the street meets a plaza floor
     const st = streets.get(j.osmWay);
     const w = st ? widthOf(st).road : Math.max(5.5, (j.lanes ?? (j.oneway ? 1 : 2)) * 3.2);
+    if (lay.carriageways.length === 0) {
+      // a pedestrian stretch: a side street meets its floor, but a main road runs on across it
+      if (!MAIN.has(j.highway) && (j.lanes ?? 0) < 2) continue;
+      if (ctx.city.squares.some((q) => pointInFlat(j.x, j.z, q.ring))) continue; // (a plaza's own paving)
+      const sinT = Math.max(MIN_SIN, Math.abs(Math.sin((j.relAngle * Math.PI) / 180)));
+      const halfT = w / 2 / sinT + MOUTH_CORNER;
+      const twin = out.find((m) => m.through === true && m.from < j.s + halfT && m.to > j.s - halfT);
+      if (twin) {
+        twin.from = Math.min(twin.from, j.s - halfT);
+        twin.to = Math.max(twin.to, j.s + halfT);
+      } else out.push({ from: j.s - halfT, to: j.s + halfT, side: 1, name: j.name, osmWay: j.osmWay, s: j.s, median: false, through: true });
+      continue;
+    }
     // (a slip road merging at a shallow angle runs alongside the route first: not a mouth across its pavement)
     const sin = Math.abs(Math.sin((j.relAngle * Math.PI) / 180));
     if (sin < MIN_SIN) continue;
@@ -144,6 +189,33 @@ export function mouthsOf(ctx: CityCtx): Mouth[] {
       }
     }
   }
+  // the absorbed streets (absorbedStreets) run across the pedestrian floor where they meet it
+  for (const st of ctx.city.streets) {
+    if (!absorbedStreets(ctx).has(st.osmWay)) continue;
+    const w = widthOf(st).road;
+    const runs: number[][] = [];
+    let prevIn = false;
+    for (const run of densePts(st.pts, st.pts[0]!, st.pts[1]!)) {
+      for (const q of run) {
+        const pr = tr.project(q.x, q.z);
+        const sp = ctx.routeSpan(pr.s);
+        const inside = Math.abs(pr.lateral) < 40 && pr.lateral > sp.lo - w / 2 && pr.lateral < sp.hi + w / 2 && tr.layoutAt(pr.s).carriageways.length === 0 && !junctionRingAt(ctx, q.x, q.z);
+        if (inside) {
+          if (!prevIn) runs.push([]);
+          runs[runs.length - 1]!.push(pr.s);
+        }
+        prevIn = inside;
+      }
+    }
+    for (const r of runs) {
+      const from = Math.min(...r) - MOUTH_CORNER, to = Math.max(...r) + MOUTH_CORNER;
+      const twin = out.find((m) => m.through === true && m.from < to && m.to > from);
+      if (twin) {
+        twin.from = Math.min(twin.from, from);
+        twin.to = Math.max(twin.to, to);
+      } else out.push({ from, to, side: 1, name: st.name, osmWay: st.osmWay, s: (from + to) / 2, median: false, through: true });
+    }
+  }
   cache.set(ctx, out);
   return out;
 }
@@ -152,7 +224,7 @@ export function mouthsOf(ctx: CityCtx): Mouth[] {
 export function mouthAt(ctx: CityCtx, s: number, side: 1 | -1): Mouth | null {
   const L = ctx.track.lapLength;
   for (const m of mouthsOf(ctx)) {
-    if (m.median || m.side !== side) continue;
+    if (m.median || m.through === true || m.side !== side) continue;
     const d = (((s - m.from) % L) + L) % L;
     if (d < m.to - m.from) return m;
   }
@@ -180,7 +252,7 @@ export function mouthKeep(lay: LaneLayout, side: 1 | -1, lanes = false): number 
 
 /** Inside a mouth: (s, lateral) on the side street's ground, beyond what the route keeps. */
 export function inMouth(ctx: CityCtx, s: number, l: number): boolean {
-  if (inMedianGap(ctx, s, l)) return true;
+  if (inMedianGap(ctx, s, l) || inThrough(ctx, s)) return true;
   const side: 1 | -1 = l > 0 ? 1 : -1;
   if (!mouthAt(ctx, s, side)) return false;
   const k = mouthKeep(ctx.track.layoutAt(s), side);
@@ -192,4 +264,10 @@ export function inMedianGap(ctx: CityCtx, s: number, l: number): boolean {
   const L = ctx.track.lapLength;
   if (!mouthsOf(ctx).some((m) => m.median && (((s - m.from) % L) + L) % L < m.to - m.from)) return false;
   return ctx.track.layoutAt(s).median.some((md) => l > md.from - 0.05 && l < md.to + 0.05);
+}
+
+/** Inside a main road crossing a pedestrian stretch (the whole floor is its carriageway there). */
+export function inThrough(ctx: CityCtx, s: number): boolean {
+  const L = ctx.track.lapLength;
+  return mouthsOf(ctx).some((m) => m.through === true && (((s - m.from) % L) + L) % L < m.to - m.from);
 }
