@@ -44,7 +44,7 @@ void RE_IndirectDiffuse_Lambert( const in vec3 irradiance, const in vec3 geometr
   // walls and undersides see the bright sky and the sunlit street, not just the hemisphere's dim
   // ground half: lift them, a little cool, so plaster in the shade stays light (never olive or brown)
   float upW = ( vec4( geometryNormal, 0.0 ) * viewMatrix ).y;
-  sky *= 1.0 + 0.55 * saturate( 0.7 - upW * 0.7 );
+  sky *= 1.0 + 0.75 * saturate( 0.7 - upW * 0.7 );
   #ifdef TOON_RIM
   // the same rim in the shade, from the sky
   float rim = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );

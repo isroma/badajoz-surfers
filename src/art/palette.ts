@@ -20,6 +20,8 @@ export const PAL = {
   /** Walls: matte plasters, whitewash to cream, ochre, sand and peach (varied per building, seeded). */
   buildings: [0xf7f0e2, 0xf3e1bd, 0xeccb8f, 0xf2d3b6, 0xe8c9a1, 0xfaf6ee, 0xeee3c6, 0xe9bfa2] as const,
   whitewash: 0xfaf6ee,
+  /** One more plaster for the rendered blocks outside the old town: rose. */
+  rose: 0xf0cfc4,
   /** Valdepasillas and San Fernando blocks: orange-red brick. */
   brick: 0xc4693f,
   /** Amarillo albero: the old town's painted bands, door frames and plinths. */

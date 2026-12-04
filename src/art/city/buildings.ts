@@ -74,6 +74,11 @@ function assignPlazaLooks(ctx: CityCtx): void {
 
 const c = (hex: number): THREE.Color => new THREE.Color(hex);
 
+/** Rendered blocks' plasters: the bright part of the palette and a rose. */
+const RENDER_WALLS = [PAL.buildings[0], PAL.buildings[1], PAL.buildings[3], PAL.buildings[5], PAL.buildings[7], PAL.rose];
+/** Newer blocks: white and cream. */
+const MODERN_WALLS = [PAL.whitewash, PAL.buildings[0], PAL.buildings[6]];
+
 /** Per-building style (deterministic): shared by the extrusion and the near-route relief. */
 export function styleOf(pb: PreparedBuilding): BuildingStyle {
   const r = pb.seed;
@@ -97,6 +102,12 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
       break;
     case "render":
       accentKind = r < 0.5 ? "balconies" : "awnings";
+      // the sunlit palette only (#47: the sand and ochre plasters turned whole modern blocks in
+      // the Margen derecha and San Francisco muddy beige in the shade): white, cream,
+      // peach and rose, over a stone plinth
+      wall.setHex(RENDER_WALLS[Math.floor(hash01(pb.index, 9) * RENDER_WALLS.length)] ?? PAL.whitewash);
+      ground = wall.clone().multiplyScalar(0.96);
+      plinth = c(PAL.granite);
       break;
     case "casco":
       // mostly whitewash, with the old town's cream, ochre and peach houses among them
@@ -121,6 +132,10 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
     case "modern":
       accentKind = "glass";
       accent = c(PAL.glass);
+      // white and cream, as Badajoz's newer blocks are
+      wall.setHex(MODERN_WALLS[Math.floor(hash01(pb.index, 9) * MODERN_WALLS.length)] ?? PAL.whitewash);
+      ground = wall.clone().multiplyScalar(0.96);
+      plinth = c(PAL.granite);
       break;
     case "shed":
     case "retail":
