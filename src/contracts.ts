@@ -80,10 +80,13 @@ export type ObstacleKind =
   | "mesa"; // a single small bar table with a chair: jump
 
 /**
- * A stopped vehicle's look, chosen by the engine from its role (never from the seed):
- * "broken" is a car with the bonnet up and a warning triangle, "doors-open" a bus at its stop.
+ * A stopped vehicle's look, chosen by the engine from its role (never from the seed), so no
+ * vehicle standing in a lane looks parked (#47): "broken" is a car broken down (bonnet up, steam)
+ * or, for some seeds, crashed (crumpled front, a wheel off, skewed), "doors-open" a bus at its
+ * stop, "hazard" any other vehicle stopped in the lane; all three blink their four hazard lights.
+ * The engine stands the warning triangle on the road. No variant: waiting at a light (brake lights).
  */
-export type ObstacleVariant = "broken" | "doors-open";
+export type ObstacleVariant = "broken" | "doors-open" | "hazard";
 
 export interface ObstacleDef {
   /** How many lanes it covers. A 3-lane obstacle is always centred on lane 0. */

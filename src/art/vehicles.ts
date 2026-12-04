@@ -11,7 +11,7 @@
 import type * as THREE from "three";
 import { OBSTACLE_DEFS } from "../contracts";
 import { Builder, T, xf, type V3 } from "./geom";
-import { GLASS, GLOW, PAINT, SOLID } from "./materials";
+import { GLASS, GLOW, HAZARD_UV, PAINT, SOLID } from "./materials";
 import { makeRng } from "./rng";
 
 const TYRE = 0x1e1e22;
@@ -70,7 +70,48 @@ export const CAR_CABS: Record<CarShape, { f0: number; r0: number; f1: number; r1
   suv: { f0: -1.9, r0: 2.08, f1: -1.42, r1: 2.02 },
 };
 
-export function buildCar(b: Builder, seed: number, lit: boolean, broken = false): void {
+/**
+ * How a vehicle standing in a lane shows why it is stopped (#47): "hazard" blinks its four
+ * indicators (front and rear, both sides, wrapped round the corners so they read from the front,
+ * the back and the side); "broken" adds the bonnet up and steam; "crashed" a crumpled front with
+ * the bumper hanging off, a front wheel off lying on the road, the car skewed and sagging onto
+ * that corner, and smoke. "none": parked, or waiting at a light (its brake lights).
+ */
+export type StoppedLook = "none" | "hazard" | "broken" | "crashed";
+
+const HAZARD_AMBER = 0xff8f0a;
+
+/** One blinking hazard lamp (SOLID flagged with HAZARD_UV: all of them blink on one uniform). */
+function hazardLamp(b: Builder, x: number, y: number, z: number, w: number, h: number, d: number): void {
+  b.add(T.box, xf(x, y, z, w, h, d), HAZARD_AMBER, SOLID, HAZARD_UV);
+}
+
+/** The four hazard lamps at the corners of a body `hw` half-wide from `front` (-Z) to `rear`. */
+function hazardCorners(b: Builder, hw: number, front: number, rear: number, yFront: number, yRear: number, size = 1): void {
+  const s = size;
+  for (const sx of [-1, 1]) {
+    hazardLamp(b, sx * (hw - 0.07 * s), yFront, front + 0.06 * s, 0.2 * s, 0.13 * s, 0.18 * s);
+    hazardLamp(b, sx * (hw - 0.07 * s), yRear, rear - 0.06 * s, 0.2 * s, 0.13 * s, 0.18 * s);
+  }
+}
+
+/** A triangle facing up (its winding put right whichever way the corners come). */
+function upTri(b: Builder, p: V3, q: V3, r: V3, colour: number): void {
+  const ny = (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]);
+  if (ny >= 0) b.tri(p, q, r, colour, PAINT);
+  else b.tri(p, r, q, colour, PAINT);
+}
+
+/** Faceted puffs of steam (white) or smoke (grey) rising from (x, y, z), drifting back (+Z). */
+function puffs(b: Builder, x: number, y: number, z: number, smoke: boolean): void {
+  const cols = smoke ? [0x55595e, 0x8a8e93, 0xbcbfc3] : [0xf4f6f8, 0xebeef2, 0xe1e6eb];
+  const spread = [[0, 0, 0, 0.17], [-0.12, 0.42, 0.12, 0.25], [0.1, 0.92, 0.3, 0.34]] as const;
+  spread.forEach(([dx, dy, dz, s], i) => {
+    b.blob(x + dx, y + dy, z + dz, s * 1.2, s * 0.8, s, cols[i] ?? 0xffffff, SOLID, i * 0.9);
+  });
+}
+
+export function buildCar(b: Builder, seed: number, lit: boolean, look: StoppedLook = "none"): void {
   const r = makeRng(seed * 7919 + 17);
   const taxi = seed % 6 === 3;
   const shape: CarShape = taxi ? "estate" : r.pick(["mpv", "estate", "suv"] as const);
@@ -82,17 +123,51 @@ export function buildCar(b: Builder, seed: number, lit: boolean, broken = false)
   const roofY = CAR_ROOF;
   const baseY = 0.3;
   const cab = CAR_CABS[shape];
-  if (broken) brokenCarExtras(b, colour, cab.f0, beltY - 0.06);
+  const crashed = look === "crashed";
+  // a crashed car's front is pushed in this far
+  const crush = crashed ? 0.28 : 0;
+  const nose = -half + crush;
+  if (look === "broken") brokenCarExtras(b, colour, cab.f0, beltY - 0.06);
   const wr = shape === "suv" ? 0.36 : 0.32;
+  if (crashed) {
+    // the front-left wheel came off: it lies on the road by the crumpled corner
+    b.add(T.cyl(10), xf(-0.52, 0.12, -1.78, wr, 0.24, wr, 0.12, 0, 0.1), TYRE, SOLID);
+    b.add(T.cyl(8), xf(-0.52, 0.13, -1.78, wr * 0.55, 0.25, wr * 0.55, 0.12, 0, 0.1), CHROME, SOLID);
+    b.sign("plate", 0.3, 0.06, -1.95, 0.11, Math.PI, 0.52);
+    // skewed across the lane, sagging onto the wheel-less corner, nose down
+    b.push(xf(0, 0, 0, 1, 1, 1, -0.03, 0.05, 0.035));
+    puffs(b, 0.1, beltY + 0.3, nose + 0.4, true);
+  }
+  if (look === "broken") puffs(b, 0.05, beltY + 0.2, cab.f0 - 0.8, false);
+  if (look !== "none") hazardCorners(b, hw + 0.01, nose, half, beltY - 0.3, beltY - 0.17);
   // wheels and arches
   for (const z of [-1.35, 1.35]) {
-    for (const x of [-0.8, 0.8]) wheel(b, x, z, wr, 0.24);
+    for (const x of [-0.8, 0.8]) if (!(crashed && z < 0 && x < 0)) wheel(b, x, z, wr, 0.24);
     b.box(0, wr + 0.04, z, 1.84, 0.2, 0.9, TRIM, SOLID);
   }
+  if (crashed) b.cyl(-0.8, wr - 0.05, -1.35, 0.07, 0.12, 0x3a3d42, 6, SOLID); // the bare hub
   // lower body: hood slopes down to the front, boot slightly at the rear
   const hoodFront = beltY - (shape === "suv" ? 0.08 : 0.16);
-  prism(b, baseY, beltY, hw, -half + 0.05, half - 0.05, hw - 0.03, -half + 0.12, half - 0.08, colour, PAINT);
-  prism(b, baseY + 0.25, hoodFront, hw - 0.005, -half, half - 0.06, hw - 0.04, -half + 0.05, half - 0.1, colour, PAINT);
+  prism(b, baseY, beltY, hw, nose + 0.05, half - 0.05, hw - 0.03, nose + 0.12, half - 0.08, colour, PAINT);
+  if (crashed) {
+    // the crumpled bonnet: folded up into a tent at a crease, the bumper hanging off one side
+    const zc = cab.f0 - 0.45;
+    for (const sx of [-1, 1]) {
+      upTri(b, [sx * (hw - 0.04), beltY, cab.f0], [0, beltY + 0.34, zc], [sx * (hw - 0.04), beltY - 0.04, nose + 0.08], colour);
+      upTri(b, [sx * (hw - 0.04), beltY - 0.04, nose + 0.08], [0, beltY + 0.34, zc], [0, beltY + 0.06, nose + 0.06], colour);
+      // the crease's shaded underside, seen from the front
+      upTri(b, [sx * (hw - 0.04), beltY - 0.04, nose + 0.08], [0, beltY + 0.06, nose + 0.06], [0, beltY - 0.06, nose + 0.1], 0x2a2d31);
+      // the folded sides down to the wings
+      b.tri([sx * (hw - 0.04), beltY - 0.04, nose + 0.08], [sx * (hw - 0.04), baseY + 0.25, nose + 0.1], [sx * (hw - 0.04), beltY, cab.f0], colour, PAINT);
+      b.tri([sx * (hw - 0.04), beltY, cab.f0], [sx * (hw - 0.04), baseY + 0.25, nose + 0.1], [sx * (hw - 0.04), beltY - 0.04, nose + 0.08], colour, PAINT);
+    }
+    // the stove-in front: the panel pushed in, a torn grille across it
+    b.span(-hw + 0.04, hw - 0.04, baseY + 0.2, beltY - 0.06, nose + 0.04, nose + 0.1, colour, PAINT);
+    b.add(T.box, xf(-0.1, hoodFront - 0.16, nose + 0.02, 0.9, 0.12, 0.03, 0, 0, -0.12), 0x2a2d31, SOLID);
+    b.add(T.box, xf(0.12, 0.27, nose - 0.02, 1.7, 0.18, 0.12, 0, 0.14, 0.2), TRIM, SOLID);
+    b.box(-0.62, hoodFront - 0.18, nose - 0.01, 0.3, 0.1, 0.04, 0x2a2d31, SOLID); // the smashed headlight
+    b.box(0.62, hoodFront - 0.2, nose - 0.01, 0.3, 0.1, 0.04, HEAD_OFF, SOLID);
+  } else prism(b, baseY + 0.25, hoodFront, hw - 0.005, -half, half - 0.06, hw - 0.04, -half + 0.05, half - 0.1, colour, PAINT);
   // greenhouse
   prism(b, beltY, roofY - 0.07, hw - 0.04, cab.f0, cab.r0, hw - 0.17, cab.f1, cab.r1, GLASS_TINT, GLASS);
   // roof slab and pillars
@@ -109,18 +184,20 @@ export function buildCar(b: Builder, seed: number, lit: boolean, broken = false)
     b.box(sx * (hw + 0.01), beltY - 0.1, 0.9, 0.02, 0.03, 0.12, CHROME, SOLID);
   }
   // bumpers
-  b.box(0, baseY + 0.08, -half + 0.02, 1.82, 0.2, 0.12, TRIM, SOLID);
   b.box(0, baseY + 0.08, half - 0.02, 1.82, 0.2, 0.12, TRIM, SOLID);
-  // front: grille, headlights, plate
-  b.box(0, hoodFront - 0.17, -half - 0.005, 0.7, 0.14, 0.02, TRIM, SOLID);
-  for (const sx of [-1, 1]) {
-    b.box(sx * 0.62, hoodFront - 0.14, -half - 0.01, 0.34, 0.12, 0.04, lit ? HEAD_ON : HEAD_OFF, GLOW);
-    b.box(sx * 0.82, hoodFront - 0.14, -half + 0.02, 0.06, 0.08, 0.04, INDICATOR, GLOW);
-    // rear lights
-    b.box(sx * 0.68, beltY - 0.17, half + 0.0, 0.34, 0.14, 0.04, TAIL, GLOW);
+  if (!crashed) {
+    b.box(0, baseY + 0.08, -half + 0.02, 1.82, 0.2, 0.12, TRIM, SOLID);
+    // front: grille, headlights, plate
+    b.box(0, hoodFront - 0.17, -half - 0.005, 0.7, 0.14, 0.02, TRIM, SOLID);
+    for (const sx of [-1, 1]) {
+      b.box(sx * 0.62, hoodFront - 0.14, -half - 0.01, 0.34, 0.12, 0.04, lit ? HEAD_ON : HEAD_OFF, GLOW);
+      b.box(sx * 0.82, hoodFront - 0.14, -half + 0.02, 0.06, 0.08, 0.04, INDICATOR, GLOW);
+    }
+    b.sign("plate", 0, baseY + 0.2, -half - 0.045, 0.11, Math.PI);
   }
+  // rear lights
+  for (const sx of [-1, 1]) b.box(sx * 0.68, beltY - 0.17, half + 0.0, 0.34, 0.14, 0.04, TAIL, GLOW);
   b.sign("plate", 0, baseY + 0.2, half + 0.045, 0.11);
-  b.sign("plate", 0, baseY + 0.2, -half - 0.045, 0.11, Math.PI);
   // a darker strip along the foot of the tailgate window; the SUV's roof bars lie flat on the roof
   b.box(0, beltY + 0.02, half - 0.06, 1.2, 0.04, 0.04, TRIM, SOLID);
   if (shape === "suv") for (const sx of [-1, 1]) b.box(sx * (hw - 0.26), roofY - 0.01, (cab.f1 + cab.r1) / 2, 0.05, 0.03, cab.r1 - cab.f1 - 0.3, TRIM, SOLID);
@@ -135,40 +212,26 @@ export function buildCar(b: Builder, seed: number, lit: boolean, broken = false)
       for (const sx of [-1, 1]) b.sign("taxi-escudo", sx * (hw + 0.006), (baseY + beltY) / 2 + 0.02, -0.25, 0.36, sx * Math.PI / 2);
     });
   }
+  if (crashed) b.pop();
 }
 
 /**
- * A broken-down car's extras: bonnet up (front, -Z; hinged at the foot of the windscreen,
- * `hingeZ`, `hingeY`) and the warning triangle on the road behind it.
+ * A broken-down car's bonnet, up (front, -Z; hinged at the foot of the windscreen, `hingeZ`,
+ * `hingeY`), over a dark engine bay. The warning triangle is the engine's: it stands on the road
+ * some metres off, on the runner's side (#47), never under the car.
  */
 export function brokenCarExtras(b: Builder, colour: number, hingeZ = -0.95, hingeY = 0.92): void {
   b.push(xf(0, hingeY, hingeZ, 1, 1, 1, 0.95, 0, 0));
   b.box(0, 0.0, -0.36, 1.6, 0.04, 0.72, colour, PAINT);
   b.pop();
-  // warning triangle (V-16 era aside) standing 0.4 m behind the rear bumper, inside the box: a
-  // red rim round a white face, drawn a little large so it reads from the chase camera
-  b.push(xf(0, 0, 2.05, 1, 1, 1, 0, 0, 0));
-  for (const z of [0.012, -0.012]) {
-    const f = z > 0 ? 1 : -1;
-    const tri = (w: number, y0: number, y1: number, c: number, dz: number): void => {
-      const a: [number, number, number] = [-w * f, y0, z + dz * f];
-      const bb: [number, number, number] = [w * f, y0, z + dz * f];
-      b.tri(a, bb, [0, y1, z + dz * f], c, SOLID);
-    };
-    tri(0.3, 0.04, 0.58, 0xd62828, 0);
-    tri(0.17, 0.12, 0.42, 0xffffff, 0.006);
-  }
-  b.box(0, 0.015, 0, 0.36, 0.03, 0.14, 0x333333, SOLID);
-  b.pop();
-  // hazard lights on: amber at the four corners, larger than the indicators so they read lit
-  for (const z of [-2.16, 2.16]) for (const x of [-0.8, 0.8]) b.box(x, 0.68, z, 0.2, 0.12, 0.06, 0xffa51f, SOLID);
+  b.box(0, hingeY - 0.1, hingeZ - 0.45, 1.3, 0.04, 0.7, 0x2a2d31, SOLID);
 }
 
 /** Glovo's yellow (its couriers' boxes and jackets). */
 const GLOVO_YELLOW = 0xffc244;
 const MOTO_COLOURS =[0xd62828, 0x2a9d8f, 0xf4a261, 0x3a86ff, 0xe9c46a, 0xffffff, 0x6a4c93];
 
-export function buildMoto(b: Builder, seed: number, lit: boolean): void {
+export function buildMoto(b: Builder, seed: number, lit: boolean, hazard = false): void {
   const r = makeRng(seed * 4241 + 3);
   const c = r.pick(MOTO_COLOURS);
   // even seeds: a Glovo courier (the engine gives every scooter coming towards the runner one)
@@ -190,6 +253,13 @@ export function buildMoto(b: Builder, seed: number, lit: boolean): void {
   b.beam([-0.36, 1.08, -0.45], [0.36, 1.08, -0.45], 0.04, TRIM, SOLID);
   b.box(0, 1.0, -0.56, 0.14, 0.1, 0.06, lit ? HEAD_ON : HEAD_OFF, GLOW);
   b.box(0, 0.7, 0.86, 0.14, 0.06, 0.04, TAIL, GLOW);
+  if (hazard) {
+    // a scooter's four indicators: either side of the front shield and of the tail
+    for (const sx of [-1, 1]) {
+      hazardLamp(b, sx * 0.17, 0.92, -0.6, 0.08, 0.06, 0.08);
+      hazardLamp(b, sx * 0.14, 0.7, 0.86, 0.08, 0.06, 0.08);
+    }
+  }
   b.sign("plate", 0, 0.52, 0.87, 0.08, 0, 0.22);
   // rider: legs, torso, arms, helmet (a Glovo courier wears the company's yellow)
   const jacket = delivery ? GLOVO_YELLOW : r.pick([0x2b2d42, 0x6b705c, 0x9d0208, 0x264653]);
@@ -227,7 +297,7 @@ const LIVERY_BODY: Record<string, number> = {
   "": 0xf5f5f5,
 };
 
-export function buildVan(b: Builder, seed: number, lit: boolean): void {
+export function buildVan(b: Builder, seed: number, lit: boolean, hazard = false): void {
   const livery = LIVERIES[seed % LIVERIES.length] ?? "";
   const body = LIVERY_BODY[livery] ?? 0xf5f5f5;
   const L = 5.4;
@@ -256,6 +326,7 @@ export function buildVan(b: Builder, seed: number, lit: boolean): void {
     b.box(sx * 0.9, 0.7, half + 0.02, 0.14, 0.1, 0.04, INDICATOR, GLOW);
     b.box(sx * 0.68, 1.38, -half - 0.01, 0.34, 0.14, 0.04, lit ? HEAD_ON : HEAD_OFF, GLOW);
   }
+  if (hazard) hazardCorners(b, hw + 0.01, -half, half, 0.95, 0.7, 1.15);
   // rear doors split, bumpers, plates, grille
   b.box(0, 1.5, half + 0.01, 0.03, 2.1, 0.02, 0x999999, SOLID);
   b.box(0, 0.45, half + 0.05, 2.0, 0.22, 0.12, TRIM, SOLID);
@@ -278,7 +349,8 @@ const TUBASA_BLACK = 0x1a1d21;
 const BUS_LINES = [["led-5", "led-n5"], ["led-3", "led-n3"], ["led-6", "led-n6"], ["led-2", "led-n2"]] as const;
 
 /** A Tubasa city bus (a low-floor MAN Lion's City as Badajoz runs them). */
-export function buildBus(b: Builder, seed: number, lit: boolean, doorsOpen = false): void {
+export function buildBus(b: Builder, seed: number, lit: boolean, look: "none" | "hazard" | "doors-open" = "none"): void {
+  const doorsOpen = look === "doors-open";
   const L = 11;
   const half = L / 2;
   const hw = 1.25;
@@ -324,6 +396,8 @@ export function buildBus(b: Builder, seed: number, lit: boolean, doorsOpen = fal
     b.box(sx * 1.0, 0.68, half + 0.01, 0.18, 0.12, 0.04, INDICATOR, GLOW);
   }
   b.sign("plate", 0, 0.55, -half - 0.03, 0.11, Math.PI);
+  // at its stop (or broken down) the bus blinks its hazard lights, front and rear
+  if (look !== "none") hazardCorners(b, hw + 0.01, -half, half, 0.95, 0.68, 1.3);
   // rear: small window, engine grille, display, plate
   b.box(0, 2.25, half + 0.01, 2.0, 0.7, 0.02, 0x26323f, GLASS);
   b.with(null, () => b.sign(lineNo, 0, top - 0.25, half + 0.02, 0.4));
@@ -386,7 +460,8 @@ export function buildRampTruck(b: Builder, seed: number): void {
       b.beam([sx * 0.95, 0.8, z], [sx * 0.95, rampY(z) - 0.1, z], 0.12, 0x6c757d, SOLID);
     }
     // amber beacons on the cab front
-    b.box(sx * 0.95, 1.95, -half - 0.0, 0.14, 0.12, 0.06, INDICATOR, GLOW);
+    // (it always stands in the lane: they blink with every stopped vehicle's hazard lights)
+    hazardLamp(b, sx * 0.95, 1.95, -half, 0.14, 0.12, 0.06);
     // tail lights low at the ramp foot
     b.box(sx * 1.05, 0.16, half - 0.05, 0.2, 0.08, 0.04, TAIL, GLOW);
   }
