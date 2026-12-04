@@ -3,8 +3,8 @@
  *
  * Where a street with a carriageway meets the route outside a roundabout, its carriageway runs on
  * to the route's own: the route's raised pavement, its kerb and whatever stands on it stop at the
- * mouth, which is asphalt from the route's carriageway (or the runner's flush pavement lane, which
- * stays a lane across it) out to the pavement's outer edge, where the side street's own surface
+ * mouth, which is asphalt from the route's carriageway (a runner's pavement lane crosses it on a
+ * zebra, crossings.ts) out to the pavement's outer edge, where the side street's own surface
  * begins. The mouth is the side street's width measured along the route (wider for a street that
  * meets at a slant) plus a corner allowance at each end.
  */
@@ -89,7 +89,7 @@ export function mouthsOf(ctx: CityCtx): Mouth[] {
       // the kerb off its junction node)
       let sc = j.s;
       if (st) {
-        const mid = side * ((Math.abs(mouthKeep(lay, side)) + Math.abs(ctx.routeSpan(j.s)[side > 0 ? "hi" : "lo"])) / 2);
+        const mid = side * ((Math.abs(mouthKeep(lay, side, true)) + Math.abs(ctx.routeSpan(j.s)[side > 0 ? "hi" : "lo"])) / 2);
         search: for (const run of densePts(st.pts, j.x, j.z)) {
           let prev: { s: number; l: number } | null = null;
           for (const q of run) {
@@ -161,11 +161,14 @@ export function mouthAt(ctx: CityCtx, s: number, side: 1 | -1): Mouth | null {
 
 /**
  * The lateral up to which the route's own surfaces stay in a mouth on a side: the outer edge of
- * its carriageways there, or of a runnable pavement lane beyond them (a lane goes on across).
+ * its carriageways there. The side street's carriageway runs on across a runnable pavement lane
+ * (the lane crosses it on a zebra, crossings.ts); with `lanes`, the outer edge of such a lane
+ * instead (where the pavement itself lies, for placing the mouth).
  */
-export function mouthKeep(lay: LaneLayout, side: 1 | -1): number {
+export function mouthKeep(lay: LaneLayout, side: 1 | -1, lanes = false): number {
   let k = side > 0 ? -Infinity : Infinity;
   for (const c of lay.carriageways) k = side > 0 ? Math.max(k, c.to) : Math.min(k, c.from);
+  if (!lanes) return k;
   for (const w of lay.sidewalks) {
     const runnable = lay.offsets.some((o, i) => lay.kinds[i] !== "road" && o > w.from - 0.1 && o < w.to + 0.1);
     if (!runnable) continue;

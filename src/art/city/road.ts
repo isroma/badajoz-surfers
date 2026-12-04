@@ -263,6 +263,8 @@ class RoadPainter {
         if (l1 - l0 < 0.05) continue;
       }
       if (this.offRoad) {
+        // nor over a side street's carriageway running across (mouths.ts: the lane crosses it on a zebra)
+        if (this.hole !== null && this.hole(sm, (l0 + l1) / 2, false)) continue;
         // path paint never over a carriageway actually laid at either end of the piece
         const cws = [...this.ts.track.layoutAt(ss[i]!).carriageways, ...this.ts.track.layoutAt(ss[i + 1]!).carriageways];
         let pieces: [number, number][] = [[l0, l1]];
@@ -387,7 +389,7 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
   P.paintExclude = (x, z, margin) => inRingFootprint(ctx, x, z, margin) !== null;
   P.ctxRef = ctx;
   // side-street mouths: the raised pavement and kerbs stop, the side street's carriageway runs on
-  P.hole = (s, l, raised) => raised && inMouth(ctx, s, l);
+  P.hole = (s, l) => inMouth(ctx, s, l);
   const mouths = mouthsOf(ctx).filter((m) => m.to > s0 - 1 && m.from < s1 + 1);
   const edges: EdgeSample[] = [];
   const hyd = groundMaterial("hydraulic");
@@ -523,7 +525,7 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
           // the median's gap: asphalt between the two carriageways, the median's kerbs across its ends
           P.hole = null;
           lay.median.forEach((_, mi) => P.strip(groundMaterial("asphalt"), ssm, E((l) => l.median[mi]?.from), E((l) => l.median[mi]?.to), 0, GROUND_SCALE.asphalt));
-          P.hole = (s, l, raised) => raised && inMouth(ctx, s, l);
+          P.hole = (s, l) => inMouth(ctx, s, l);
           for (const md of lay.median) {
             if (m.from >= a && m.from <= b) P.crossFace(solidGroundMaterial("granite"), m.from, md.from, md.to, 0, KERB + 0.04, 1, new THREE.Color(0.82, 0.8, 0.77));
             if (m.to >= a && m.to <= b) P.crossFace(solidGroundMaterial("granite"), m.to, md.from, md.to, 0, KERB + 0.04, -1, new THREE.Color(0.82, 0.8, 0.77));
@@ -535,12 +537,21 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
         P.hole = null;
         if (m.side > 0) P.strip(groundMaterial("asphalt"), ssm, keep, out, 0, GROUND_SCALE.asphalt);
         else P.strip(groundMaterial("asphalt"), ssm, out, keep, 0, GROUND_SCALE.asphalt);
-        P.hole = (s, l, raised) => raised && inMouth(ctx, s, l);
+        P.hole = (s, l) => inMouth(ctx, s, l);
         const granite = solidGroundMaterial("granite");
         const kc = new THREE.Color(0.82, 0.8, 0.77);
-        const l0l1 = (q: number): [number, number] => (m.side > 0 ? [keep(q), out(q)] : [out(q), keep(q)]);
-        if (m.from >= a && m.from <= b) P.crossFace(granite, m.from, ...l0l1(m.from), 0, yWalk, 1, kc);
-        if (m.to >= a && m.to <= b) P.crossFace(granite, m.to, ...l0l1(m.to), 0, yWalk, -1, kc);
+        // the pavement's end faces across the mouth: as high as the pavement there (a runnable
+        // pavement lane is flush, the raised pavement beyond it kerb high)
+        const endFace = (q: number, dirS: 1 | -1): void => {
+          const k = keep(q), o = out(q);
+          const lq = ctx.track.layoutAt(q);
+          const flush = lq.sidewalks.find((w) => (m.side > 0 ? Math.abs(w.from - k) < 0.05 : Math.abs(w.to - k) < 0.05) && lq.offsets.some((oo, i) => lq.kinds[i] !== "road" && oo > w.from - 0.1 && oo < w.to + 0.1));
+          const f = flush ? (m.side > 0 ? Math.min(flush.to, o) : Math.max(flush.from, o)) : k;
+          if (flush) P.crossFace(granite, q, Math.min(k, f), Math.max(k, f), 0, FLUSH, dirS, kc);
+          if (Math.abs(o - f) > 0.05) P.crossFace(granite, q, Math.min(f, o), Math.max(f, o), 0, yWalk, dirS, kc);
+        };
+        if (m.from >= a && m.from <= b) endFace(m.from, 1);
+        if (m.to >= a && m.to <= b) endFace(m.to, -1);
       }
     }
 

@@ -608,34 +608,6 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     }
   }
 
-  // --- 3b. where the runner's flush path crosses a carriageway (a pedestrian approach cutting
-  // across the ring or an arm's mouth): a zebra over the paved crossing, so it reads as an
-  // intentional pedestrian crossing that cars cross, not as paving that cuts the road off ---------
-  {
-    const L = ctx.track.lapLength;
-    const lenP = (((rb.passToS - rb.passFromS) % L) + L) % L;
-    const fz = newFrame();
-    const fz1 = newFrame();
-    for (let d = 0; d + 0.5 <= lenP; d += 1) {
-      const s = (rb.passFromS + d) % L;
-      ctx.track.frameAt(s, fz);
-      ctx.track.frameAt((s + 0.5) % L, fz1);
-      const lay = ctx.track.layoutAt(s);
-      const band = lay.offsets.flatMap((o, k) => (lay.kinds[k] === "road" ? [] : [[o - (lay.widths[k] ?? 0) / 2, o + (lay.widths[k] ?? 0) / 2] as const]));
-      if (band.length === 0) continue;
-      const lo = Math.min(...band.map((b) => b[0])), hi = Math.max(...band.map((b) => b[1]));
-      const at = (l: number): number => part.label(fz.x + fz.nx * l, fz.z + fz.nz * l);
-      // carriageway on both sides of the path, the path itself paved and flush
-      if (at(lo - 1) !== SURF.ROAD || at(hi + 1) !== SURF.ROAD || at((lo + hi) / 2) !== SURF.RUN) continue;
-      if (Math.floor(d) % 2 !== 0) continue;
-      const W = (fr: ReturnType<typeof newFrame>, l: number): THREE.Vector3 => {
-        const x = fr.x + fr.nx * l, z = fr.z + fr.nz * l;
-        return new THREE.Vector3(x, yAt(x, z) + SURF_DY[SURF.RUN]! + 0.06, z); // (over the runnable tint)
-      };
-      up(paint, W(fz, lo + 0.3), W(fz, hi - 0.3), W(fz1, hi - 0.3), W(fz1, lo + 0.3), white);
-    }
-  }
-
   // --- 4. medians up to their noses: hedges on the planted ones, a keep-right sign on every nose ---
   const ts = ctx.track;
   const f = newFrame();
