@@ -20,6 +20,7 @@
  * (configureRenderer) and the pass encodes to sRGB itself.
  */
 import * as THREE from "three";
+import { lookFromUrl, type Look } from "./looks";
 import type { RenderPipeline } from "../../contracts";
 import { setBlobShadowStrength } from "../obstacles";
 import { SHADOW_LAYER } from "../city/shadows";
@@ -42,7 +43,27 @@ uniform float uDarken;
 uniform vec2 uFade;
 uniform vec3 uInk;
 uniform int uStep;
+uniform float uSat;
+uniform float uContrast;
+uniform float uLift;
+uniform vec3 uShadowTint;
+uniform vec3 uLightTint;
+uniform float uPoster;
+uniform float uHalftone;
+uniform vec3 uHazeLow;
+uniform vec3 uHazeHigh;
+uniform vec4 uHaze;
+uniform float uHazeSky;
+uniform float uVignette;
+uniform float uGrain;
+uniform float uTilt;
 varying vec2 vUv;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
 
 // 1 / view depth (metres) at a pixel: linear across planes in screen space.
 float invZ(ivec2 p) {
@@ -63,6 +84,17 @@ vec3 srgb(vec3 c) {
 
 void main() {
   vec3 col = texture2D(tColor, vUv).rgb;
+  // look: a shallow depth of field towards the top and bottom of the frame (a model on a table)
+  if (uTilt > 0.0) {
+    float k = uTilt * smoothstep(0.12, 0.5, abs(vUv.y - 0.46)) * 5.0;
+    vec2 px = k / vec2(textureSize(tColor, 0));
+    vec3 sum = col * 2.0;
+    sum += texture2D(tColor, vUv + px * vec2(1.0, 0.0)).rgb + texture2D(tColor, vUv - px * vec2(1.0, 0.0)).rgb;
+    sum += texture2D(tColor, vUv + px * vec2(0.0, 1.0)).rgb + texture2D(tColor, vUv - px * vec2(0.0, 1.0)).rgb;
+    sum += texture2D(tColor, vUv + px * vec2(0.7, 0.7)).rgb + texture2D(tColor, vUv - px * vec2(0.7, 0.7)).rgb;
+    sum += texture2D(tColor, vUv + px * vec2(0.7, -0.7)).rgb + texture2D(tColor, vUv - px * vec2(0.7, -0.7)).rgb;
+    col = sum / 10.0;
+  }
   if (uLines > 0.0) {
     ivec2 p = ivec2(gl_FragCoord.xy);
     ivec2 hi = textureSize(tDepth, 0) - 1;
@@ -83,10 +115,39 @@ void main() {
     vec3 edge = mix(col * uDarken, col * 0.22 + uInk, uInkMix);
     col = mix(col, edge, e * uLines);
   }
+  // look: aerial haze by distance (the sky takes a share of it)
+  if (uHaze.x > 0.0) {
+    float rawZ = texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).x;
+    float dist = 1.0 / invZ(ivec2(gl_FragCoord.xy));
+    float f = (1.0 - exp(-max(0.0, dist - uHaze.y) * uHaze.x)) * uHaze.z;
+    if (rawZ > 0.99999) f = uHaze.z * uHazeSky;
+    col = mix(col, mix(uHazeLow, uHazeHigh, smoothstep(0.35, 0.95, vUv.y)), f);
+  }
+  // look: light in flat bands, dots in the shade, split toning
+  float l0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  if (uPoster > 0.0 && l0 > 0.0005) {
+    float q = (floor(sqrt(l0) * uPoster) + 0.6) / uPoster;
+    col *= (q * q) / l0;
+  }
+  if (uHalftone > 0.0) {
+    vec2 g = gl_FragCoord.xy * mat2(0.7071, -0.7071, 0.7071, 0.7071) / (float(uStep) * 5.0);
+    float d = length(fract(g) - 0.5);
+    float need = smoothstep(0.34, 0.04, sqrt(max(l0, 0.0)));
+    col *= 1.0 - uHalftone * 0.42 * step(d, need * 0.62);
+  }
+  float lt = smoothstep(0.08, 0.6, dot(col, vec3(0.2126, 0.7152, 0.0722)));
+  col *= mix(uShadowTint, uLightTint, lt);
+  col = (col - 0.18) * uContrast + 0.18;
+  col = col * (1.0 - uLift) + uLift;
+  if (uVignette > 0.0) {
+    vec2 v = vUv - 0.5;
+    col *= 1.0 - uVignette * smoothstep(0.25, 0.8, dot(v, v) * 2.2);
+  }
+  if (uGrain > 0.0) col *= 1.0 + uGrain * (hash21(floor(gl_FragCoord.xy / float(uStep))) - 0.5);
   // grade: a touch more saturation for the sunlit Mediterranean palette, and a soft shoulder so
   // sunlit whitewash keeps its facets instead of clipping to flat white
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = max(mix(vec3(luma), col, 1.02), vec3(0.0));
+  col = max(mix(vec3(luma), col, uSat), vec3(0.0));
   vec3 over = max(col - 0.72, vec3(0.0));
   col = min(col, vec3(0.72)) + 0.28 * (1.0 - exp(-over / 0.28));
   gl_FragColor = vec4(srgb(col), 1.0);
@@ -111,6 +172,8 @@ export class ToonPipeline implements RenderPipeline {
   private readonly size = new THREE.Vector2();
   private level: 0 | 1 | 2 | 3 = 0;
   private edgeStyle: EdgeStyle = "soft";
+  private look: Look = lookFromUrl();
+  private readonly sunColour = new THREE.Color();
   private sun: THREE.DirectionalLight | null = null;
   private readonly dir = new THREE.Vector3();
   private readonly fwd = new THREE.Vector3();
@@ -137,6 +200,20 @@ export class ToonPipeline implements RenderPipeline {
         uInk: { value: new THREE.Color(0x14101c) },
         // the stencil's reach in device pixels: lines stay about one CSS pixel wide on dense screens
         uStep: { value: 1 },
+        uSat: { value: 1.02 },
+        uContrast: { value: 1 },
+        uLift: { value: 0 },
+        uShadowTint: { value: new THREE.Vector3(1, 1, 1) },
+        uLightTint: { value: new THREE.Vector3(1, 1, 1) },
+        uPoster: { value: 0 },
+        uHalftone: { value: 0 },
+        uHazeLow: { value: new THREE.Vector3(1, 1, 1) },
+        uHazeHigh: { value: new THREE.Vector3(1, 1, 1) },
+        uHaze: { value: new THREE.Vector4(0, 0, 0, 0) },
+        uHazeSky: { value: 0 },
+        uVignette: { value: 0 },
+        uGrain: { value: 0 },
+        uTilt: { value: 0 },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -149,6 +226,34 @@ export class ToonPipeline implements RenderPipeline {
     this.quad.frustumCulled = false;
     this.applyEdges();
     setBlobShadowStrength(0.45);
+    this.setLook(lookFromUrl());
+  }
+
+  /** A draft look for comparison (`?look=`): the grade, the lines and the sun (see looks.ts). */
+  setLook(look: Look): void {
+    this.look = look;
+    const u = this.material.uniforms;
+    const set = (k: string, v: number): void => {
+      if (u[k]) u[k].value = v;
+    };
+    const set3 = (k: string, v: readonly number[]): void => {
+      (u[k]?.value as THREE.Vector3 | undefined)?.set(v[0] ?? 1, v[1] ?? 1, v[2] ?? 1);
+    };
+    set("uSat", look.sat);
+    set("uContrast", look.contrast);
+    set("uLift", look.lift);
+    set3("uShadowTint", look.shadowTint);
+    set3("uLightTint", look.lightTint);
+    set("uPoster", look.poster);
+    set("uHalftone", look.halftone);
+    set3("uHazeLow", look.hazeLow);
+    set3("uHazeHigh", look.hazeHigh);
+    (u["uHaze"]?.value as THREE.Vector4 | undefined)?.set(look.hazeDensity, look.hazeStart, look.hazeMax, 0);
+    set("uHazeSky", look.hazeSky);
+    set("uVignette", look.vignette);
+    set("uGrain", look.grain);
+    set("uTilt", look.tilt);
+    this.applyEdges();
   }
 
   /** 0..2 shadows and edges on (smaller shadow maps as the level rises); 3 blob shadows only, no edges. */
@@ -178,6 +283,16 @@ export class ToonPipeline implements RenderPipeline {
     const u = this.material.uniforms;
     const on = this.outlines;
     const ink = this.edgeStyle === "ink";
+    const lk = this.look;
+    if (lk.id !== "actual") {
+      // a draft look sets its own lines
+      if (u["uLines"]) u["uLines"].value = this.level < 3 ? lk.lines : 0;
+      if (u["uInkMix"]) u["uInkMix"].value = lk.inkMix;
+      if (u["uDarken"]) u["uDarken"].value = lk.darken;
+      if (u["uFade"]) (u["uFade"].value as THREE.Vector2).set(lk.fade[0], lk.fade[1]);
+      (u["uInk"]?.value as THREE.Color | undefined)?.setHex(lk.ink);
+      return;
+    }
     if (u["uLines"]) u["uLines"].value = on ? (ink ? 0.88 : 0.75) : 0;
     if (u["uInkMix"]) u["uInkMix"].value = ink ? 1 : 0;
     if (u["uFade"]) (u["uFade"].value as THREE.Vector2).set(ink ? 90 : 40, ink ? 240 : 110);
@@ -263,12 +378,25 @@ export class ToonPipeline implements RenderPipeline {
     r.getDrawingBufferSize(this.size);
     if (this.target.width !== this.size.x || this.target.height !== this.size.y) this.target.setSize(this.size.x, this.size.y);
     const u = this.material.uniforms;
-    if (u["uStep"]) u["uStep"].value = r.getPixelRatio() >= 1.4 ? 2 : 1;
+    if (u["uStep"]) u["uStep"].value = (r.getPixelRatio() >= 1.4 ? 2 : 1) * this.look.step;
     if (camera instanceof THREE.PerspectiveCamera) {
       if (u["uNear"]) u["uNear"].value = camera.near;
       if (u["uFar"]) u["uFar"].value = camera.far;
     }
     const sun = this.findSun(scene);
+    // a draft look may lower and tint the sun for this frame (the scene's own values come back after)
+    const lk = this.look;
+    if (sun) this.sunColour.copy(sun.color);
+    if (sun && lk.id !== "actual") {
+      sun.color.setRGB(sun.color.r * lk.sunTint[0], sun.color.g * lk.sunTint[1], sun.color.b * lk.sunTint[2]);
+      if (lk.sunElevation !== null) {
+        const d = this.dir.subVectors(sun.position, sun.target.position);
+        const h = Math.hypot(d.x, d.z) || 1;
+        const e = (lk.sunElevation * Math.PI) / 180;
+        d.set((d.x / h) * Math.cos(e), Math.sin(e), (d.z / h) * Math.cos(e)).multiplyScalar(200);
+        sun.position.copy(sun.target.position).add(d);
+      }
+    }
     if (sun) this.followCamera(sun, camera);
     // the frame's counters cover every pass
     const autoReset = r.info.autoReset;
@@ -279,6 +407,7 @@ export class ToonPipeline implements RenderPipeline {
     r.setRenderTarget(null);
     r.render(this.quad, this.cam);
     r.info.autoReset = autoReset;
+    if (sun) sun.color.copy(this.sunColour);
   }
 
   dispose(): void {
