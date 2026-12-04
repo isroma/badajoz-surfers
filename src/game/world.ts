@@ -938,7 +938,8 @@ export class World {
     const moving = spawn.kind === "peaton" ? spawn.k !== 0 : spawn.k > 0;
     // The broken-down / doors-open look comes from the role, never the seed (#42); it is a pool key too.
     const variant = obstacleVariant(spawn);
-    const key = `${spawn.kind}|${moving ? 1 : 0}|${spawn.span?.toFixed(1) ?? ""}|${spawn.seed % 4}|${variant ?? ""}`;
+    // (pedestrians pool by person and colouring, 24 looks: a crowd is never one person cloned)
+    const key = `${spawn.kind}|${moving ? 1 : 0}|${spawn.span?.toFixed(1) ?? ""}|${spawn.seed % (spawn.kind === "peaton" ? 24 : 4)}|${variant ?? ""}`;
     const pooled = this.obstaclePool.get(key)?.pop();
     const obj = pooled ?? this.art.createObstacle(spawn.kind, spawn.seed, moving, spawn.span, variant);
     obj.userData["poolKey"] = key;

@@ -280,7 +280,7 @@ const VARIANTS: Record<ObstacleKind, number> = {
   bolardos: 1,
   maceta: 3,
   mesa: 4,
-  peaton: 8,
+  peaton: 24, // eight people (seed % 8) in three seeded colourings each
 };
 
 const cache = new Map<string, THREE.Group>();
