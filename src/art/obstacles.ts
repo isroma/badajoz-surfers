@@ -7,7 +7,6 @@ import * as THREE from "three";
 import { OBSTACLE_DEFS, type ObstacleKind, type ObstacleVariant } from "../contracts";
 import { Builder, T, instance, xf } from "./geom";
 import { CLOTH, GLASS, GLOW, NET, PAINT, SOLID, tickHazards } from "./materials";
-import { signAtlas } from "./text";
 import { buildPedestrian } from "./pedestrians";
 import { buildBus, buildCar, buildMoto, buildRampTruck, buildVan, wheelAt, wheelSink } from "./vehicles";
 
@@ -289,7 +288,9 @@ let flatRemap: Map<THREE.Material, THREE.Material> | null = null;
 function FLAT_REMAP(): Map<THREE.Material, THREE.Material> {
   if (flatRemap) return flatRemap;
   flatRemap = new Map<THREE.Material, THREE.Material>();
-  for (const m of [GLOW, NET, PAINT, CLOTH, GLASS, signAtlas().material, signAtlas().lit]) flatRemap.set(m, SOLID);
+  // printed signs keep their texture (a blank white banner or plate reads as unfinished): one more
+  // draw call on the few obstacles that carry one
+  for (const m of [GLOW, NET, PAINT, CLOTH, GLASS]) flatRemap.set(m, SOLID);
   return flatRemap;
 }
 
@@ -365,7 +366,7 @@ function template(kind: ObstacleKind, variant: number, moving: boolean, look?: O
     return tpl;
   }
   const b = new Builder();
-  // the flat style: one material, one draw call per obstacle (wheels merged, text plates as flat colour)
+  // the flat style: one material per obstacle (wheels merged), plus the sign atlas where it has text
   b.remap = FLAT_REMAP();
   wheelSink.list = null;
   BUILD[kind](b, variant, moving, look);

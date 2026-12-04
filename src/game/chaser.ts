@@ -38,7 +38,7 @@ const smooth = (t: number): number => {
 };
 
 /** Where the chase camera starts to show him (m behind the runner) when nothing else is known: the wide-street camera. */
-export const FRAME_EDGE = 4.7;
+export const FRAME_EDGE = 4.05;
 
 /**
  * The run-in after a stumble, planned so he crosses the frame edge (`edge` m behind the runner)

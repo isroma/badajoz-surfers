@@ -252,7 +252,7 @@ export function buildGround(ctx: CityCtx): GroundLayer {
   // summer Extremadura: mown park lawns, dusty urban plots, ochre dry grass and stubble, dark riverside woods, sandy islands
   // (the river bed is sand: where a bank triangle rises out of the water it fades to a beach, not
   // to pale blue, which read as flooded land)
-  const palette: Record<number, number> = { 0: PAL.land, 1: PAL.grass, 2: 0xf2ead8, 3: PAL.pavement, 4: PAL.land, 5: 0xe3e6c0, 6: 0xbcd9a0, 7: 0xd6e6bc, 8: 0xf2ead8 };
+  const palette: Record<number, number> = { 0: PAL.pavement, 1: PAL.grass, 2: 0xf2ead8, 3: PAL.pavement, 4: PAL.land, 5: 0xe3e6c0, 6: 0xbcd9a0, 7: 0xd6e6bc, 8: 0xf2ead8 };
   const grassW: Record<number, number> = { 0: 0.15, 1: 1, 2: 0, 3: 0, 4: 0.75, 5: 0.9, 6: 1, 7: 1, 8: 0.1 };
   const mix = new Float32Array(nx * nz);
   for (let iz = 0; iz < nz; iz++) {

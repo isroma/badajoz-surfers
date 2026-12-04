@@ -187,7 +187,7 @@ export const CHASER_START_GAP = 3.0;
 export const CHASER_START_TIME = 4.5;
 export const CHASER_START_FALL_BACK = 3;
 /** Metres behind the heels the HUD chase meter covers: full at the heels, "hot" (0.6) about where he enters the frame. */
-export const CHASER_METER_RANGE = 6;
+export const CHASER_METER_RANGE = 4.4;
 /** Metres the waiter runs to one side of the runner's path at the heels (a third of a lane), so he never hides the runner. */
 export const CHASER_SIDE_OFFSET = 0.9;
 export const SHIELD_INVULNERABLE_TIME = 1.2;

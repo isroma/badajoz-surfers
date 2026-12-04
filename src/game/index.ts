@@ -840,6 +840,7 @@ class Game implements GameApi {
     // On the menu, keep the run's start built too (when the art can), so "Jugar" is instant.
     world.updateScenery(p, lap, this.cam.camera, run ? undefined : 0);
     world.updateAtmosphere(p, lap);
+    world.updateAmbient(frozen ? 0 : animDt, p, speed);
     if (run) {
       this.chest.set(px, py + 1.1, -p);
       world.sync(run, p, frozen || run.countdown > 0 ? 1 : alpha, animDt, this.time, this.cam.local, this.chest);
