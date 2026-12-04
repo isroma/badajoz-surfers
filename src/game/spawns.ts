@@ -17,14 +17,17 @@ export type VehicleRole = "parked" | "lights" | "bus-stop" | "broken";
 /**
  * The stopped look the art draws for a spawn, never for one that moves: a broken-down (or crashed)
  * "coche", a "bus" at its stop, and every other vehicle standing in a lane on its hazard lights
- * (#47: none may look parked). Undefined: not a vehicle, or waiting at a light (brake lights).
+ * (#47: none may look parked). Undefined: not a vehicle, or giving way at a zebra (brake lights).
  */
-export function obstacleVariant(spawn: Pick<ObstacleSpawn, "kind" | "k" | "role">): ObstacleVariant | undefined {
+export function obstacleVariant(spawn: Pick<ObstacleSpawn, "kind" | "k" | "role">, yielding = false): ObstacleVariant | undefined {
   // Every vehicle standing in a lane shows why (hazard lamps, a breakdown, open doors): one that
   // just sits there with brake lights reads as a parked car in the road.
   if (spawn.k !== 0 || !OBSTACLE_DEFS[spawn.kind].vehicle) return undefined;
   if (spawn.role === "broken" && spawn.kind === "coche") return "broken";
   if (spawn.role === "bus-stop" && spawn.kind === "bus") return "doors-open";
+  // The one stopped vehicle with no hazard lamps: waiting at a zebra for someone who is crossing
+  // (`yielding`: the world puts that person at the crossing; playtest of 4 December 2026).
+  if (yielding && spawn.role === "lights") return undefined;
   return "hazard";
 }
 

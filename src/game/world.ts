@@ -39,8 +39,11 @@ import { AmbientTraffic } from "./ambient";
 import { obstacleCentre, obstacleRate, obstacleVariant, pickupD, type ObstacleSpawn, type PickupSpawn } from "./spawns";
 import { OBSTACLE_VIEW } from "./traffic";
 import { zoneAt } from "./tuning";
+import { getCourse } from "./course";
 
 const PICKUP_VIEW = 150;
+/** A stopped vehicle within this far (m) of a zebra ahead of it is giving way there. */
+const ZEBRA_REACH = 14;
 /** Objects closer than this behind the runner are always kept (the end-of-run camera looks back). */
 const KEEP_BEHIND = 30;
 /** Frustum margin (metres) before something counts as off screen. */
@@ -116,6 +119,8 @@ interface ObstacleView {
   glows: THREE.Sprite[];
   flashT: number;
   triangle: THREE.Object3D | null;
+  /** The person a vehicle stopped at a zebra is giving way to (scenery, beside the lanes). */
+  crosser: THREE.Object3D | null;
   /** 0..1 growing in at the far end of the view (1 = full size). */
   grow: number;
 }
@@ -498,6 +503,7 @@ export class World {
   readonly created = { obstacles: 0, released: 0, pickups: 0, pickupsReleased: 0, faded: 0 };
   private readonly pickupPool = new Map<string, PickupMesh[]>();
   private readonly obstaclePool = new Map<string, THREE.Object3D[]>();
+  private readonly crosserPool: THREE.Object3D[] = [];
   private readonly bellotas = new BellotaBatch(this.scene);
   /** Scenery traffic on the carriageways the runner does not use. */
   private readonly ambient: AmbientTraffic;
@@ -953,7 +959,8 @@ export class World {
     // Pedestrians walk when they move (either way); street-wide obstacles span the street here.
     const moving = spawn.kind === "peaton" ? spawn.k !== 0 : spawn.k > 0;
     // The broken-down / doors-open look comes from the role, never the seed (#42); it is a pool key too.
-    const variant = obstacleVariant(spawn);
+    const zebra = this.zebraAhead(spawn);
+    const variant = obstacleVariant(spawn, zebra !== null);
     // (pedestrians pool by person and colouring, 24 looks: a crowd is never one person cloned)
     const key = `${spawn.kind}|${moving ? 1 : 0}|${spawn.span?.toFixed(1) ?? ""}|${spawn.seed % (spawn.kind === "peaton" ? 24 : 4)}|${variant ?? ""}`;
     const pooled = this.obstaclePool.get(key)?.pop();
@@ -971,7 +978,7 @@ export class World {
     const def = OBSTACLE_DEFS[spawn.kind];
     const view: ObstacleView = {
       obj, spawn, knocked: null, seen: this.frame, fade: World.newFade(), wheels, body: obj.children[0] ?? null,
-      wheelAngle: 0, phase: (spawn.seed % 97) * 0.37, drift: null, glows: [], flashT: 0, triangle: null, grow: 1,
+      wheelAngle: 0, phase: (spawn.seed % 97) * 0.37, drift: null, glows: [], flashT: 0, triangle: null, crosser: null, grow: 1,
     };
     const half = def.length / 2;
     if (spawn.k > 0 && def.vehicle) {
@@ -1006,7 +1013,46 @@ export class World {
         view.triangle = tri;
       }
     }
+    if (zebra !== null) this.addCrosser(view, zebra);
     return view;
+  }
+
+  /**
+   * The zebra a stopped vehicle is waiting at: a crossing or a signal's crossing within
+   * ZEBRA_REACH m of its front (the art paints one at each), or null.
+   */
+  private zebraAhead(spawn: ObstacleSpawn): number | null {
+    if (spawn.k !== 0 || spawn.role !== "lights" || !OBSTACLE_DEFS[spawn.kind].vehicle) return null;
+    const course = getCourse();
+    if (!course) return null;
+    const front = spawn.flipped ? -1 : 1;
+    const half = OBSTACLE_DEFS[spawn.kind].length / 2;
+    const lap = course.track.lapLength;
+    for (const line of course.stopLines) {
+      if (line.kind === "giveway") continue;
+      let ds = (line.s - spawn.d) % lap;
+      if (ds > lap / 2) ds -= lap;
+      if (ds < -lap / 2) ds += lap;
+      if (ds * front > half + 1 && ds * front < half + ZEBRA_REACH) return ds;
+    }
+    return null;
+  }
+
+  /** Someone at the zebra `ds` m from the vehicle, just outside the runner's lanes, turned to cross. */
+  private addCrosser(view: ObstacleView, ds: number): void {
+    const spawn = view.spawn;
+    const layout = getCourse()?.layoutAt(spawn.d);
+    if (!layout || layout.left === undefined || layout.right === undefined) return;
+    const side = spawn.x - layout.left < layout.right - spawn.x ? -1 : 1;
+    const lat = side < 0 ? layout.left - 0.8 : layout.right + 0.8;
+    const person = this.crosserPool.pop() ?? this.art.createObstacle("peaton", spawn.seed % 24, false);
+    // the vehicle's own frame: turned round when it faces the runner
+    const towards = spawn.flipped ? -1 : 1;
+    person.position.set(towards * (lat - spawn.x), 0, -towards * ds);
+    person.rotation.y = towards * side * (Math.PI / 2);
+    person.visible = true;
+    view.obj.add(person);
+    view.crosser = person;
   }
 
   private dropObstacle(view: ObstacleView): void {
@@ -1014,6 +1060,11 @@ export class World {
     // The glow materials are shared for the session (never disposed: no recompile later).
     for (const g of view.glows) g.removeFromParent();
     view.triangle?.removeFromParent();
+    if (view.crosser) {
+      view.crosser.removeFromParent();
+      if (this.crosserPool.length < 4) this.crosserPool.push(view.crosser);
+      view.crosser = null;
+    }
     this.scene.remove(view.obj);
     // Pool it (same kind, direction, span and variant group) instead of rebuilding next time.
     const key = view.obj.userData["poolKey"] as string | undefined;
