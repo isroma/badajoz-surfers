@@ -187,14 +187,14 @@ function windowCanvas(lit: boolean): HTMLCanvasElement {
       }
       if (ART !== "actual") {
         // the postcard draft: a bold window, a thick dark frame round plain bright glass, a deep sill
-        ctx.fillStyle = "#2c3a5c";
-        ctx.fillRect(x0 - 9, y0 - 9, ww + 18, hh + 18);
+        ctx.fillStyle = "#44547a";
+        ctx.fillRect(x0 - 7, y0 - 7, ww + 14, hh + 14);
         ctx.fillStyle = hex(PAL.window);
         ctx.fillRect(x0, y0, ww, hh);
-        ctx.fillStyle = "#5fa0d8";
+        ctx.fillStyle = "#86b8e2";
         ctx.fillRect(x0, y0, ww, hh * 0.42);
-        ctx.fillStyle = "#2c3a5c";
-        ctx.fillRect(x0 + ww / 2 - 3, y0, 6, hh);
+        ctx.fillStyle = "#44547a";
+        ctx.fillRect(x0 + ww / 2 - 2, y0, 4, hh);
         if (kind === 2) {
           ctx.fillStyle = hex(PAL.shutter);
           ctx.fillRect(x0 - 9 - ww * 0.4, y0 - 6, ww * 0.4, hh + 12);

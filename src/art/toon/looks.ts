@@ -104,11 +104,11 @@ export const LOOKS: Record<string, Look> = {
   postal: {
     ...BASE, id: "postal",
     lines: 0, darken: 1,
-    sat: 1.34, contrast: 1.16, lift: 0.0,
-    shadowTint: [0.6, 0.74, 1.12], lightTint: [0.97, 0.93, 0.86],
+    sat: 1.14, contrast: 1.06, lift: 0.02,
+    shadowTint: [0.8, 0.88, 1.08], lightTint: [1.0, 0.98, 0.93],
     hazeLow: [0.8, 0.9, 1.0], hazeHigh: [0.66, 0.82, 1.0], hazeDensity: 0.002, hazeStart: 80, hazeMax: 0.3, hazeSky: 0,
-    ao: 0.85, aoRadius: 1.6, aoTint: [0.45, 0.52, 0.74],
-    sunElevation: 38, sunTint: [1.02, 0.96, 0.84],
+    ao: 0.7, aoRadius: 1.4, aoTint: [0.5, 0.56, 0.74],
+    sunElevation: 44, sunTint: [1.0, 0.97, 0.9],
   },
 };
 

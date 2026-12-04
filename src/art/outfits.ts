@@ -5,6 +5,7 @@
  * Designs are generic (no real club crests or trademarks).
  */
 import * as THREE from "three";
+import { ART } from "./palette";
 import type { OutfitId } from "../contracts";
 import { P } from "./proportions";
 import { B, armPoints, humanBones, legPoints } from "./characters/rig";
@@ -186,25 +187,42 @@ function clasico(b: SkinBuilder, h: HeadCfg): SpringDef[] {
   headBase(b, h, { fn: shortHair(0.009, 0.48), color: HAIR, rough: 0.75, flat: true });
   cap(b, h, 0x1d6fd8, 0x1a5ec2, 0x22304d, WHITE);
   neck(b, SKIN);
-  torso(b, HOODIE_ROWS, (p, out) => {
-    let c = O;
-    if (p.y < 0.958) c = OD;
-    const back = p.z > 0.03;
-    if (back && p.y > 1.255 && p.y < 1.3) c = WHITE;
-    if (back && p.y > 1.215 && p.y < 1.24) c = teal;
-    if (p.z < -0.06 && p.y > 0.985 && p.y < 1.14) {
-      const hw = 0.118 - (p.y - 0.985) * 0.32;
-      if (Math.abs(p.x) < hw) c = Math.abs(p.x) > hw - 0.012 || p.y > 1.128 ? shade(O, 0.8) : shade(O, 0.92);
+  // the postcard draft: the same runner in a black and white striped jersey (crisp stripes cut
+  // into the shirt like the football outfit's; no crest), in place of the hoodie
+  if (ART !== "actual") {
+    const BLACK = 0x17171a;
+    const W = (Math.PI * 2) / 14;
+    const edges: number[] = [];
+    for (let k = 0; k < 14; k++) edges.push(Math.PI / 2 + (k + 0.5) * W);
+    torsoA(b, FITTED_ROWS, (p, a, out) => {
+      if (p.y > 1.488 || p.y < 0.955 || Number.isNaN(a)) out.set(BLACK);
+      else out.set(((Math.round((a - Math.PI / 2) / W) % 2) + 2) % 2 === 0 ? WHITE : BLACK);
+    }, edges, { extra: [0.95, 0.96, 1.484, 1.492], segs: 14, rough: 0.8 });
+    for (const s of SIDES) shortSleeve(b, s, (p, out) => {
+      const a = armPoints(s);
+      out.set(a.j.y - p.y > 0.1 ? BLACK : WHITE);
+    });
+  } else {
+    torso(b, HOODIE_ROWS, (p, out) => {
+      let c = O;
+      if (p.y < 0.958) c = OD;
+      const back = p.z > 0.03;
+      if (back && p.y > 1.255 && p.y < 1.3) c = WHITE;
+      if (back && p.y > 1.215 && p.y < 1.24) c = teal;
+      if (p.z < -0.06 && p.y > 0.985 && p.y < 1.14) {
+        const hw = 0.118 - (p.y - 0.985) * 0.32;
+        if (Math.abs(p.x) < hw) c = Math.abs(p.x) > hw - 0.012 || p.y > 1.128 ? shade(O, 0.8) : shade(O, 0.92);
+      }
+      out.set(c);
+    }, { extra: [0.952, 0.962, 1.212, 1.218, 1.237, 1.243, 1.252, 1.258, 1.297, 1.303, 0.982, 0.988, 1.125, 1.132], rough: 0.92 });
+    hood(b, O, shade(O, 0.6));
+    drawstrings(b, WHITE, teal);
+    for (const s of SIDES) {
+      const a = armPoints(s);
+      sleeveAndHand(b, s, HOODIE_SLEEVE, (p, out) => {
+        out.set(p.distanceTo(a.w) < 0.035 ? OD : O);
+      }, undefined, { rough: 0.92 });
     }
-    out.set(c);
-  }, { extra: [0.952, 0.962, 1.212, 1.218, 1.237, 1.243, 1.252, 1.258, 1.297, 1.303, 0.982, 0.988, 1.125, 1.132], rough: 0.92 });
-  hood(b, O, shade(O, 0.6));
-  drawstrings(b, WHITE, teal);
-  for (const s of SIDES) {
-    const a = armPoints(s);
-    sleeveAndHand(b, s, HOODIE_SLEEVE, (p, out) => {
-      out.set(p.distanceTo(a.w) < 0.035 ? OD : O);
-    }, undefined, { rough: 0.92 });
   }
   pelvis(b, navy, { rough: 0.75, top: 0.99 });
   const hemY = P.hipY - 0.29 * (P.hipY - P.ankleY) + 0.035;

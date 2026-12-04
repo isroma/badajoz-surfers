@@ -208,10 +208,10 @@ const COLOR = /* glsl */ `
     if (tU.y < 0.0) tU = -tU;
     float wPx = max(length(gdx), length(gdy)) + 1e-4;
     diffuseColor.rgb *= gPattern(floor(-vPat / 1000.0 + 0.5), vec2(dot(vGW, tA), dot(vGW, tU)), tA, tU, wPx);
-  } else if (gUp > 0.9) {
+  } else if (gUp > 0.9 && vPat < 400.0) {
 #ifdef ART_SLABS
     if (gNear(gcn, RUNNABLE_C, 0.03) + gNear(gcn, PAVEMENT_C, 0.035) + gNear(gcn, ROAD_C, 0.03) + gNear(gcn, ROAD_OFF_C, 0.03) > 0.5) {
-      gf = gSlabs(vGW.xz, gPx);
+      gf = gPaving(vGW.xz, 1.25, 0.6, 0.12, 0.045, 0.1, gPx);
     } else
 #endif
     if (gNear(gcn, RUNNABLE_C, 0.03) > 0.5) {

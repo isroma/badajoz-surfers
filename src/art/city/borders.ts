@@ -21,7 +21,7 @@
 import * as THREE from "three";
 import { ART, PAL } from "../palette";
 import type { Bag, TS } from "./bag";
-import { paintMaterial, signMaterial, signSlot } from "./cmats";
+import { decalMaterial, flatMaterial, paintMaterial, signMaterial, signSlot } from "./cmats";
 import type { CityCtx } from "./context";
 import { inRingFootprint } from "./roundabouts";
 import { buildLaneCrossings, onCrossing } from "./crossings";
@@ -51,13 +51,13 @@ const FOLD = 0.45;
 const DASH = ART === "actual" ? 4 : 10;
 const PERIOD = 10;
 const SEP_HALF = ART === "actual" ? 0.07 : 0.2;
-const SEP_Y = 0.095;
+const SEP_Y = ART === "actual" ? 0.095 : 0.02;
 /** No band closer than this to a wall (it would show through the facade). */
 const WALL_GAP = 0.05;
 
 const WHITE = new THREE.Color(PAL.white);
 // (the postcard draft: strips of grass along and between the lanes, no chevrons, no painted lines)
-const GRASS_STRIP = new THREE.Color(0x5f9a45);
+const GRASS_STRIP = new THREE.Color(0x7fae55);
 export const BAND_YELLOW = ART === "actual" ? new THREE.Color(PAL.sun) : GRASS_STRIP;
 export const BAND_INK = ART === "actual" ? new THREE.Color(PAL.ink) : GRASS_STRIP;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -88,12 +88,98 @@ export function chevronAt(a: number, v: number): number {
   return a + (TILE - CHEV_RUN - CHEV_STROKE) / 2 + CHEV_RUN * (v <= FOLD ? v / FOLD : (1 - v) / (1 - FOLD));
 }
 
+/** The postcard draft's ground: no pattern from the paving shader on these faces (their uv says so). */
+const PLAIN: [number, number] = [500, 0];
+const SLAB_TONES = [0xe9dfcd, 0xe2d6c1, 0xefe6d6, 0xdccfb9, 0xe6dac6, 0xe0d0bc].map((h) => new THREE.Color(h));
+const JOINT = new THREE.Color(0x8f7f66);
+const KERB_TOP = new THREE.Color(0xdcc9a2);
+const KERB_SIDE = new THREE.Color(0xc2ad84);
+const hash1 = (n: number, k: number): number => {
+  const x = Math.sin(n * 127.1 + k * 311.7) * 43758.5453;
+  return x - Math.floor(x);
+};
+/** Slab n of a lane begins here (m along the lap): 1.5 m apart, each joint moved a little. */
+const slabStart = (n: number, lane: number): number => n * 1.5 + (hash1(n, lane) - 0.5) * 0.5;
+
+/**
+ * The postcard draft's lanes (`?look=postal`): each lane a row of real stone slabs, every one its
+ * own quad a few centimetres proud of the street and its own tone, with dark joints between them,
+ * laid along the lane so they turn with it; and a row of chunky kerb stones along both outer edges
+ * in place of the chevron bands.
+ */
+function postalGround(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: number, edge: (s: number, side: 1 | -1) => number, wallAt: (s: number, side: 1 | -1) => number): void {
+  const tr = ctx.track;
+  const lit = bag.acc(flatMaterial());
+  const under = bag.acc(decalMaterial(6));
+  // (slabs lie on their bed: drawn over it by a stronger polygon offset, at any distance)
+  const top = bag.acc(decalMaterial(8));
+  const quad = (acc: typeof lit, A: THREE.Vector3, B: THREE.Vector3, C: THREE.Vector3, D: THREE.Vector3, c: THREE.Color): void => {
+    const n = new THREE.Vector3().subVectors(B, A).cross(new THREE.Vector3().subVectors(D, A)).normalize();
+    if (n.y < 0) n.negate();
+    acc.quad(A, B, C, D, PLAIN, PLAIN, PLAIN, PLAIN, c, c, c, c, n);
+  };
+  const both = (A: THREE.Vector3, B: THREE.Vector3, C: THREE.Vector3, D: THREE.Vector3, c: THREE.Color): void => {
+    const n = new THREE.Vector3().subVectors(B, A).cross(new THREE.Vector3().subVectors(D, A)).normalize();
+    lit.quad(A, B, C, D, PLAIN, PLAIN, PLAIN, PLAIN, c, c, c, c, n);
+    lit.quad(D, C, B, A, PLAIN, PLAIN, PLAIN, PLAIN, c, c, c, c, n.clone().negate());
+  };
+  const GAP = 0.035, TOP = 0.02, STRIP = 0.2;
+  for (let k = 0; k < 3; k++) {
+    const lo = (s: number): number => laneOffsetAt(tr, k, s) - laneWidthAt(tr, k, s) / 2 + (k === 0 ? 0.04 : STRIP);
+    const hi = (s: number): number => laneOffsetAt(tr, k, s) + laneWidthAt(tr, k, s) / 2 - (k === 2 ? 0.04 : STRIP);
+    for (let n = Math.floor(s0 / 1.5) - 1; slabStart(n, k) < s1; n++) {
+      const a = slabStart(n, k), b = slabStart(n + 1, k);
+      const mid = (a + b) / 2;
+      // a slab belongs to the chunk its middle is in; none on a zebra (crossings.ts paints there)
+      if (mid < s0 || mid >= s1) continue;
+      if (onCrossing(ctx, mid, (lo(mid) + hi(mid)) / 2)) continue;
+      // the dark bed the joints show
+      quad(under, ts.p(a, lo(a), 0.01), ts.p(a, hi(a), 0.01), ts.p(b, hi(b), 0.01), ts.p(b, lo(b), 0.01), JOINT);
+      // one slab across the lane, or two side by side
+      const cut = hash1(n, k + 9) < 0.45 ? 0.35 + hash1(n, k + 5) * 0.3 : -1;
+      const spans: [number, number][] = cut < 0 ? [[0, 1]] : [[0, cut], [cut, 1]];
+      spans.forEach(([u0, u1], j) => {
+        const l = (s: number, u: number, d: number): number => lo(s) + (hi(s) - lo(s)) * u + d;
+        const A = ts.p(a + GAP, l(a, u0, GAP), TOP), B = ts.p(a + GAP, l(a, u1, -GAP), TOP);
+        const C = ts.p(b - GAP, l(b, u1, -GAP), TOP), D = ts.p(b - GAP, l(b, u0, GAP), TOP);
+        const tone = SLAB_TONES[Math.floor(hash1(n * 3 + j, k + 2) * SLAB_TONES.length)]!;
+        quad(top, A, B, C, D, tone);
+      });
+    }
+  }
+  // kerb stones: one every 2.3 m along both outer edges
+  for (let n = Math.floor(s0 / 2.3); n * 2.3 < s1; n++) {
+    const a = n * 2.3 + 0.12, b = a + 2.06;
+    if ((a + b) / 2 < s0 || (a + b) / 2 >= s1) continue;
+    if (tr.sectionAt((a + b) / 2).bridge) continue; // (a bridge has its own parapets)
+    for (const side of [1, -1] as const) {
+      const lat = (s: number, d: number): number => {
+        const w = wallAt(s, side) - side * WALL_GAP;
+        const x = edge(s, side) + side * d;
+        return side > 0 ? Math.min(x, w) : Math.max(x, w);
+      };
+      if (Math.abs(lat(a, 0.5) - lat(a, 0.06)) < 0.2 || Math.abs(lat(b, 0.5) - lat(b, 0.06)) < 0.2) continue; // (no room before the wall)
+      if (onCrossing(ctx, (a + b) / 2, edge((a + b) / 2, side) - side * 0.5)) continue;
+      const H = 0.3;
+      const p = (s: number, d: number, y: number): THREE.Vector3 => ts.p(s, lat(s, d), y);
+      const i0 = p(a, 0.06, H), i1 = p(b, 0.06, H), o0 = p(a, 0.5, H), o1 = p(b, 0.5, H);
+      const gi0 = p(a, 0.06, 0), gi1 = p(b, 0.06, 0), go0 = p(a, 0.5, 0), go1 = p(b, 0.5, 0);
+      both(i0, o0, o1, i1, KERB_TOP);
+      both(gi0, i0, i1, gi1, KERB_SIDE);
+      both(go0, o0, o1, go1, KERB_SIDE);
+      both(gi0, go0, o0, i0, KERB_SIDE);
+      both(gi1, go1, o1, i1, KERB_SIDE);
+    }
+  }
+}
+
 export function buildBorders(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: number): void {
   const tr = ctx.track;
   const L = tr.lapLength;
   const uv = bandUv();
   const band = bag.acc(signMaterial(true));
-  const paint = bag.acc(paintMaterial());
+  // (the postcard draft's grass strips lie over the slabs' bed on every surface, decks included)
+  const paint = bag.acc(ART === "actual" ? paintMaterial() : decalMaterial(7));
   const wallAt = (s: number, side: 1 | -1): number => {
     const i = Math.min(tr.walls.left.length - 1, Math.max(0, Math.floor(((s % L) + L) % L)));
     return side > 0 ? tr.walls.right[i]! : tr.walls.left[i]!;
@@ -103,9 +189,10 @@ export function buildBorders(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: num
     const k = side > 0 ? 2 : 0;
     return laneOffsetAt(tr, k, s) + (side * laneWidthAt(tr, k, s)) / 2;
   };
+  if (ART !== "actual") postalGround(ctx, bag, ts, s0, s1, edge, wallAt);
   // --- edge bands: one tile per TILE m, aligned to the lap's s --------------------------------
   const first = Math.floor(s0 / TILE) * TILE;
-  for (let a = first; a < s1 - 1e-6; a += TILE) {
+  for (let a = first; ART === "actual" && a < s1 - 1e-6; a += TILE) {
     const b = a + TILE;
     for (const side of [1, -1] as const) {
       const e0 = edge(a, side);

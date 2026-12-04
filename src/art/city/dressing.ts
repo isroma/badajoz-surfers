@@ -200,13 +200,13 @@ export function allTrees(ctx: CityCtx, ground: GroundLayer): TreeSpec[] {
       const zone = ctx.track.zoneAt(s).id;
       ctx.track.frameAt(s, f);
       for (const side of [-1, 1] as const) {
-        const lat = side < 0 ? lay.left - 1.5 : lay.right + 1.5;
+        const lat = side < 0 ? lay.left - 3.2 : lay.right + 3.2;
         const x = f.x + f.nx * lat;
         const z = f.z + f.nz * lat;
         const seed = hash01(Math.round(s), side + 7);
         const drawn = ctx.surfaceAt(x, z);
         const old = zone === "casco-antiguo" || zone === "alcazaba-palmas";
-        out.push({ x, z, y: Number.isFinite(drawn) ? drawn + 0.02 : ground.heightAt(x, z), h: old ? 4 + seed : 8 + seed * 3, r: old ? 1.6 : 3, sp: old ? "orange" : seed < 0.7 ? "palm" : "washingtonia", seed, chunk: ctx.chunkOf(s) });
+        out.push({ x, z, y: Number.isFinite(drawn) ? drawn + 0.02 : ground.heightAt(x, z), h: old ? 4 + seed : 6.5 + seed * 2, r: old ? 1.6 : 3, sp: old ? "orange" : seed < 0.7 ? "palm" : "washingtonia", seed, chunk: ctx.chunkOf(s) });
       }
     }
   }

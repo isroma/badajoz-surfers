@@ -24,6 +24,7 @@ export interface TreeSpec {
   chunk: number;
 }
 
+const PALM_TRUNK = new THREE.Color(0xa67c52);
 const ICO = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
 /** Rounder crowns (80 faces) for the trees along the route, the ones seen up close. */
 const ICO_FINE = new THREE.IcosahedronGeometry(1, 1).toNonIndexed();
@@ -191,8 +192,9 @@ export function emitTree(acc: Acc, t: TreeSpec, detail: boolean): void {
       const km = kitModel(t.sp === "palm" ? (t.seed < 0.5 ? "nature-kit/tree_palmDetailedTall" : "nature-kit/tree_palmDetailedShort") : "nature-kit/tree_palmTall");
       if (km) {
         const k = Math.min(H, 8.5) / km.size.y;
-        const m4 = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), spin), new THREE.Vector3(k * 0.6, k, k * 0.6));
-        for (const part of km.parts) emitGeo(acc, part.geometry, m4, part.color, 0, 0.5, ph);
+        const m4 = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), spin), new THREE.Vector3(k * 0.7, k, k * 0.7));
+        // (the kit's fronds are turquoise: ours take the palette's greens, the trunk a warm brown)
+        for (const part of km.parts) emitGeo(acc, part.geometry, m4, part.color.g > part.color.r ? crown : PALM_TRUNK, 0, 0.5, ph);
         break;
       }
       const tw = t.sp === "palm" ? 0.32 : 0.22;
