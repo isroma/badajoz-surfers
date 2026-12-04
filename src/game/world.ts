@@ -16,6 +16,7 @@
  * light glows share two materials, and everything is prewarmed while the loading screen shows.
  */
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   OBSTACLE_DEFS,
   type OutfitId,
@@ -272,26 +273,55 @@ function glowSprite(color: number): THREE.Sprite {
 
 let triangleGeometry: THREE.BufferGeometry | null = null;
 let triangleMaterial: THREE.MeshLambertMaterial | null = null;
-/** A small red warning triangle (engine prop for broken-down cars). */
+/** Metres between a broken-down vehicle and its warning triangle (on the runner's side, #47). */
+const TRIANGLE_GAP = 3.5;
+/**
+ * The warning triangle (engine prop for broken-down vehicles): a red reflective rim round a pale
+ * face, upright on its little foot on the road (leaning back a touch, as they stand). One mesh.
+ */
 function warningTriangle(): THREE.Object3D {
   if (!triangleGeometry || !triangleMaterial) {
-    const shape = new THREE.Shape();
-    shape.moveTo(-0.22, 0);
-    shape.lineTo(0.22, 0);
-    shape.lineTo(0, 0.38);
-    shape.lineTo(-0.22, 0);
+    const tri = (w: number, y0: number, h: number): THREE.Shape => {
+      const s = new THREE.Shape();
+      s.moveTo(-w, y0);
+      s.lineTo(w, y0);
+      s.lineTo(0, y0 + h);
+      s.lineTo(-w, y0);
+      return s;
+    };
+    const rim = tri(0.25, 0.05, 0.44);
     const hole = new THREE.Path();
-    hole.moveTo(-0.13, 0.05);
-    hole.lineTo(0, 0.28);
-    hole.lineTo(0.13, 0.05);
-    hole.lineTo(-0.13, 0.05);
-    shape.holes.push(hole);
-    triangleGeometry = new THREE.ShapeGeometry(shape);
-    triangleMaterial = new THREE.MeshLambertMaterial({ color: 0xe8261c, emissive: 0x551010, side: THREE.DoubleSide });
+    hole.moveTo(-0.15, 0.11);
+    hole.lineTo(0, 0.37);
+    hole.lineTo(0.15, 0.11);
+    hole.lineTo(-0.15, 0.11);
+    rim.holes.push(hole);
+    const paint = (g: THREE.BufferGeometry, colour: number): THREE.BufferGeometry => {
+      const c = new THREE.Color(colour);
+      const n = g.getAttribute("position").count;
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+      g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      g.deleteAttribute("uv");
+      return g.index ? g.toNonIndexed() : g;
+    };
+    const parts = [
+      paint(new THREE.ExtrudeGeometry(rim, { depth: 0.025, bevelEnabled: false }), 0xe0201a),
+      paint(new THREE.ShapeGeometry(tri(0.15, 0.11, 0.26)).translate(0, 0, 0.012), 0xf4efe6),
+      // the folding foot: a dark bar along the road and a strut to the back of the frame
+      paint(new THREE.BoxGeometry(0.42, 0.04, 0.22).translate(0, 0.02, -0.05), 0x2a2c30),
+      paint(new THREE.BoxGeometry(0.03, 0.03, 0.22).rotateX(-0.75).translate(0, 0.1, -0.08), 0x2a2c30),
+    ];
+    triangleGeometry = mergeGeometries(parts, false) ?? parts[0] ?? new THREE.BufferGeometry();
+    triangleGeometry.computeVertexNormals();
+    triangleMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3a0a08, side: THREE.DoubleSide });
   }
   const g = new THREE.Group();
   const tri = new THREE.Mesh(triangleGeometry, triangleMaterial);
-  tri.rotation.x = -0.25;
+  tri.castShadow = true;
+  tri.rotation.x = -0.12;
+  // drawn a little over real size (a 45 cm side) so it reads from the chase camera
+  tri.scale.setScalar(1.25);
   g.add(tri);
   return g;
 }
@@ -936,18 +966,25 @@ export class World {
         obj.add(g);
         view.glows.push(g);
       }
-    } else if (spawn.role === "broken") {
-      // Hazard lights at the rear (+Z for a parked car) and a warning triangle behind it, unless
-      // the art's broken-down look already draws one.
-      for (const sx of [-1, 1]) {
-        const g = glowSprite(0xffa020);
-        g.position.set(sx * (def.width / 2 - 0.15), 0.95, half + 0.1);
-        obj.add(g);
-        view.glows.push(g);
-      }
-      if (variant !== "broken") {
+    } else if (spawn.role === "broken" && spawn.k === 0) {
+      // (its hazard lights blink in the art, #47.) The warning triangle stands on the road
+      // TRIANGLE_GAP short of the vehicle on the side the runner comes from, so it is met first:
+      // behind a vehicle facing away (its traffic comes up behind it, as the law places it), in
+      // front of one facing the runner (on a two-way road the second triangle goes ahead). It is
+      // decoration: no collision, so the lane's fairness is the vehicle's alone; off the lane's
+      // middle, and left out where another obstacle stands on that spot.
+      const towards = spawn.flipped ? -1 : 1;
+      const at = spawn.d - half - TRIANGLE_GAP;
+      const clash = [...this.obstacles.values()].some((o) => {
+        if (o.spawn.lane !== spawn.lane || o.spawn.k !== 0) return false;
+        const h = OBSTACLE_DEFS[o.spawn.kind].length / 2;
+        return Math.abs(o.spawn.d - at) < h + 0.6;
+      });
+      if (!clash) {
         const tri = warningTriangle();
-        tri.position.set(0.75, 0, half + 3);
+        tri.position.set(0.55 * towards, 0, towards * (half + TRIANGLE_GAP));
+        // face the runner (local +Z faces them unless the vehicle is turned towards them)
+        tri.rotation.y = towards > 0 ? 0 : Math.PI;
         obj.add(tri);
         view.triangle = tri;
       }
