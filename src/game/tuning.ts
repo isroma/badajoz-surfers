@@ -189,7 +189,7 @@ export const MAGNET_RADIUS = 6;
  * ahead of the runner and a little to its right (metres ahead of, to the right of and above the
  * feet, as the art holds it), taken when they get within `swallow` of it.
  */
-export const VACUUM_PULL = { ahead: 1.95, side: 0.55, up: 0.12, swallow: 0.25 } as const;
+export const VACUUM_PULL = { ahead: 1.85, side: 0.78, up: 0.12, swallow: 0.25 } as const;
 
 // Stork flight ("ciguena").
 export const FLIGHT_SPEED_FACTOR = 1.15;

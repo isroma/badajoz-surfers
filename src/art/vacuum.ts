@@ -15,7 +15,7 @@ const CUP = 0xb9dbe8;
 const GOLD = 0xffc93a;
 
 /** The nozzle's mouth relative to the crossbar (metres, -Z forward). */
-export const VACUUM_MOUTH = [0, -0.84, -1.6] as const;
+export const VACUUM_MOUTH = [0, -0.835, -1.63] as const;
 
 /** A point `t` (0..1) of the way from a to b. */
 const at = (a: readonly number[], b: readonly number[], t: number): [number, number, number] => [
@@ -31,17 +31,17 @@ export function buildVacuum(b: Builder, mat: THREE.Material): void {
   b.beam([0, 0, 0], top, 0.04, DARK, mat, 6);
   // motor (red, a dark vent cap behind), the see-through dust cup with bellotas, a red collar
   b.beam(at(top, end, -0.02), at(top, end, 0.03), 0.06, DARK, mat, 10);
-  b.beam(at(top, end, 0.03), at(top, end, 0.14), 0.075, RED, mat, 10);
-  b.beam(at(top, end, 0.14), at(top, end, 0.25), 0.072, CUP, mat, 10);
-  b.beam(at(top, end, 0.25), at(top, end, 0.28), 0.08, RED, mat, 10);
+  b.beam(at(top, end, 0.03), at(top, end, 0.14), 0.095, RED, mat, 10);
+  b.beam(at(top, end, 0.14), at(top, end, 0.25), 0.09, CUP, mat, 10);
+  b.beam(at(top, end, 0.25), at(top, end, 0.28), 0.1, RED, mat, 10);
   for (const [t, dx, r] of [[0.17, -0.035, 0.026], [0.21, 0.03, 0.028], [0.23, -0.01, 0.024]] as const) {
     const p = at(top, end, t);
     b.add(T.sphere(6, 4), xf(p[0] + dx, p[1] - 0.04, p[2], r, r * 1.2, r), GOLD, mat);
   }
   // the long wand down to the floor nozzle
-  b.beam(at(top, end, 0.28), end, 0.022, GREY, mat, 8);
+  b.beam(at(top, end, 0.28), end, 0.03, GREY, mat, 8);
   // floor nozzle: flat and wide just off the street, red stripe, dark mouth facing forward
-  b.add(T.box, xf(0, -0.84, -1.53, 0.36, 0.07, 0.15), DARK, mat);
-  b.add(T.box, xf(0, -0.81, -1.53, 0.37, 0.02, 0.155), RED, mat);
-  b.add(T.box, xf(0, -0.845, -1.607, 0.3, 0.045, 0.01), 0x0d0e10, mat);
+  b.add(T.box, xf(0, -0.83, -1.53, 0.5, 0.09, 0.19), DARK, mat);
+  b.add(T.box, xf(0, -0.79, -1.53, 0.51, 0.025, 0.195), RED, mat);
+  b.add(T.box, xf(0, -0.835, -1.627, 0.42, 0.055, 0.01), 0x0d0e10, mat);
 }

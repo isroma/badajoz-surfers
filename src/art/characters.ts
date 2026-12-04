@@ -385,7 +385,7 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
     vacuum.position.addVectors(pl, pr).multiplyScalar(0.5);
     // level, pointing ahead and a little to the right: straight ahead, the chase camera would see
     // the wand and nozzle only through the runner's body
-    vacuum.rotation.set(0, -0.36, Math.atan2(pr.y - pl.y, pr.x - pl.x) * 0.25);
+    vacuum.rotation.set(0, -0.5, Math.atan2(pr.y - pl.y, pr.x - pl.x) * 0.25);
     if (suck) suck.position.z = VACUUM_MOUTH[2] + ((time * 2.4) % 1) * 0.12;
   }
 
