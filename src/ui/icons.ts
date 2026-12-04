@@ -11,12 +11,22 @@ export const ICON_BELLOTA = wrap(`
   <path d="M14 29 C14 45 23 56 32 60 C41 56 50 45 50 29 Z" fill="#FFC53D"/>
   <path d="M9 29 C9 19 19 12 32 12 C45 12 55 19 55 29 C55 32 53 34 50 34 L14 34 C11 34 9 32 9 29 Z" fill="#9A7B5F"/>`);
 
+/**
+ * The vacuum cleaner (the "iman" power-up keeps its id; #47): a red handheld vacuum with its
+ * handle, a clear dust cup with a bellota in it, the wand down to the nozzle and the suction.
+ */
 export const ICON_IMAN = wrap(`
-  <path d="M17 10 V33 a15 15 0 0 0 30 0 V10" fill="none" stroke="${INK}" stroke-width="20" stroke-linecap="butt"/>
-  <path d="M17 12 V33 a15 15 0 0 0 30 0 V12" fill="none" stroke="#E8423A" stroke-width="13" stroke-linecap="butt"/>
-  <path d="M13 26 V33 a19 19 0 0 0 9 16" fill="none" stroke="#FF8A7A" stroke-width="3"/>
-  <rect x="9.5" y="5" width="15" height="11" rx="2" fill="#E8EEF5" stroke="${INK}" stroke-width="3.5"/>
-  <rect x="39.5" y="5" width="15" height="11" rx="2" fill="#E8EEF5" stroke="${INK}" stroke-width="3.5"/>`);
+  <path d="M10 22 C10 10 30 8 32 18" fill="none" stroke="${INK}" stroke-width="5"/>
+  <path d="M44 47 L52 55" stroke="${INK}" stroke-width="9"/>
+  <path d="M44 47 L52 55" stroke="#B8C0CA" stroke-width="4.5"/>
+  <rect x="6" y="18" width="24" height="17" rx="8" fill="#E8423A" stroke="${INK}" stroke-width="3.5"/>
+  <path d="M28 19 L40 22 C44 23 46 27 46 31 C46 35 44 38 40 39 L28 36 Z" fill="#CDEBF5" stroke="${INK}" stroke-width="3.5"/>
+  <path d="M34 26 C34 23 36 22 38 22 C40 22 42 23 42 26 Z" fill="#9A7B5F"/>
+  <path d="M35 26 C35 30 37 32 38 33 C39 32 41 30 41 26 Z" fill="#FFC53D"/>
+  <path d="M41 36 L46 46" stroke="${INK}" stroke-width="9"/>
+  <path d="M41 36 L46 46" stroke="#B8C0CA" stroke-width="4.5"/>
+  <rect x="42" y="52" width="20" height="8" rx="2.5" transform="rotate(-35 52 56)" fill="#3A3A48" stroke="${INK}" stroke-width="3"/>
+  <path d="M58 40 C61 43 62 46 61 49 M53 36 C57 38 59 41 59 44" fill="none" stroke="#7CC6F2" stroke-width="2.8"/>`);
 
 export const ICON_ZAPATILLAS = wrap(`
   <path d="M4 22 H16 M2 30 H12 M6 38 H14" stroke="#FFF4DC" stroke-width="3.5"/>

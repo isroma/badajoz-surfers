@@ -503,6 +503,20 @@ function carried(o: Float32Array, c: ClipCtx): void {
   face(o, "lookY", -0.85);
 }
 
+/** The arm bones the held vacuum takes over (both arms, clavicle to hand). */
+export const ARM_BONES: readonly number[] = [B.clavL, B.armL, B.foreL, B.handL, B.clavR, B.armR, B.foreR, B.handR];
+
+/**
+ * Both hands on the vacuum's crossbar (#47, the "iman" power-up): upper arms forward and in,
+ * elbows bent, hands together in front of the belly; the arms bob a touch with the stride so the
+ * hold is not rigid. Writes the ARM_BONES channels only.
+ */
+export function holdArms(o: Float32Array, c: ClipCtx): void {
+  const bob = Math.sin(c.phase * 2) * 0.03 * Math.min(1, c.speed / 8);
+  for (const side of SIDES) arm(o, side, HOLD.sw + bob, HOLD.ab, HOLD.tw, HOLD.el - bob, 0, HOLD.fwd, HOLD.wf, HOLD.wx);
+}
+export const HOLD = { sw: 0.5, ab: -0.08, tw: 0.12, el: 1.1, fwd: 0.08, wf: 0.1, wx: 0 };
+
 export function evalClip(clip: Clip, c: ClipCtx, o: Float32Array): void {
   reset(o);
   switch (clip) {

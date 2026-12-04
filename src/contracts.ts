@@ -151,7 +151,8 @@ export interface PowerupInfo {
 }
 
 export const POWERUPS: Readonly<Record<PowerupKind, PowerupInfo>> = {
-  iman: { kind: "iman", name: "Imán", description: "Atrae las bellotas cercanas", baseDuration: 10 },
+  // (the kind keeps its old id, "iman", so save data and upgrades carry over: it is a vacuum cleaner)
+  iman: { kind: "iman", name: "Aspiradora", description: "Aspira las bellotas cercanas", baseDuration: 10 },
   zapatillas: { kind: "zapatillas", name: "Zapatillas", description: "Saltos enormes: súbete a furgonetas y autobuses", baseDuration: 10 },
   jamon: { kind: "jamon", name: "Jamón ibérico", description: "Puntuación doble", baseDuration: 12 },
   // (the kind keeps its old id, "patinete", so save data and upgrades carry over: it is a BiBa bike)
@@ -215,6 +216,12 @@ export interface Actor {
    * above them; while carried the runner dangles (legs swinging) whatever `anim` says.
    */
   setCarried?(carried: boolean): void;
+  /**
+   * Runner only: hold the "iman" power-up (the vacuum cleaner, #47) in both hands in front, nozzle
+   * forward, the suction streaming into it; the arms keep the hold whatever `anim` says (except
+   * while carried and at the end of a run).
+   */
+  setVacuum?(on: boolean): void;
 }
 
 export interface PickupMesh {
