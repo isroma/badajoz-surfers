@@ -1191,7 +1191,10 @@ export class World {
         segmentHitsBox(camera.x, camera.y, camera.z, chest.x, chest.y, chest.z, x0 + 0.15, x1 - 0.15, def.yMin, def.yMax - 0.05, z0 + 0.15, z1 - 0.15);
       // Beside the lens (a van on the inner lane of a bend): fades too, not only on the boom line.
       const beside = def.yMax > 1 && camera.z > z0 - 2 && camera.z < z1 + 2 ? sideFade(dist) : 1;
-      this.applyFade(obj, view.fade, Math.min(fadeTarget(dist, blocks), beside), dt);
+      // What the camera looks over (a car beside the lane, the bus roof under the runner's feet)
+      // stays solid: a see-through slab across the screen reads worse than the thing itself.
+      const lookedOver = !blocks && (standingOn || def.yMax < camera.y - 0.25);
+      this.applyFade(obj, view.fade, lookedOver ? 1 : Math.min(fadeTarget(dist, blocks), beside), dt);
       obj.visible = view.fade.alpha > 0.02;
     }
     for (const [id, view] of this.obstacles) {
