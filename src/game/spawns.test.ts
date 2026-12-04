@@ -115,3 +115,12 @@ describe("jumping over a pickup takes it (#47)", () => {
     }
   });
 });
+
+describe("giving way at a zebra", () => {
+  it("a vehicle waiting for someone to cross shows no hazard lamps; every other stopped one still does", () => {
+    expect(obstacleVariant({ kind: "coche", k: 0, role: "lights" }, true)).toBeUndefined();
+    expect(obstacleVariant({ kind: "coche", k: 0, role: "lights" })).toBe("hazard");
+    expect(obstacleVariant({ kind: "coche", k: 0, role: "broken" }, true)).toBe("broken");
+    expect(obstacleVariant({ kind: "furgoneta", k: 0, role: "parked" }, true)).toBe("hazard");
+  });
+});

@@ -66,6 +66,8 @@ export interface GroundLayer {
   group: THREE.Group;
   /** Terrain height after the corridor/river shaping (what the player sees). */
   heightAt(x: number, z: number): number;
+  /** What the ground is at a point: 0 urban plot, 1 lawn, 2 water, 3 square, 4 field, 5 scrub, 6 wood, 7 bank, 8 sand. */
+  kindAt(x: number, z: number): number;
   river: AreaIndex;
   green: AreaIndex;
   /** Points on the river banks and islands for riverside vegetation (reeds, tamarisks, poplars). */
@@ -433,7 +435,12 @@ export function buildGround(ctx: CityCtx): GroundLayer {
   }
   const wm = wacc.mesh(waterMaterial(), "water");
   if (wm) group.add(wm);
-  return { group, heightAt, river, green, riparian };
+  const kindAt = (x: number, z: number): number => {
+    const ix = Math.min(nx - 1, Math.max(0, Math.round((x - x0) / STEP)));
+    const iz = Math.min(nz - 1, Math.max(0, Math.round((z - z0) / STEP)));
+    return kind[iz * nx + ix] ?? 0;
+  };
+  return { group, heightAt, kindAt, river, green, riparian };
 }
 
 /** Distance (m) from (x, z) to the rivers' outline, or `reach` when it is farther than that. */
