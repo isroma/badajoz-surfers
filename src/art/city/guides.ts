@@ -11,7 +11,7 @@ import { flatMaterial, signMaterial, signSlot } from "./cmats";
 import type { CityCtx } from "./context";
 import { onAnyCarriageway } from "./roundabouts";
 import { junctionRingAt } from "./junctions";
-import { inThrough } from "./mouths";
+import { CAR, inThrough } from "./mouths";
 
 export function chevronDraw(dir: "left" | "right"): (ctx: CanvasRenderingContext2D, w: number, h: number) => void {
   return (ctx, w, h) => {
@@ -107,6 +107,8 @@ export function buildGuides(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: numb
     if (j.s < s0 || j.s >= s1) continue;
     // (a main road crossing a pedestrian stretch stays open: the lanes cross it on a zebra)
     if (inThrough(ctx, j.s)) continue;
+    // (only streets cars use are closed: a footway or a plaza opening needs no barrier, e.g. at a café terrace)
+    if (!CAR.has(j.highway) && j.highway !== "living_street" && j.highway !== "service") continue;
     const lay = ctx.wideLayout(j.s);
     const f = ts.f(j.s);
     // branch direction from its compass bearing (clockwise from north; north = -Z)
