@@ -34,6 +34,10 @@ export interface Look {
   vignette: number;
   grain: number;
   tilt: number;
+  /** Soft contact shade from depth: strength 0..1, reach (m), the tint it multiplies by where full. */
+  ao: number;
+  aoRadius: number;
+  aoTint: [number, number, number];
   /** Sun: elevation in degrees (null keeps the scene's) and a colour multiplier. */
   sunElevation: number | null;
   sunTint: [number, number, number];
@@ -47,6 +51,7 @@ const BASE: Look = {
   poster: 0, halftone: 0,
   hazeLow: [1, 1, 1], hazeHigh: [1, 1, 1], hazeDensity: 0, hazeStart: 0, hazeMax: 0, hazeSky: 0,
   vignette: 0, grain: 0, tilt: 0,
+  ao: 0, aoRadius: 1.5, aoTint: [1, 1, 1],
   sunElevation: null, sunTint: [1, 1, 1],
 };
 
@@ -102,6 +107,7 @@ export const LOOKS: Record<string, Look> = {
     sat: 1.12, contrast: 1.12, lift: 0.0,
     shadowTint: [0.66, 0.8, 1.12], lightTint: [1.06, 1.02, 0.94],
     hazeLow: [0.82, 0.9, 1.0], hazeHigh: [0.7, 0.84, 1.0], hazeDensity: 0.0022, hazeStart: 60, hazeMax: 0.45, hazeSky: 0,
+    ao: 1, aoRadius: 1.8, aoTint: [0.42, 0.5, 0.72],
     sunElevation: 40, sunTint: [1.12, 1.03, 0.9],
   },
 };

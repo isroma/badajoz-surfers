@@ -57,6 +57,10 @@ uniform float uHazeSky;
 uniform float uVignette;
 uniform float uGrain;
 uniform float uTilt;
+uniform float uAO;
+uniform float uAORadius;
+uniform vec3 uAOTint;
+uniform vec2 uProj;
 varying vec2 vUv;
 
 float hash21(vec2 p) {
@@ -78,6 +82,39 @@ float silhouette(float a, float c, float b, float slope) {
   return jump - 7.0 * slope;
 }
 
+// View-space position of the pixel at uv, from the depth texture.
+vec3 viewPos(vec2 uv) {
+  ivec2 hi = textureSize(tDepth, 0) - 1;
+  float d = 1.0 / invZ(clamp(ivec2(uv * vec2(hi + 1)), ivec2(0), hi));
+  return vec3((uv * 2.0 - 1.0) * uProj * d, -d);
+}
+
+// Soft contact shade from depth alone (look): how much of the hemisphere over the pixel's surface,
+// within uAORadius metres, is filled by nearby geometry. The bounced-light softness of a rendered
+// model: corners, the foot of every wall and prop, the underside of things.
+float contactShade() {
+  vec3 P = viewPos(vUv);
+  float dist = -P.z;
+  if (dist > 220.0) return 0.0;
+  vec2 px = 1.0 / vec2(textureSize(tDepth, 0));
+  vec3 Pr = viewPos(vUv + vec2(px.x, 0.0)), Pl = viewPos(vUv - vec2(px.x, 0.0));
+  vec3 Pu = viewPos(vUv + vec2(0.0, px.y)), Pd = viewPos(vUv - vec2(0.0, px.y));
+  vec3 dx = abs(Pr.z - P.z) < abs(P.z - Pl.z) ? Pr - P : P - Pl;
+  vec3 dy = abs(Pu.z - P.z) < abs(P.z - Pd.z) ? Pu - P : P - Pd;
+  vec3 N = normalize(cross(dx, dy));
+  float rot = hash21(gl_FragCoord.xy) * 6.2832;
+  float occ = 0.0;
+  for (int i = 0; i < 20; i++) {
+    float a = rot + float(i) * 2.39996;
+    float rr = sqrt((float(i) + 0.5) / 20.0);
+    vec2 off = vec2(cos(a), sin(a)) * rr * uAORadius / (dist * uProj) * 0.5;
+    vec3 v = viewPos(vUv + off) - P;
+    float l = length(v);
+    occ += max(0.0, dot(N, v) / (l + 1e-4) - 0.1) * (1.0 - smoothstep(uAORadius * 0.6, uAORadius * 1.8, l));
+  }
+  return clamp(occ / 20.0 * 2.6, 0.0, 1.0) * (1.0 - smoothstep(120.0, 220.0, dist));
+}
+
 vec3 srgb(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
 }
@@ -95,6 +132,7 @@ void main() {
     sum += texture2D(tColor, vUv + px * vec2(0.7, -0.7)).rgb + texture2D(tColor, vUv - px * vec2(0.7, -0.7)).rgb;
     col = sum / 10.0;
   }
+  if (uAO > 0.0 && texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).x < 0.99999) col *= mix(vec3(1.0), uAOTint, contactShade() * uAO);
   if (uLines > 0.0) {
     ivec2 p = ivec2(gl_FragCoord.xy);
     ivec2 hi = textureSize(tDepth, 0) - 1;
@@ -214,6 +252,10 @@ export class ToonPipeline implements RenderPipeline {
         uVignette: { value: 0 },
         uGrain: { value: 0 },
         uTilt: { value: 0 },
+        uAO: { value: 0 },
+        uAORadius: { value: 1.5 },
+        uAOTint: { value: new THREE.Vector3(0.5, 0.55, 0.7) },
+        uProj: { value: new THREE.Vector2(1, 1) },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -253,6 +295,9 @@ export class ToonPipeline implements RenderPipeline {
     set("uVignette", look.vignette);
     set("uGrain", look.grain);
     set("uTilt", look.tilt);
+    set("uAO", look.ao);
+    set("uAORadius", look.aoRadius);
+    set3("uAOTint", look.aoTint);
     this.applyEdges();
   }
 
@@ -382,6 +427,8 @@ export class ToonPipeline implements RenderPipeline {
     if (camera instanceof THREE.PerspectiveCamera) {
       if (u["uNear"]) u["uNear"].value = camera.near;
       if (u["uFar"]) u["uFar"].value = camera.far;
+      const t = Math.tan((camera.fov * Math.PI) / 360);
+      (u["uProj"]?.value as THREE.Vector2 | undefined)?.set(t * camera.aspect, t);
     }
     const sun = this.findSun(scene);
     // a draft look may lower and tint the sun for this frame (the scene's own values come back after)
