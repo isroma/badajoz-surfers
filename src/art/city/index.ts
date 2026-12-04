@@ -18,7 +18,7 @@ import { buildContext, CHUNK, standOnGround, type CityCtx } from "./context";
 import { drawnSurface } from "./surface";
 import { buildGround, type GroundLayer } from "./ground";
 import { buildRoadChunk, type EdgeSample } from "./road";
-import { animateSigns, prewarmReliefText } from "./relief";
+import { animateSigns, prewarmReliefText, setWindowDetail } from "./relief";
 import { buildGuides, prewarmGuideText } from "./guides";
 import { buildBorders, prewarmBorders } from "./borders";
 import { allCityMaterials, lightPoolMaterial, setPoolsAllowed } from "./cmats";
@@ -329,6 +329,7 @@ export function createCity(city: CityData, track: Track): CityInternals {
       AHEAD = [300, 260, 220, 180][level] ?? 300;
       NEAR_AHEAD = [160, 130, 100, 70][level] ?? 160;
       setPoolsAllowed(level < 2);
+      setWindowDetail(level < 3);
       lightPoolMaterial().visible = level < 2 && lastLap % 2 === 0;
     },
     async prewarm(renderer, camera, s = 0, lap = 1) {

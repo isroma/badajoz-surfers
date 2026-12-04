@@ -131,6 +131,22 @@ function cellOpening(i: number): { x0: number; y0: number; ww: number; hh: numbe
   };
 }
 
+/**
+ * The window drawn in one bay and floor of the sheet, for geometry that must sit on it (sills,
+ * balconies): its kind (0 window, 1 balcony door, 2 window with shutters) and its opening as
+ * fractions of the bay (x0..x1, left to right) and of the floor (y0..y1, up from the floor).
+ * Bay k of a wall step and floor f (0 = the lowest drawn with the sheet) show cell (k mod 4,
+ * 3 - f mod 4): the sheet repeats every 4 bays and 4 floors and its v runs up.
+ */
+export function windowCell(bay: number, floor: number): { kind: number; x0: number; x1: number; y0: number; y1: number } {
+  const i = (3 - (((floor % 4) + 4) % 4)) * 4 + (((bay % 4) + 4) % 4);
+  const W = SHEET / 4;
+  const { x0, y0, ww, hh } = cellOpening(i);
+  const cx = (i % 4) * W;
+  const cy = Math.floor(i / 4) * W;
+  return { kind: KIND[i] ?? 0, x0: (x0 - cx) / W, x1: (x0 + ww - cx) / W, y0: 1 - (y0 + hh - cy) / W, y1: 1 - (y0 - cy) / W };
+}
+
 /** A cell with no blind, lit at night in the warm tone: shop windows map their glass to it. */
 const SHOP_CELL = 15;
 

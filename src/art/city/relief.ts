@@ -10,8 +10,9 @@ import type { CityPoi } from "../../city/data";
 import { PAL } from "../palette";
 import { T, xf } from "../geom";
 import type { Bag } from "./bag";
-import { arcadeEdges, groundSteps, styleOf } from "./buildings";
-import { drawLabel, flatMaterial, glowMaterial, shopGlassUv, signMaterial, signSlot, windowsMaterial } from "./cmats";
+import { arcadeEdges, BAY, FLOOR_H, groundSteps, styleOf, wallTop, type BuildingStyle } from "./buildings";
+import { drawLabel, flatMaterial, glowMaterial, shopGlassUv, signMaterial, signSlot, windowCell, windowsMaterial } from "./cmats";
+import type { P2 } from "./geo";
 import { CLEARANCE, plausibleName, wallFeet, type CityCtx, type PreparedBuilding } from "./context";
 import { hash01 } from "./shared";
 import { onAnyCarriageway } from "./roundabouts";
@@ -104,6 +105,10 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
         const door = new THREE.Color(shop ? 0x4a3a30 : 0x5a3f2c);
         const win = new THREE.Color(0x46505a);
         const sill = new THREE.Color(PAL.white);
+        // door and window surrounds: albero in the old town, stone elsewhere; granite steps; iron bars
+        const surround = new THREE.Color(pb.typ === "casco" || pb.typ === "plazaAlta" ? PAL.albero : 0xe3d6bc);
+        const step = new THREE.Color(PAL.granite);
+        const bars = new THREE.Color(PAL.darkGrey);
         for (let k = 0; k < bays; k++) {
           const along = (k + 0.5) * bw;
           // each bay stands on the wall's own foot there
@@ -120,12 +125,26 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
             q(-hw, hw, 0.25, shopTop, 0.03, frame);
             if (hash01(pb.index * 29 + k, 13) < 0.3) q(-0.5, 0.5, 0.0, shopTop - 0.55, 0.05, door);
             else glass(-hw + 0.12, hw - 0.12, 0.45, shopTop - 0.55, 0.05);
-          } else if (hash01(pb.index * 17 + k, 5) < 0.4) q(-0.55, 0.55, 0.02, 2.4, 0.03, door);
-          else {
-            // a barred window; one in three lit at night (the window sheet's warm cell)
+          } else if (hash01(pb.index * 17 + k, 5) < 0.4) {
+            // a door in a painted surround (albero in the old town) on a stone step
+            q(-0.55, 0.55, 0.02, 2.4, 0.03, door);
+            q(-0.78, -0.55, 0, 2.62, 0.035, surround);
+            q(0.55, 0.78, 0, 2.62, 0.035, surround);
+            q(-0.55, 0.55, 2.4, 2.62, 0.035, surround);
+            acc.quad(V(-0.8, 0.12, 0.25), V(0.8, 0.12, 0.25), V(0.8, 0.12, 0), V(-0.8, 0.12, 0), [0, 0], [0, 0], [0, 0], [0, 0], step, step, step, step);
+            q(-0.8, 0.8, 0, 0.12, 0.25, step);
+          } else {
+            // a barred window in its surround; one in three lit at night (the window sheet's warm cell)
             if (hash01(pb.index * 37 + k, 9) < 0.33) glass(-0.6, 0.6, 1.1, 2.3, 0.03);
             else q(-0.6, 0.6, 1.1, 2.3, 0.03, win);
             q(-0.7, 0.7, 1.0, 1.1, 0.04, sill);
+            q(-0.8, -0.6, 1.0, 2.5, 0.035, surround);
+            q(0.6, 0.8, 1.0, 2.5, 0.035, surround);
+            q(-0.6, 0.6, 2.3, 2.5, 0.035, surround);
+            // the reja: bars a hand in front of the glass
+            for (let b = -0.45; b < 0.5; b += 0.225) q(b - 0.02, b + 0.02, 1.1, 2.3, 0.1, bars);
+            q(-0.62, 0.62, 2.22, 2.28, 0.1, bars);
+            q(-0.62, 0.62, 1.12, 1.18, 0.1, bars);
           }
           // a ground floor much taller than a storey (the low end of a street on a slope): a row of
           // mezzanine windows above, so the band is not one blank strip
@@ -135,6 +154,8 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
           }
         }
       }
+      // depth on the windows of the facades close to the route, on the window sheet's own openings
+      if (windowDetail && toRoad <= WINDOW_REACH && WINDOW_DEPTH.has(pb.typ)) windowDepth(bag, pb, st, ring, i, footAt(i, 0), footAt(i, 1), over);
       // balconies: one slab and a dark railing band per floor along the facade
       if (st.accentKind === "balconies" && st.floors > 0) {
         // (per ground-floor step, so the slabs follow the window rows of each house on a slope)
@@ -259,6 +280,96 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
     const w = signWidth(poi);
     if (placed.some((q) => Math.abs(Math.sin(q.ry - at.ry)) < 0.2 && Math.cos(q.ry - at.ry) > 0 && Math.hypot(q.x - at.x, q.z - at.z) < (q.w + w) / 2 + 0.3)) continue;
     if (poiSign(ctx, bag, poi, at, blocked, tree)) placed.push({ x: at.x, z: at.z, ry: at.ry, w });
+  }
+}
+
+/** Facades this close to the route's centre line (m) get sills, lintels and real balconies. */
+const WINDOW_REACH = 26;
+let windowDetail = true;
+/** Quality: the windows' sills, lintels and balconies are left out at the lowest level (index.ts). */
+export function setWindowDetail(on: boolean): void {
+  windowDetail = on;
+}
+/** Typologies whose windows get that depth (glass blocks, sheds and stone have none). */
+const WINDOW_DEPTH = new Set(["casco", "plazaAlta", "render", "brick", "hotel", "public", "school"]);
+
+/**
+ * Depth on a facade's windows (#47), placed on the window sheet's own openings (windowCell, the
+ * mapping of buildings.ts walls()): every window gets a sill and a lintel that stand out of the
+ * wall and catch the sun, the old town's a stone-coloured surround; every balcony door gets a real
+ * balcony, a slab on the floor line and a forged railing of bars. Only floors that clear the
+ * runnable surface, up to the fifth.
+ */
+function windowDepth(bag: Bag, pb: PreparedBuilding, st: BuildingStyle, ring: P2[], i: number, fa: number, fd: number, over: (x: number, z: number, nearS: number) => boolean): void {
+  if (!st.windows || st.floors <= 0) return;
+  const a = ring[i]!;
+  const d = ring[(i + 1) % ring.length]!;
+  const len = Math.hypot(d.x - a.x, d.z - a.z);
+  if (len < 2.5) return;
+  const ux = (d.x - a.x) / len;
+  const uz = (d.z - a.z) / len;
+  const nx = -uz;
+  const nz = ux;
+  const ry = Math.atan2(nx, nz);
+  const p = bag.props;
+  const m = flatMaterial();
+  const old = pb.typ === "casco" || pb.typ === "plazaAlta";
+  const sillC = pb.typ === "brick" ? 0xe9dfcc : old ? 0xf4ecdc : 0xfaf7f0;
+  const surround = old ? (st.accentKind === "albero" ? PAL.albero : 0xe8dcc0) : sillC;
+  const rail = PAL.darkGrey;
+  const yTo = wallTop(pb, ring);
+  for (const sp of groundSteps(pb, st, len, fa, fd, yTo)) {
+    if (sp.floors <= 0 || yTo <= sp.top) continue;
+    const bays = Math.max(1, Math.round((len * (sp.t1 - sp.t0)) / BAY));
+    const accentBand = st.accentKind === "brick" ? Math.min(yTo, sp.top + FLOOR_H * Math.min(2, sp.floors)) : sp.top;
+    const vA = (accentBand - sp.top) / FLOOR_H / 4;
+    const vTop = sp.floors / 4;
+    // height of the sheet's v on this step (as walls() maps it)
+    const yOf = (v: number): number => (v <= vA ? sp.top + v * 4 * FLOOR_H : accentBand + ((v - vA) / Math.max(1e-3, vTop - vA)) * (yTo - accentBand));
+    const nF = Math.min(5, sp.floors);
+    for (let k = 0; k < bays; k++) {
+      for (let f = 0; f < nF; f++) {
+        const w = windowCell(k, f);
+        const t0 = sp.t0 + ((sp.t1 - sp.t0) * (k + w.x0)) / bays;
+        const t1 = sp.t0 + ((sp.t1 - sp.t0) * (k + w.x1)) / bays;
+        const yb = yOf((f + w.y0) / 4);
+        const yt = yOf((f + w.y1) / 4);
+        const ow = (t1 - t0) * len;
+        if (yt - yb < 0.6 || ow < 0.4) continue;
+        const along = ((t0 + t1) / 2) * len;
+        const cx = a.x + ux * along;
+        const cz = a.z + uz * along;
+        const g = fa + (fd - fa) * ((t0 + t1) / 2);
+        const out = w.kind === 1 ? 0.62 : 0.2;
+        // never over the runnable surface below the clearance
+        if (yb - g < CLEARANCE + 0.3 && [-0.5, 0, 0.5].some((e) => over(cx + ux * e * ow + nx * out, cz + uz * e * ow + nz * out, pb.src.s))) continue;
+        p.push(new THREE.Matrix4().makeRotationY(ry).setPosition(cx, 0, cz));
+        // only the faces that can be seen from the street (front, top or underside): a few
+        // triangles per window
+        const front = (x: number, y: number, z: number, w0: number, h0: number, col: number): void => void p.quad(xf(x, y, z, w0, h0, 1), col, m);
+        const top = (x: number, y: number, z: number, w0: number, d0: number, col: number): void => void p.quad(xf(x, y, z, w0, d0, 1, -Math.PI / 2, 0, 0), col, m);
+        const under = (x: number, y: number, z: number, w0: number, d0: number, col: number): void => void p.quad(xf(x, y, z, w0, d0, 1, Math.PI / 2, 0, 0), col, m);
+        if (w.kind === 1) {
+          // the balcony: a slab (top, edge, underside), a forged railing of bars under a top rail
+          const bw = ow + 0.5;
+          top(0, yb - 0.01, 0.3, bw, 0.6, 0xf4efe6);
+          front(0, yb - 0.07, 0.6, bw, 0.12, 0xe9e2d6);
+          under(0, yb - 0.13, 0.3, bw, 0.6, 0xd9d2c6);
+          front(0, yb + 0.98, 0.585, bw, 0.06, rail);
+          const nb = Math.max(3, Math.round(bw / 0.16));
+          for (let b = 0; b <= nb; b++) front(-bw / 2 + (b * bw) / nb, yb + 0.48, 0.585, b === 0 || b === nb ? 0.05 : 0.028, 0.96, rail);
+        } else {
+          // sill (top and edge) and lintel (edge and underside): they stand out and catch the sun
+          top(0, yb - 0.01, 0.09, ow + 0.26, 0.18, sillC);
+          front(0, yb - 0.05, 0.18, ow + 0.26, 0.08, sillC);
+          front(0, yt + 0.09, 0.1, ow + (old ? 0.36 : 0.2), 0.16, surround);
+          under(0, yt + 0.01, 0.05, ow + (old ? 0.36 : 0.2), 0.1, surround);
+          // the old town's painted surround: jambs flush with the wall
+          if (old) for (const sx of [-1, 1]) front((sx * (ow + 0.24)) / 2, (yb + yt) / 2, 0.02, 0.12, yt - yb, surround);
+        }
+        p.pop();
+      }
+    }
   }
 }
 

@@ -17,8 +17,8 @@ import { hash01 } from "./shared";
 import { SHADOW_REACH, ShadowProxies } from "./shadows";
 
 const GROUND_FLOOR = 3.8;
-const FLOOR_H = 3.0;
-const BAY = 3.2;
+export const FLOOR_H = 3.0;
+export const BAY = 3.2;
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 
@@ -40,6 +40,8 @@ export interface BuildingStyle {
   plaza: PlazaLook | null;
   /** Bare stone (towers, walls, churches): the masonry pattern of every flat face, else null. */
   masonry: PatKind | null;
+  /** The low band at the foot of every wall. */
+  plinth: THREE.Color;
 }
 
 /**
@@ -79,6 +81,7 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
   const jitter = 0.95 + 0.08 * hash01(pb.index, 13);
   const t: Typology = pb.typ;
   let accentKind: BuildingStyle["accentKind"] = "none";
+  let plinth: THREE.Color | null = null;
   let accent = c(PAL.brick);
   let ground = wall.clone().multiplyScalar(0.93);
   let roof = c(PAL.flatRoof);
@@ -99,8 +102,10 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
       if (hash01(pb.index, 17) < 0.6) wall.setHex(PAL.whitewash);
       accentKind = "albero";
       accent = c(PAL.albero);
-      // a soft albero ground floor (full albero turns to mud in the night light)
-      ground = c(PAL.albero).lerp(c(PAL.whitewash), 0.4);
+      // the ground floor in the house's own plaster over an albero plinth (#47: a soft albero band
+      // over the whole ground floor read as a muddy stripe in the shade of the narrow streets)
+      ground = wall.clone().multiplyScalar(0.97);
+      plinth = c(PAL.albero).multiplyScalar(0.94);
       roof = c(PAL.terracotta);
       break;
     case "plazaAlta":
@@ -163,7 +168,7 @@ export function styleOf(pb: PreparedBuilding): BuildingStyle {
   const flat = !pb.pitched;
   const plaza = t === "plazaAlta" ? PLAZA_LOOK.get(pb) ?? "colorada" : null;
   const pat: PatKind | null = plaza === "colorada" || plaza === "mudejar" ? plaza : null;
-  return { wall, ground, accent, accentKind, roof, floors, Gf, flat, parapet: flat ? (t === "casco" || t === "plazaAlta" ? 0.5 : 0.9) : 0, windows, pat, plaza, masonry: t === "stone" ? "rubble" : t === "church" ? "ashlar" : null };
+  return { wall, ground, accent, accentKind, roof, floors, Gf, flat, parapet: flat ? (t === "casco" || t === "plazaAlta" ? 0.5 : 0.9) : 0, windows, pat, plaza, masonry: t === "stone" ? "rubble" : t === "church" ? "ashlar" : null, plinth: plinth ?? ground.clone().multiplyScalar(0.88) };
 }
 
 export interface FacadeAccs {
@@ -185,7 +190,7 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
   const C = new THREE.Vector3();
   const D = new THREE.Vector3();
   const n = new THREE.Vector3();
-  const dark = st.ground.clone().multiplyScalar(0.88); // a soft, low-contrast base band
+  const dark = st.plinth; // the base band
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i]!;
     const d = ring[(i + 1) % ring.length]!;
@@ -239,7 +244,7 @@ function walls(accs: FacadeAccs, ctx: CityCtx, pb: PreparedBuilding, st: Buildin
       const fd = ga + (gd - ga) * t1;
       if (arc) {
         // the arcade below
-      } else if (yFrom === null && far) q(accs.flat, fa - 3, fd - 3, top, top, dark, st.ground, undefined, t0, t1);
+      } else if (yFrom === null && far) q(accs.flat, fa - 3, fd - 3, top, top, st.ground.clone().multiplyScalar(0.88), st.ground, undefined, t0, t1);
       else if (yFrom === null) q(accs.flat, Math.min(top, fa + 0.6), Math.min(top, fd + 0.6), top, top, st.ground, st.ground, undefined, t0, t1);
       else q(accs.flat, fa, fd, top, top, st.ground, st.ground, undefined, t0, t1);
       // upper floors: windows (not on party walls or windowless typologies)
@@ -297,10 +302,20 @@ function roofFlat(acc: Acc, ring: P2[], y: number, color: THREE.Color, down = fa
 }
 
 /** Hip roof over the footprint's oriented box, eave at y. */
-function hipRoof(acc: Acc, ring: P2[], y: number, col: THREE.Color): boolean {
+function hipFits(ring: P2[]): boolean {
   const o = obb(ring);
   const area = -signedArea(ring);
-  if (ring.length > 10 || area / (4 * o.hl * o.hw) < 0.82 || o.hw < 1.5) return false;
+  return !(ring.length > 10 || area / (4 * o.hl * o.hw) < 0.82 || o.hw < 1.5);
+}
+
+/** Top of a ring's walls as drawn: the eave under a hip roof, else the roof line. */
+export function wallTop(pb: PreparedBuilding, ring: P2[]): number {
+  return pb.pitched && hipFits(ring) ? pb.top - 0.6 : pb.top;
+}
+
+function hipRoof(acc: Acc, ring: P2[], y: number, col: THREE.Color): boolean {
+  const o = obb(ring);
+  if (!hipFits(ring)) return false;
   const hl = o.hl + 0.3;
   const hw = o.hw + 0.3;
   const rise = Math.min(2.4, o.hw * 0.5);
