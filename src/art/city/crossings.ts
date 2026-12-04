@@ -14,6 +14,7 @@ import type { CityCtx } from "./context";
 import { junctionRingAt, partitionOf, SURF } from "./junctions";
 import { inMouth } from "./mouths";
 import { drawnCarriageways } from "./road";
+import { inWorks } from "./works";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { PAL } from "../palette";
 
@@ -49,7 +50,7 @@ export const MAX_CROSSING = 18;
 function crossingAt(ctx: CityCtx, s: number, k: number): boolean {
   const tr = ctx.track;
   const on = (q: number): boolean => carriagewayUnder(ctx, q, laneOffsetAt(tr, k, q)).road;
-  if (!on(s)) return false;
+  if (!on(s) || inWorks(ctx, s)) return false; // (a works zone runs along its street: works.ts)
   if (inMouth(ctx, s, laneOffsetAt(tr, k, s))) return true; // (a street running across: a crossing by construction)
   let n = 1;
   for (let d = 1; d <= MAX_CROSSING && on(s - d); d++) n++;

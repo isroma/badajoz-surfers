@@ -16,6 +16,7 @@ import type { P2 } from "./geo";
 import { CLEARANCE, plausibleName, wallFeet, type CityCtx, type PreparedBuilding } from "./context";
 import { hash01 } from "./shared";
 import { onAnyCarriageway } from "./roundabouts";
+import { tableSeats } from "../pedestrians";
 
 /** Awning canvas: real shop colours (green, bottle green, almagra, albero, cream stripe). */
 const AWNINGS = [0x2f7a4f, 0x1f5a45, PAL.almagra, PAL.albero, 0x3e6fa8];
@@ -465,11 +466,15 @@ function poiSign(ctx: CityCtx, bag: Bag, poi: CityPoi, at: FacadeSpot, blocked: 
   // bar and café terraces: a row of tables along the bar's own façade, on the pavement in front of
   // it, each one only where the final geometry has room for it (see terraceSpots)
   if (look.kind === "bar") {
+    // its customers (#47): 30-70 % of the seats taken, by bar; each seat on its own chair either
+    // side of the table along the façade, inside the terrace's own checked footprint
+    const fill = 0.3 + 0.4 * hash01(Math.round(poi.x * 10) + Math.round(poi.z * 10) * 7919, 83);
     for (const t of terraceSpots(ctx, at, poi.s, blocked)) {
       p.cyl(t.x, t.y, t.z, 0.04, 0.72, PAL.darkGrey, 5, m);
       p.cyl(t.x, t.y + 0.72, t.z, 0.38, 0.04, 0xfcf8f1, 8, m);
       p.cyl(t.x, t.y + 0.76, t.z, 0.03, 1.6, 0xfcf8f1, 4, m);
       p.cone(t.x, t.y + 2.2, t.z, 1.3, 0.45, t.k === 0 ? PAL.red : 0xfcf8f1, 6, m);
+      bag.seats.push(...tableSeats(t.x, t.y, t.z, nz, -nx, nx, nz, 0.62, fill, true));
     }
   }
   return true;

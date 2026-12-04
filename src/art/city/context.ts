@@ -180,7 +180,28 @@ export function plausibleName(n: string): boolean {
   return !/(.)\1{2,}/i.test(n) && !/\b[a-z][A-Z]/.test(n) && n.trim().length >= 2;
 }
 
-export function buildContext(city: CityData, track: Track, lap = 1): CityCtx {
+/** Radius (m) of the paved plaza round a city gate the lap runs through. */
+export const GATE_PLAZA_R = 15;
+
+/**
+ * A city gate stands in a paved plaza (Puerta de Palmas, issue #47): every gate the lap runs
+ * through gets one, a disc round it (network.ts paves it, keeping off the carriageways round it).
+ */
+function gatePlazas(city: CityData, track: Track): CityData["squares"] {
+  const out: CityData["squares"] = [];
+  for (const l of city.landmarks) {
+    if (l.historic !== "city_gate" || Math.abs(l.lateral ?? 99) > 3 || l.x === undefined || l.z === undefined) continue;
+    const lx = l.x, lz = l.z;
+    const ring: number[] = [];
+    for (let k = 0; k < 32; k++) ring.push(lx + Math.cos((k / 32) * Math.PI * 2) * GATE_PLAZA_R, lz + Math.sin((k / 32) * Math.PI * 2) * GATE_PLAZA_R);
+    out.push({ osm: `gate-plaza-${l.id}`, kind: "gate-plaza", ring, name: l.name ?? undefined });
+  }
+  void track;
+  return out;
+}
+
+export function buildContext(cityIn: CityData, track: Track, lap = 1): CityCtx {
+  const city: CityData = { ...cityIn, squares: [...cityIn.squares, ...gatePlazas(cityIn, track)] };
   const L = track.lapLength;
   const wrapS = (s: number): number => ((s % L) + L) % L;
   const nChunks = Math.ceil(L / CHUNK);

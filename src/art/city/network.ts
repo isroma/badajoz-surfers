@@ -19,7 +19,9 @@ import { Grid, pointInFlat } from "./geo";
 import type { GroundLayer } from "./ground";
 import { newFrame } from "./track";
 import { absorbedStreets } from "./mouths";
-import { ARM_LEN, clipOutsideJunctions, ringsOf } from "./roundabouts";
+import { inWorks } from "./works";
+import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
+import { ARM_LEN, clipOutsideJunctions, onAnyCarriageway, ringsOf } from "./roundabouts";
 import { SURF, SURF_DY, junctionRadius, junctionRingAt, partitionOf } from "./junctions";
 
 /** Streets within this distance of a junction's circle are drawn in full (they carry on its arms). */
@@ -151,6 +153,7 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     return false;
   };
   const absorbed = absorbedStreets(ctx);
+  let corridorOnly = false;
   const streets = ctx.city.streets.filter((st) => (!st.onRoute || absorbed.has(st.osmWay)) && !st.tunnel && !isRingWay(st));
   // index the near vehicle streets' centrelines (pavements must not cross another street)
   const segGrid = new Grid<Seg>(30);
@@ -177,7 +180,8 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
   const onRoute = (x: number, z: number, margin: number, y?: number): boolean => {
     const pr = tr.project(x, z);
     if (Math.abs(pr.lateral) > 40) return false;
-    const sp = ctx.routeSpan(pr.s);
+    // (a street the lap follows into a footway runs on up to the runner's corridor: mouths.ts)
+    const sp = corridorOnly && inWorks(ctx, pr.s) ? { lo: laneOffsetAt(tr, 0, pr.s) - laneWidthAt(tr, 0, pr.s) / 2 - 0.6, hi: laneOffsetAt(tr, 2, pr.s) + laneWidthAt(tr, 2, pr.s) / 2 + 0.6 } : ctx.routeSpan(pr.s);
     if (!(pr.lateral > sp.lo - margin && pr.lateral < sp.hi + margin)) return false;
     return y === undefined || y > tr.frameAt(pr.s, fo).h - UNDER_DECK + 0.5 || deckNear(ctx, x, z, margin) === null;
   };
@@ -464,6 +468,7 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
   }
 
   streets.forEach((st, id) => {
+    corridorOnly = absorbed.has(st.osmWay);
     const raw: { x: number; z: number }[] = [];
     for (let i = 0; i + 1 < st.pts.length; i += 2) raw.push({ x: st.pts[i]!, z: st.pts[i + 1]! });
     if (raw.length < 2) return;
@@ -596,6 +601,7 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
   // plazas from the squares polygons
   const sq = new Acc();
   for (const a of ctx.city.squares) {
+    const sqKind = a.kind;
     const contour: THREE.Vector2[] = [];
     for (let i = 0; i + 1 < a.ring.length; i += 2) contour.push(new THREE.Vector2(a.ring[i]!, a.ring[i + 1]!));
     let tris: number[][];
@@ -628,6 +634,8 @@ export function buildNetwork(ctx: CityCtx, ground: GroundLayer): THREE.Group {
         return;
       }
       if (onRoute(mx, mz, 0.2)) return;
+      // (a gate's plaza keeps off the carriageways round it, leaving them their pavements)
+      if (sqKind === "gate-plaza" && (onAnyCarriageway(ctx, mx, mz, 2.4) || [a, b, c].some((q) => junctionRingAt(ctx, q.x, q.y) !== null))) return;
       const p0 = new THREE.Vector3(a.x, yOf(a), a.y);
       let p1 = new THREE.Vector3(b.x, yOf(b), b.y);
       let p2 = new THREE.Vector3(c.x, yOf(c), c.y);

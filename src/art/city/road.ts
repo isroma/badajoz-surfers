@@ -19,6 +19,7 @@ import { GROUND_SCALE, type GroundName } from "./textures";
 import { PAL } from "../palette";
 import type { LaneLayout, TrackStretch } from "./track";
 import { reportArrow } from "./arrows";
+import { inWorks } from "./works";
 import { pointInFlat } from "./geo";
 
 export const KERB = 0.13;
@@ -537,31 +538,34 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
     // An open pedestrian floor (issue #47, Plaza Alta): on a mapped square, or where the paving
     // reaches well beyond the lanes on a side. It is paved like the square around it (pavement
     // colour), not as a strip of path colour laid over the plaza; the bands mark the way.
+    // (a plaza, e.g. the one round Puerta de Palmas, is paved even where a park reaches it)
     const gardenPiece = ped && (() => {
       const mf = ts.f((a + b) / 2);
-      return ctx.greenAt(mf.x, mf.z);
+      return ctx.greenAt(mf.x, mf.z) && !onSquare(ctx, (a + b) / 2);
     })();
     const open0 = ss.map((q, i) => ped && !bridge && !gardenPiece && (onSquare(ctx, q) || (oR[i] ?? 0) - lay.right > OPEN_FLOOR || (oL[i] ?? 0) + lay.left > OPEN_FLOOR));
     // (no flicker: the majority over five samples)
     const open = open0.map((_, i) => open0.slice(Math.max(0, i - 2), i + 3).filter(Boolean).length * 2 > Math.min(ss.length, i + 3) - Math.max(0, i - 2));
     /** The samples in runs of the same openness (each run shares its end sample with the next). */
-    const floorRuns: { ss: number[]; open: boolean }[] = [];
+    // (a works zone, works.ts: the street the corridor runs along, its asphalt wall to wall)
+    const works = ss.map((q, i) => ped && !bridge && (inWorks(ctx, q) || (i + 1 < ss.length && inWorks(ctx, (q + ss[i + 1]!) / 2))));
+    const floorRuns: { ss: number[]; open: boolean; works: boolean }[] = [];
     for (let i = 0; i < ss.length; i++) {
       const last = floorRuns[floorRuns.length - 1];
-      if (last && last.open === open[i]) last.ss.push(ss[i]!);
+      if (last && last.open === open[i] && last.works === works[i]) last.ss.push(ss[i]!);
       else {
         if (last) last.ss.push(ss[i]!);
-        floorRuns.push({ ss: i > 0 ? [ss[i - 1]!, ss[i]!] : [ss[i]!], open: open[i]! });
+        floorRuns.push({ ss: i > 0 ? [ss[i - 1]!, ss[i]!] : [ss[i]!], open: open[i]!, works: works[i]! });
       }
     }
-    const openAt = (q: number): boolean => open[ss.reduce((bi, v, i) => (Math.abs(v - q) < Math.abs(ss[bi]! - q) ? i : bi), 0)] ?? false;
+    const openAt = (q: number): boolean => (open[ss.reduce((bi, v, i) => (Math.abs(v - q) < Math.abs(ss[bi]! - q) ? i : bi), 0)] ?? false) || (ped && inWorks(ctx, q));
     const yWalk = ped ? 0 : KERB;
     const shade = new THREE.Color(0.8, 0.79, 0.77);
     if (!bridge) {
       // pedestrian streets: one flat surface wall to wall, in the path colour; garden paths are
       // bordered by lawn and low hedges
       const mid = ts.f((a + b) / 2);
-      const garden = ped && ctx.greenAt(mid.x, mid.z);
+      const garden = ped && ctx.greenAt(mid.x, mid.z) && !onSquare(ctx, (a + b) / 2);
       const outerMat = garden ? groundMaterial("grass") : ped ? groundMaterial("slabs") : hyd;
       const sh = C1; // one pavement tone (no shaded band beside the runnable sidewalk)
       void shade;
@@ -569,7 +573,11 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
         for (const side of [1, -1] as const) {
           const lat = side > 0 ? lay.right + 0.35 : lay.left - 0.35;
           for (let k = 0; k + 1 < ss.length; k++) {
-            if (inThrough(ctx, (ss[k]! + ss[k + 1]!) / 2)) continue; // (a road crosses here)
+            const sk = (ss[k]! + ss[k + 1]!) / 2;
+            if (inThrough(ctx, sk) || inWorks(ctx, sk)) continue; // (a road crosses here, a works zone)
+            // (never inside the corridor where the lanes blend wider than this layout)
+            const tr = ctx.track;
+            if (side > 0 ? lat < laneOffsetAt(tr, 2, sk) + laneWidthAt(tr, 2, sk) / 2 + 0.3 : lat > laneOffsetAt(tr, 0, sk) - laneWidthAt(tr, 0, sk) / 2 - 0.3) continue;
             const A = ts.p(ss[k]!, lat, 0);
             const B = ts.p(ss[k + 1]!, lat, 0);
             bag.props.beam([A.x, A.y + 0.3, A.z], [B.x, B.y + 0.3, B.z], 0.5, PAL.trees[2], flatMaterial());
@@ -578,7 +586,7 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
       }
       for (const r of floorRuns) {
         if (r.ss.length < 2) continue;
-        const mat = r.open ? hyd : outerMat;
+        const mat = r.works ? groundMaterial("asphalt") : r.open ? hyd : outerMat;
         P.strip(mat, r.ss, E((l) => innerExtents(l)[1]), outerR, yWalk, GROUND_SCALE.hydraulic, C1, sh);
         P.strip(mat, r.ss, outerL, E((l) => innerExtents(l)[0]), yWalk, GROUND_SCALE.hydraulic, sh.clone(), C1);
       }
@@ -587,7 +595,7 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
       if (!garden && narrow) {
         const dk = new THREE.Color(0.8, 0.77, 0.72);
         for (const r of floorRuns) {
-          if (r.ss.length < 2 || r.open) continue;
+          if (r.ss.length < 2 || r.open || r.works) continue;
           P.strip(outerMat, r.ss, (s) => outerR(s) - 0.45, outerR, yWalk + 0.008, GROUND_SCALE.hydraulic, dk, dk);
           P.strip(outerMat, r.ss, outerL, (s) => outerL(s) + 0.45, yWalk + 0.008, GROUND_SCALE.hydraulic, dk, dk);
         }
@@ -681,7 +689,8 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
         // the lanes' runnable paint)
         for (const r of floorRuns) {
           if (r.ss.length < 2) continue;
-          if (r.open) P.strip(hyd, r.ss, wf, wt, 0, GROUND_SCALE.hydraulic);
+          if (r.works) P.strip(groundMaterial("asphalt"), r.ss, wf, wt, 0, GROUND_SCALE.asphalt);
+          else if (r.open) P.strip(hyd, r.ss, wf, wt, 0, GROUND_SCALE.hydraulic);
           else if (surf === "asphalt") P.strip(groundMaterial("slabs"), r.ss, wf, wt, 0, GROUND_SCALE.hydraulic);
           else P.strip(surfMat, r.ss, wf, wt, 0, GROUND_SCALE[surf]);
         }

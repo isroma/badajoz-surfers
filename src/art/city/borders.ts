@@ -25,6 +25,7 @@ import { paintMaterial, signMaterial, signSlot } from "./cmats";
 import type { CityCtx } from "./context";
 import { inRingFootprint } from "./roundabouts";
 import { buildLaneCrossings, onCrossing } from "./crossings";
+import { buildWorks, inWorks, prewarmWorks, WORKS_YELLOW } from "./works";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 
 /** Band height (m) and how far it reaches into the lane (its sloped face) and out beyond its edge (its top). */
@@ -77,6 +78,7 @@ export function bandUv(): [number, number] {
 
 export function prewarmBorders(): void {
   bandUv();
+  prewarmWorks();
 }
 
 /** The back edge (s) of the chevron of the tile starting at a, at fraction v across the band (0 the foot on the lane, 1 the outer edge). */
@@ -162,10 +164,14 @@ export function buildBorders(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: num
         // (nor through a zebra: crossings.ts)
         const qm = (q + q1) / 2, lm = mid(qm);
         if (onCrossing(ctx, qm, lm - 0.4) || onCrossing(ctx, qm, lm + 0.4)) continue;
-        paint.quad(A, B, C, D, [0, 0], [0, 0], [0, 0], [0, 0], WHITE, WHITE, WHITE, WHITE, UP);
+        // (temporary yellow paint inside a works zone)
+        const c = inWorks(ctx, qm) ? WORKS_YELLOW : WHITE;
+        paint.quad(A, B, C, D, [0, 0], [0, 0], [0, 0], [0, 0], c, c, c, c, UP);
       }
     }
   }
   // --- zebras where a pavement lane crosses a carriageway ---------------------------------------
   buildLaneCrossings(ctx, bag, ts, s0, s1);
+  // --- works zones: barriers, cones, boards (works.ts) -------------------------------------------
+  buildWorks(ctx, bag, ts, s0, s1);
 }

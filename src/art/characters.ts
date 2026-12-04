@@ -15,10 +15,11 @@ import { CHAR } from "./characters/material";
 import { B, instantiate } from "./characters/rig";
 import { FACE_CHANNELS, FX, faceGeometry } from "./characters/face";
 import {
-  ARM_BONES, BIKE_BB, BIKE_CRANK, FACE, GMASK, GROUND, HX, HY, HZ, LIFT, NCH, ROLLK, SPIN, addLanding, evalClip, holdArms, smooth, type Clip, type ClipCtx,
+  BIKE_BB, BIKE_CRANK, FACE, GMASK, GROUND, HX, HY, HZ, LIFT, NCH, ROLLK, SPIN, addLanding, evalClip, holdWand, R_ARM_BONES, smooth, type Clip, type ClipCtx,
 } from "./characters/anim";
 import { Builder } from "./geom";
-import { VACUUM_MOUTH, buildVacuum } from "./vacuum";
+import { withRim } from "./toon/shading";
+import { PACK_OUTLET, WAND_MOUTH, buildHam, buildVacuumPack, buildWand, buildWing } from "./vacuum";
 import { StorkRig, createStork } from "./characters/stork";
 import { HUMAN_BONES } from "./outfits";
 import { P, STORK } from "./proportions";
@@ -108,16 +109,24 @@ function bikeGeometry(): THREE.BufferGeometry {
   return BIKE;
 }
 
-let VACUUM: THREE.BufferGeometry | null = null;
-/** The held vacuum (./vacuum.ts) in the characters' material. */
-function vacuumGeometry(): THREE.BufferGeometry {
-  if (VACUUM) return VACUUM;
+const carriedCache = new Map<string, THREE.BufferGeometry>();
+/** A carried power-up prop (./vacuum.ts) built once, in one geometry. */
+function propGeometry(key: string, build: (b: Builder, m: THREE.Material) => void, mat: THREE.Material): THREE.BufferGeometry {
+  let g = carriedCache.get(key);
+  if (g) return g;
   const b = new Builder();
-  buildVacuum(b, CHAR);
+  build(b, mat);
   const m = b.build(true).children[0];
-  VACUUM = m instanceof THREE.Mesh ? (m.geometry as THREE.BufferGeometry) : new THREE.BufferGeometry();
-  return VACUUM;
+  g = m instanceof THREE.Mesh ? (m.geometry as THREE.BufferGeometry) : new THREE.BufferGeometry();
+  carriedCache.set(key, g);
+  return g;
 }
+
+/** The zapatillas' wings: white, faintly glowing cyan, seen from both sides. */
+const WING_MAT = withRim(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3ac8ff, emissiveIntensity: 0.9, side: THREE.DoubleSide }));
+/** The vacuum's hose: dark corrugated rubber (beads along a curve, one instanced draw). */
+const HOSE_MAT = withRim(new THREE.MeshLambertMaterial({ color: 0x2b2e33 }));
+const HOSE_BEADS = 12;
 
 let SUCTION: { geo: THREE.BufferGeometry; mat: THREE.MeshBasicMaterial } | null = null;
 /** Three faint rings in front of the nozzle that stream into it: the suction. */
@@ -230,24 +239,54 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
     root.add(scooter);
   }
 
-  // the vacuum cleaner (the "iman" power-up, #47): held in both hands in front, nozzle forward,
-  // with the suction streaming into its mouth; placed every frame between the two palms
+  // power-ups shown on the runner (#47, round 4: they must read from the chase camera, behind):
+  // the vacuum ("iman": a red canister on the back, the hose to the wand in the right hand, its
+  // nozzle on the street ahead and to the right, suction streaming in), the zapatillas (little
+  // glowing wings on both heels) and the jamón (a ham leg over the left shoulder)
   let vacuum: THREE.Group | null = null;
+  let pack: THREE.Mesh | null = null;
+  let hose: THREE.InstancedMesh | null = null;
   let suck: THREE.Mesh | null = null;
+  const wings: THREE.Mesh[] = [];
+  let ham: THREE.Mesh | null = null;
   let holding = false;
   let holdK = 0;
   const holdPose = new Float32Array(NCH);
   if (!waiter) {
+    pack = new THREE.Mesh(propGeometry("pack", buildVacuumPack, CHAR), CHAR);
+    pack.castShadow = true;
+    pack.visible = false;
+    bone(B.chest).add(pack);
     vacuum = new THREE.Group();
-    const vm = new THREE.Mesh(vacuumGeometry(), CHAR);
-    vm.castShadow = true;
-    vacuum.add(vm);
+    const wm = new THREE.Mesh(propGeometry("wand", buildWand, CHAR), CHAR);
+    wm.castShadow = true;
+    vacuum.add(wm);
     const s = suction();
     suck = new THREE.Mesh(s.geo, s.mat);
-    suck.position.set(VACUUM_MOUTH[0], VACUUM_MOUTH[1], VACUUM_MOUTH[2]);
+    suck.position.set(WAND_MOUTH[0], WAND_MOUTH[1], WAND_MOUTH[2]);
     vacuum.add(suck);
     vacuum.visible = false;
     inner.add(vacuum);
+    hose = new THREE.InstancedMesh(new THREE.SphereGeometry(0.042, 6, 4), HOSE_MAT, HOSE_BEADS);
+    hose.frustumCulled = false;
+    hose.castShadow = true;
+    hose.visible = false;
+    inner.add(hose);
+    for (const side of [-1, 1] as const) {
+      const w = new THREE.Mesh(propGeometry("wing", buildWing, WING_MAT), WING_MAT);
+      w.position.set(side * 0.055, 0.03, 0.06);
+      w.scale.setScalar(2.1);
+      w.rotation.set(0, side * 0.45, 0);
+      w.visible = false;
+      bone(side < 0 ? B.footL : B.footR).add(w);
+      wings.push(w);
+    }
+    ham = new THREE.Mesh(propGeometry("ham", buildHam, CHAR), CHAR);
+    ham.castShadow = true;
+    ham.position.set(-0.16, 0.12, 0.16);
+    ham.rotation.set(-0.3, 0, 0.3);
+    ham.visible = false;
+    bone(B.chest).add(ham);
   }
 
   // springs
@@ -372,21 +411,37 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
     }
   }
 
-  /** The vacuum between the two palms, turned with the chest; the suction streams into the mouth. */
+  /**
+   * The wand in the right palm (level, pointing ahead and out to the right, so the chase camera
+   * sees it beside the runner), the hose sagging from the pack's outlet to the wand's grip, the
+   * suction streaming into the mouth; the heel wings flap.
+   */
   function placeVacuum(): void {
-    if (!vacuum) return;
+    for (const w of wings) if (w.visible) w.rotation.x = Math.sin(time * 16) * 0.35;
+    if (!vacuum || !hose) return;
     vacuum.visible = holdK > 0.5;
+    hose.visible = vacuum.visible;
     if (!vacuum.visible) return;
     root.updateMatrixWorld(true);
-    const pl = bone(B.handL).localToWorld(_p.set(0, -0.07, 0));
-    const pr = bone(B.handR).localToWorld(_v.set(0, -0.07, 0));
-    inner.worldToLocal(pl);
-    inner.worldToLocal(pr);
-    vacuum.position.addVectors(pl, pr).multiplyScalar(0.5);
-    // level, pointing ahead and a little to the right: straight ahead, the chase camera would see
-    // the wand and nozzle only through the runner's body
-    vacuum.rotation.set(0, -0.5, Math.atan2(pr.y - pl.y, pr.x - pl.x) * 0.25);
-    if (suck) suck.position.z = VACUUM_MOUTH[2] + ((time * 2.4) % 1) * 0.12;
+    const pr = inner.worldToLocal(bone(B.handR).localToWorld(_v.set(0, -0.07, 0)));
+    vacuum.position.copy(pr);
+    vacuum.rotation.set(0, -0.32, 0);
+    vacuum.updateMatrixWorld();
+    if (suck) suck.position.z = WAND_MOUTH[2] + ((time * 2.4) % 1) * 0.12;
+    const a = inner.worldToLocal(bone(B.chest).localToWorld(_p.set(PACK_OUTLET[0], PACK_OUTLET[1], PACK_OUTLET[2])));
+    const b = inner.worldToLocal(vacuum.localToWorld(_a.set(0, 0.06, 0.08)));
+    // a quadratic curve sagging below both ends
+    _g.addVectors(a, b).multiplyScalar(0.5);
+    _g.y = Math.min(a.y, b.y) - 0.12;
+    _g.x += 0.14;
+    for (let i = 0; i < HOSE_BEADS; i++) {
+      const t = (i + 0.5) / HOSE_BEADS;
+      const u = 1 - t;
+      _w.set(u * u * a.x + 2 * u * t * _g.x + t * t * b.x, u * u * a.y + 2 * u * t * _g.y + t * t * b.y, u * u * a.z + 2 * u * t * _g.z + t * t * b.z);
+      _m1.makeTranslation(_w.x, _w.y, _w.z);
+      hose.setMatrixAt(i, _m1);
+    }
+    hose.instanceMatrix.needsUpdate = true;
   }
 
   function step(s: Spring, dt: number): void {
@@ -547,13 +602,13 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
         pose[FACE + FX.blink] = Math.max(pose[FACE + FX.blink] ?? 0, bk);
       }
       if (fade >= fadeDur && Math.abs(pose[SPIN] ?? 0) > Math.PI * 2 - 1e-3) pose[SPIN] = 0;
-      // holding the vacuum: the arms take the hold (not while the stork carries or at the end)
-      // (tucked away for a roll: a long wand cannot roll with the body)
-      const wantHold = holding && clip !== "carried" && clip !== "caught" && clip !== "celebrate" && clip !== "roll";
+      // holding the vacuum's wand: the right arm takes the hold (not while the stork carries, on
+      // the bike's handlebar or at the end; tucked away for a roll: a wand cannot roll with the body)
+      const wantHold = holding && clip !== "carried" && clip !== "caught" && clip !== "celebrate" && clip !== "roll" && clip !== "ride";
       holdK += ((wantHold ? 1 : 0) - holdK) * (1 - Math.exp(-stepT / 0.07));
       if (holdK > 1e-3) {
-        holdArms(holdPose, ctx);
-        for (const bi of ARM_BONES) {
+        holdWand(holdPose, ctx);
+        for (const bi of R_ARM_BONES) {
           for (let k = 0; k < 3; k++) {
             const i = bi * 3 + k;
             pose[i] = (pose[i] ?? 0) + ((holdPose[i] ?? 0) - (pose[i] ?? 0)) * holdK;
@@ -573,8 +628,12 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
     };
   }
   if (vacuum) {
-    actor.setVacuum = (on: boolean) => {
-      holding = on;
+    actor.setPowerup = (kind, on) => {
+      if (kind === "iman") {
+        holding = on;
+        if (pack) pack.visible = on;
+      } else if (kind === "zapatillas") for (const w of wings) w.visible = on;
+      else if (kind === "jamon" && ham) ham.visible = on;
     };
   }
   if (stork) {

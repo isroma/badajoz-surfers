@@ -152,10 +152,13 @@ function box(cx: number, cy: number, cz: number, sx: number, sy: number, sz: num
   return { pts, tris };
 }
 
-const ball = (x: number, y: number, z: number, rx: number, ry = rx, rz = rx, w = 8, h = 6): Piece => ellipsoid(v3(x, y, z), rx, ry, rz, w, h);
+/** Low detail (terrace occupants, seen from the street): fewer segments, no small face parts. */
+const LOD = { low: false };
+const ball = (x: number, y: number, z: number, rx: number, ry = rx, rz = rx, w = 8, h = 6): Piece =>
+  ellipsoid(v3(x, y, z), rx, ry, rz, LOD.low ? Math.min(w, 6) : w, LOD.low ? Math.min(h, 4) : h);
 /** A limb: a tube from a to b (radius ra to rb). */
 const limb = (a: V, b: V, ra: number, rb: number, segs = 6, depth = 1): Piece =>
-  tube([a, b], [[0, ra, ra * depth], [1, rb, rb * depth]], segs, 1, { capA: 0, capB: 0, up: v3(0, 0, 1) });
+  tube([a, b], [[0, ra, ra * depth], [1, rb, rb * depth]], LOD.low ? Math.min(segs, 5) : segs, 1, { capA: 0, capB: 0, up: v3(0, 0, 1) });
 
 /** The look of one person: build, clothes and colours. */
 interface Look {
@@ -201,7 +204,7 @@ function person(l: Look, parts: { body: Part; head: Part; thighL: Part; shinL: P
       out.set(legCol(p.y));
     });
     const shinCol = l.bottomStyle === "trousers" || l.bottomStyle === "leggings" ? l.bottom : l.legs;
-    shin.add(ball(x * 0.97, kneeY, 0.012, 0.056, 0.056, 0.056, 6, 4), shinCol);
+    if (!LOD.low) shin.add(ball(x * 0.97, kneeY, 0.012, 0.056, 0.056, 0.056, 6, 4), shinCol);
     shin.add(limb(v3(x * 0.97, kneeY, 0.012), v3(x * 0.95, y(0.085), -0.005), 0.054, 0.038), shinCol);
     // the shoe: a rounded toe box forward (+Z) on a flat sole
     shin.add(ball(x * 0.95, 0.055, 0.045, 0.052, 0.05, 0.12, 6, 4), l.shoes);
@@ -216,20 +219,20 @@ function person(l: Look, parts: { body: Part; head: Part; thighL: Part; shinL: P
   }
   // torso: waist to shoulders, leaning forward by the stoop
   const top = v3(0, shoulderY + 0.01, st * 0.12);
-  body.add(tube([v3(0, hipY + 0.04, 0), v3(0, y(1.15), st * 0.05), top], [[0, 0.15 * g, 0.105 * g], [0.55, 0.175 * g, 0.12 * g], [1, 0.165 * Math.min(g, 1.1), 0.095]], 8, 3, { capA: 0, capB: 0.55, up: v3(0, 0, 1) }), l.top);
+  body.add(tube([v3(0, hipY + 0.04, 0), v3(0, y(1.15), st * 0.05), top], [[0, 0.15 * g, 0.105 * g], [0.55, 0.175 * g, 0.12 * g], [1, 0.165 * Math.min(g, 1.1), 0.095]], LOD.low ? 6 : 8, LOD.low ? 2 : 3, { capA: 0, capB: LOD.low ? 0.3 : 0.55, up: v3(0, 0, 1) }), l.top);
   // neck and head (the head is its own part: it looks around while standing)
   const head = parts.head;
   const hy = y(1.6);
   const hz = st * 0.16 + 0.01;
   body.add(limb(v3(0, shoulderY - 0.02, st * 0.12), v3(0, hy - 0.08, hz - 0.01), 0.048, 0.043), l.skin);
   head.add(ball(0, hy, hz, 0.094, 0.114, 0.104, 9, 6), l.skin);
-  // face: nose, eyes, brows, ears
-  head.add(ball(0, hy - 0.018, hz + 0.103, 0.017, 0.026, 0.02, 5, 4), l.skin);
+  // face: nose, eyes, brows, ears (the eyes alone at low detail)
+  if (!LOD.low) head.add(ball(0, hy - 0.018, hz + 0.103, 0.017, 0.026, 0.02, 5, 4), l.skin);
   for (const sx of [-1, 1]) {
     head.add(ball(sx * 0.036, hy + 0.012, hz + 0.092, 0.013, 0.016, 0.01, 4, 3), 0x1e1a18, 0);
-    head.add(ball(sx * 0.093, hy - 0.004, hz - 0.005, 0.016, 0.026, 0.014, 4, 3), l.skin);
+    if (!LOD.low) head.add(ball(sx * 0.093, hy - 0.004, hz - 0.005, 0.016, 0.026, 0.014, 4, 3), l.skin);
   }
-  head.add(ball(0, hy - 0.06, hz + 0.088, 0.024, 0.006, 0.008, 5, 3), 0x9a4a42, 0);
+  if (!LOD.low) head.add(ball(0, hy - 0.06, hz + 0.088, 0.024, 0.006, 0.008, 5, 3), 0x9a4a42, 0);
   // hair
   const hc = l.hair;
   switch (l.hairStyle) {
@@ -276,7 +279,7 @@ function person(l: Look, parts: { body: Part; head: Part; thighL: Part; shinL: P
       arm.add(limb(sh, mid, 0.053, 0.05), l.top);
       arm.add(limb(mid, el, 0.044, 0.04), l.skin);
     }
-    arm.add(ball(el.x, el.y, el.z, 0.04, 0.04, 0.04, 5, 4), l.sleeve === "long" ? l.top : l.skin);
+    if (!LOD.low) arm.add(ball(el.x, el.y, el.z, 0.04, 0.04, 0.04, 5, 4), l.sleeve === "long" ? l.top : l.skin);
     arm.add(limb(el, wr, 0.04, 0.032), l.sleeve === "long" ? l.top : l.skin);
     const hd = wr.clone().addScaledVector(wr.clone().sub(el).normalize(), 0.055);
     arm.add(ball(hd.x, hd.y, hd.z, 0.034, 0.048, 0.03, 5, 4), l.skin);
@@ -525,5 +528,168 @@ export function buildPedestrian(seed: number, walking: boolean): THREE.Group {
     uTime.value = performance.now() / 1000;
   };
   out.add(mesh);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// terrace occupants (#47, round 4: the bars' terraces were empty)
+// ---------------------------------------------------------------------------
+
+/** A seat at a bar terrace (world position on the ground, facing `ry`: +Z turned by ry). */
+export interface TerraceSeat {
+  x: number;
+  y: number;
+  z: number;
+  ry: number;
+  /** Standing at the table rather than sitting. */
+  standing: boolean;
+  /** Draw a chair under a seated person (terraces whose tables have none). */
+  chair: boolean;
+  seed: number;
+  /** Still there at night (bars are lit, but fewer people sit out). */
+  night: boolean;
+}
+
+/** Turn a part about the X axis through height `py` (the pose shader's rotation: + swings forward). */
+function swing(g: THREE.BufferGeometry, a: number, py: number): void {
+  g.translate(0, -py, 0);
+  g.applyMatrix4(new THREE.Matrix4().makeRotationX(-a));
+  g.translate(0, py, 0);
+}
+
+const terraceCache = new Map<string, THREE.BufferGeometry>();
+
+/** A terrace customer: low detail, static, seated (with a chair or without) or standing, facing +Z. */
+function terraceTemplate(seed: number, standing: boolean, chair: boolean): THREE.BufferGeometry {
+  const key = `${seed % 24}:${standing}:${chair}`;
+  const hit = terraceCache.get(key);
+  if (hit) return hit;
+  const r = makeRng((seed % 24) * 7919 + 101);
+  const old = r.chance(0.25);
+  const skin = pick(r, SKINS);
+  const l: Look = {
+    h: r.range(1.6, 1.82), girth: r.range(0.92, 1.15), skin,
+    hair: old ? pick(r, GREYS) : pick(r, HAIRS), hairStyle: old ? pick(r, ["bald", "curly", "short"] as const) : pick(r, ["short", "long", "ponytail", "bun", "curly"] as const),
+    top: pick(r, [0xe07a5f, 0xf2cc8f, 0x81b29a, 0xf4f1de, 0x3d405b, 0x2a5d73, 0xc94f6d, 0x5e9fd8, 0xffffff, 0x6b5a4a]),
+    sleeve: pick(r, ["short", "long"] as const), bottom: pick(r, [0x283044, 0x3b5675, 0xd9cfbd, 0x6b705c, 0x22223b, 0x8a7b6a]),
+    bottomStyle: pick(r, ["trousers", "trousers", "skirt", "shorts"] as const), legs: skin, shoes: pick(r, [0x2a2522, 0xf2f2f2, 0x8a3b2e]), stoop: 0,
+  };
+  // (a skirt is part of the body: it would not sit down with the thighs)
+  if (!standing && l.bottomStyle === "skirt") l.bottomStyle = "trousers";
+  const s = l.h / 1.72;
+  const hipY = 0.87 * s;
+  const kneeY = 0.47 * s;
+  const P = {
+    body: new Part(0, PART.body, 0), head: new Part(0, PART.head, 0),
+    thighL: new Part(0, PART.thigh, 0), shinL: new Part(0, PART.shin, 0), thighR: new Part(0, PART.thigh, 0), shinR: new Part(0, PART.shin, 0),
+    armL: new Part(0, PART.arm, 0), armR: new Part(0, PART.arm, 0),
+  };
+  LOD.low = true;
+  try {
+    person(l, P);
+  } finally {
+    LOD.low = false;
+  }
+  const geos: THREE.BufferGeometry[] = [];
+  for (const [name, part] of Object.entries(P)) {
+    const g = part.geometry();
+    if (!g) continue;
+    g.deleteAttribute("aRig");
+    if (!standing) {
+      // sitting: thighs forward, shins hanging down, forearms towards the table
+      if (name === "shinL" || name === "shinR") {
+        swing(g, -Math.PI / 2, kneeY);
+        swing(g, Math.PI / 2, hipY);
+      } else if (name === "thighL" || name === "thighR") swing(g, Math.PI / 2, hipY);
+      else if (name === "armL" || name === "armR") swing(g, 0.75, 1.39 * s);
+    }
+    geos.push(g);
+  }
+  if (!standing && chair) {
+    // an aluminium bar chair under them (these bars' tables have none of their own)
+    const c = new Part(0, 0, 0);
+    const seat = hipY - 0.06;
+    c.add(box(0, seat - 0.03, 0.09, 0.42, 0.04, 0.48), 0x9aa0a6, 0);
+    c.add(box(0, seat + 0.24, -0.17, 0.42, 0.42, 0.035), 0x9aa0a6, 0);
+    for (const [dx, dz] of [[-0.18, -0.12], [0.18, -0.12], [-0.18, 0.3], [0.18, 0.3]] as const) c.add(box(dx, (seat - 0.05) / 2, dz, 0.03, seat - 0.05, 0.03), 0x8a8f96, 0);
+    const g = c.geometry();
+    if (g) {
+      g.deleteAttribute("aRig");
+      geos.push(g);
+    }
+  }
+  const merged = mergeGeometries(geos, false) ?? new THREE.BufferGeometry();
+  for (const g of geos) g.dispose();
+  // seated: the seat at chair height (0.45 m)
+  if (!standing) merged.translate(0, 0.45 - (hipY - 0.06), 0);
+  terraceCache.set(key, merged);
+  return merged;
+}
+
+const uTerraceNight = { value: 0 };
+/** Night thins the terraces out (the people flagged for the day only fold away). */
+export function setTerraceNight(night: boolean): void {
+  uTerraceNight.value = night ? 1 : 0;
+}
+
+const terraceMats = new Map<boolean, THREE.Material>();
+/** The customers' material (and its shadow-pass twin): those not out at night fold away. */
+function terraceMaterial(depth: boolean): THREE.Material {
+  const hit = terraceMats.get(depth);
+  if (hit) return hit;
+  const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }) : withRim(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  m.userData["cast"] = true;
+  m.onBeforeCompile = (s) => {
+    s.uniforms["uTerraceNight"] = uTerraceNight;
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aKeep;\nuniform float uTerraceNight;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nif (uTerraceNight > 0.5 && aKeep < 0.5) transformed = vec3(0.0);");
+  };
+  m.customProgramCacheKey = () => `terrace-people-${depth}`;
+  terraceMats.set(depth, m);
+  return m;
+}
+
+/**
+ * Everyone at a chunk's terraces as one static mesh (one draw call): low-detail people seated
+ * (with their chair where the table has none) and a few standing.
+ */
+export function terraceOccupants(seats: readonly TerraceSeat[]): THREE.Mesh | null {
+  if (seats.length === 0) return null;
+  const geos: THREE.BufferGeometry[] = [];
+  const m4 = new THREE.Matrix4();
+  for (const st of seats) {
+    const g = terraceTemplate(st.seed, st.standing, st.chair).clone();
+    g.applyMatrix4(m4.makeRotationY(st.ry).setPosition(st.x, st.y, st.z));
+    const n = g.getAttribute("position").count;
+    g.setAttribute("aKeep", new THREE.BufferAttribute(new Float32Array(n).fill(st.night ? 1 : 0), 1));
+    geos.push(g);
+  }
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  if (!merged) return null;
+  merged.computeBoundingSphere();
+  const mesh = new THREE.Mesh(merged, terraceMaterial(false));
+  mesh.customDepthMaterial = terraceMaterial(true);
+  mesh.name = "terrace-people";
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/**
+ * The seats of one terrace table at (x, y, z) whose chairs stand `off` metres either side along
+ * (ux, uz): each taken with probability `fill`, now and then someone standing at the table on the
+ * street side (nx, nz). Deterministic from the table's position.
+ */
+export function tableSeats(x: number, y: number, z: number, ux: number, uz: number, nx: number, nz: number, off: number, fill: number, chair: boolean): TerraceSeat[] {
+  const r = makeRng((Math.floor(x * 31.7) * 73856093) ^ (Math.floor(z * 17.3) * 19349663));
+  const out: TerraceSeat[] = [];
+  for (const sd of [-1, 1]) {
+    if (!r.chance(fill)) continue;
+    // facing the table: +Z turned towards it
+    out.push({ x: x + ux * sd * off, y, z: z + uz * sd * off, ry: Math.atan2(-ux * sd, -uz * sd), standing: false, chair, seed: r.int(0, 9999), night: r.chance(0.55) });
+  }
+  if (r.chance(0.15)) out.push({ x: x + nx * 0.75, y, z: z + nz * 0.75, ry: Math.atan2(-nx, -nz), standing: true, chair: false, seed: r.int(0, 9999), night: r.chance(0.4) });
   return out;
 }

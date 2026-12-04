@@ -16,6 +16,7 @@ import { SURFACE_COLOUR, flatMaterial, paintMaterial, signMaterial, signSlot } f
 import type { CityCtx } from "./context";
 import { chevronDraw } from "./guides";
 import { reportArrow } from "./arrows";
+import { absorbedStreets } from "./mouths";
 import { newFrame } from "./track";
 import { widthOf } from "./network";
 import { inMouth } from "./mouths";
@@ -96,7 +97,7 @@ export function onAnyCarriageway(ctx: CityCtx, x: number, z: number, margin = 0.
   if (!grid) {
     grid = new Map();
     for (const st of ctx.city.streets) {
-      if (st.onRoute || st.tunnel || st.roundabout) continue;
+      if ((st.onRoute && !absorbedStreets(ctx).has(st.osmWay)) || st.tunnel || st.roundabout) continue;
       const w = widthOf(st);
       if (w.ped) continue;
       for (let i = 0; i + 3 < st.pts.length; i += 2) {
@@ -598,6 +599,8 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
       }
     }
     if (wy.arm.onRoute !== null) continue;
+    // (an arm that is a street the lap follows into a footway runs on to it: not closed, mouths.ts)
+    if (wy.arm.osmWays.some((w) => absorbedStreets(ctx).has(w))) continue;
     const zebraD = rb.rOuter + KERB_RETURN + 1;
     for (let l = -hw + 0.3; l + 0.5 <= hw - 0.2; l += 1) across(wy, zebraD, l, l + 0.5, 3, white);
     const bq = atRadius(wy.pts, rb.cx, rb.cz, zebraD + 4.5);

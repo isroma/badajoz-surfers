@@ -217,11 +217,12 @@ export interface Actor {
    */
   setCarried?(carried: boolean): void;
   /**
-   * Runner only: hold the "iman" power-up (the vacuum cleaner, #47) in both hands in front, nozzle
-   * forward, the suction streaming into it; the arms keep the hold whatever `anim` says (except
-   * while carried and at the end of a run).
+   * Runner only: show a power-up on the runner while it is on (#47): "iman" (the vacuum) a red
+   * canister on the back, the hose and the wand in the right hand, its nozzle on the street ahead
+   * (the arm keeps the hold except while carried, riding, rolling and at the end); "zapatillas"
+   * little glowing wings on both heels; "jamon" a ham leg over the left shoulder.
    */
-  setVacuum?(on: boolean): void;
+  setPowerup?(kind: PowerupKind, on: boolean): void;
 }
 
 export interface PickupMesh {
