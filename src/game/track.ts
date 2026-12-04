@@ -25,7 +25,7 @@ import {
 } from "./patterns";
 import { createRng, type Rng } from "./rng";
 import { HEADROOM, forcedSpans, roofOnlyRows, unfairPoints } from "./fairness";
-import type { ObstacleSpawn, PickupSpawn } from "./spawns";
+import { strayBellotas, withoutStrays, type ObstacleSpawn, type PickupSpawn } from "./spawns";
 import { collides, drivesThrough, flowAllows, footprintOf, lateralOverlap, lifetime, sweep, widthOf } from "./traffic";
 import {
   FLIGHT_DESCENT_TIME,
@@ -288,7 +288,7 @@ export class TrackGenerator {
     this.tutorialEnd = end + 6;
     for (const o of b.obstacles) this.obstacles.push({ ...o, id: this.nextId++ });
     this.obstacles.sort((a, c) => a.d - c.d);
-    for (const p of b.pickups) this.pickups.push({ ...p, id: this.nextId++ });
+    for (const p of withoutStrays(this.pickups, b.pickups.map((p) => ({ ...p, id: this.nextId++ })))) this.pickups.push(p);
     this.pickups.sort((a, c) => a.d - c.d);
     for (const o of b.obstacles) this.noteStatic(o, ctx.layout);
     this.lineX = b.xOf(side);
@@ -334,7 +334,7 @@ export class TrackGenerator {
     if (!b.ok) return;
     for (const o of b.obstacles) this.obstacles.push({ ...o, id: this.nextId++ });
     this.obstacles.sort((a, c) => a.d - c.d);
-    for (const p of b.pickups) this.pickups.push({ ...p, id: this.nextId++ });
+    for (const p of withoutStrays(this.pickups, b.pickups.map((p) => ({ ...p, id: this.nextId++ })))) this.pickups.push(p);
     this.pickups.sort((a, c) => a.d - c.d);
     for (const o of b.obstacles) this.noteStatic(o, ctx.layout);
     this.lineX = b.xOf(side);
@@ -862,22 +862,41 @@ export class TrackGenerator {
   private fillGap(from: number, to: number, avoid = NaN, own: readonly ObstacleDraft[] = []): void {
     if (to - from < 45 || !Number.isFinite(from)) return;
     const pickups: PickupSpawn[] = [];
-    for (let d = from + 10; d <= to - 6; d += 2.6) {
-      if (Math.abs(d - avoid) < 3) continue;
+    const track = this.course()?.track ?? null;
+    /** A bellota at d in the free lane nearest `want` (lateral), or null. */
+    const spot = (d: number, want: number): PickupSpawn | null => {
+      if (Math.abs(d - avoid) < 3) return null;
       const layout = this.layoutFn(d);
       // Where each lane really is here (lanes opening, tapering), and only lanes the runner can be in.
-      const track = this.course()?.track ?? null;
       const xOf = (l: number): number => (track ? laneOffsetAt(track, l, d) : laneOffset(layout, l));
-      // The line's lane (or the nearest one), else the nearest lane no vehicle drives through.
-      const order = layout.offsets.map((_, i) => i).sort((p, q) => Math.abs(xOf(p) - this.lineX) - Math.abs(xOf(q) - this.lineX));
+      const order = layout.offsets.map((_, i) => i).sort((p, q) => Math.abs(xOf(p) - want) - Math.abs(xOf(q) - want));
       const lane = order.find((l) => !this.runOver(xOf(l), d, 0.9, own) && !this.blockedPickup(d, 0.9) && !own.some((o) => o.k === 0 && Math.abs(o.x - xOf(l)) < 1.2 && Math.abs(o.d - d) < OBSTACLE_DEFS[o.kind].length / 2 + 1.5));
-      if (lane === undefined) continue;
-      pickups.push({ id: this.nextId++, kind: "bellota", lane, x: xOf(lane), d, y: 0.9 });
+      return lane === undefined ? null : { id: 0, kind: "bellota", lane, x: xOf(lane), d, y: 0.9 };
+    };
+    for (let d = from + 10; d <= to - 6; d += 2.6) {
+      // The line's lane (or the nearest one), else the nearest lane no vehicle drives through;
+      // once the trail has begun, the lane it is in (a trail, not bellotas hopping lane to lane).
+      const prev = pickups[pickups.length - 1];
+      const p = spot(d, prev && d - prev.d < 6 ? prev.x : this.lineX);
+      if (p) pickups.push({ ...p, id: this.nextId++ });
     }
-    if (pickups.length === 0) return;
+    // Where something cut the trail into ones and twos, close them up to a line of three if there
+    // is room just beside them (half the spacing), rather than leave them out.
+    for (const stray of strayBellotas(this.pickups, pickups)) {
+      for (const off of [1.3, -1.3, 2.6, -2.6]) {
+        const p = spot(stray.d + off, stray.x);
+        if (!p || Math.abs(p.x - stray.x) > 0.5 || p.d < from + 4 || p.d > to - 2) continue;
+        if (pickups.some((q) => Math.abs(q.d - p.d) < 1 && Math.abs(q.x - p.x) < 1)) continue;
+        pickups.push({ ...p, id: this.nextId++ });
+        if (!strayBellotas(this.pickups, pickups).has(stray)) break;
+      }
+    }
+    pickups.sort((a, c) => a.d - c.d);
+    const kept = withoutStrays(this.pickups, pickups);
+    if (kept.length === 0) return;
     const last = this.pickups[this.pickups.length - 1];
-    for (const p of pickups) this.pickups.push(p);
-    if (last && pickups[0] && pickups[0].d < last.d) this.pickups.sort((a, c) => a.d - c.d);
+    for (const p of kept) this.pickups.push(p);
+    if (last && kept[0] && kept[0].d < last.d) this.pickups.sort((a, c) => a.d - c.d);
   }
 
   private commit(name: PatternName, b: PatternBuilder, limit: number, easy: boolean, span: ZoneSpan): void {
@@ -1008,9 +1027,12 @@ export class TrackGenerator {
     }
 
     pickups.sort((a, c) => a.d - c.d);
+    // Bellotas only in lines and arcs of MIN_BELLOTAS or more: a pattern's trail thinned by the
+    // filters above, or by a reward taking its spot, may have left one or two on their own.
+    const kept = withoutStrays(this.pickups, pickups);
     // A pattern thinned out (traffic left out of a closure or a bend, bellotas a vehicle would run
     // over) may have a hole: bellotas along it.
-    const items: [number, number][] = [...b.obstacles.map((o) => footprintOf(o)), ...pickups.map((p): [number, number] => [p.d, p.d])].sort((x, y) => x[0] - y[0]);
+    const items: [number, number][] = [...b.obstacles.map((o) => footprintOf(o)), ...kept.map((p): [number, number] => [p.d, p.d])].sort((x, y) => x[0] - y[0]);
     // (from the previous content: the pattern's own first bellotas may have been left out)
     let reach = Number.isFinite(prevEnd) && prevEnd < begin && begin - prevEnd < 45 ? prevEnd : begin;
     for (const [x0, x1] of items) {
@@ -1024,8 +1046,8 @@ export class TrackGenerator {
     // (only as far as what was really placed: a pattern thinned to nothing leaves the gap open)
     this.contentEnd = Math.max(prevEnd, reach);
     const lastPickup = this.pickups[this.pickups.length - 1];
-    for (const p of pickups) this.pickups.push(p);
-    if (lastPickup && pickups[0] && pickups[0].d < lastPickup.d) this.pickups.sort((a, c) => a.d - c.d);
+    for (const p of kept) this.pickups.push(p);
+    if (lastPickup && kept[0] && kept[0].d < lastPickup.d) this.pickups.sort((a, c) => a.d - c.d);
 
     this.placed.push({ name, start: b.start, end: b.end });
     this.lineX = laneOffset(ctx.layout, b.line);

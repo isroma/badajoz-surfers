@@ -32,7 +32,7 @@ import {
 } from "./player";
 import { getCourse } from "./course";
 import { layoutAt, type LayoutFn } from "./lanes";
-import { obstacleCentre, pickupD, type PickupSpawn } from "./spawns";
+import { obstacleCentre, pickupD, withoutStrays, type PickupSpawn } from "./spawns";
 import { TrackGenerator } from "./track";
 import { footprintOf } from "./traffic";
 import { createRng, type Rng } from "./rng";
@@ -121,7 +121,8 @@ export const SCORE = {
  * How far a pickup's centre may be outside the runner's body (this tick's box, swept forward from
  * the last tick) and still be collected, in metres. A bellota (about 0.2 m round, bobbing 0.07 m)
  * must touch the body: a trail in the next lane, or an arc the runner does not jump into, stays
- * put. Power-ups and letters keep a roomier reach (their halos are bigger).
+ * put; one the runner jumps over in its lane is taken. Power-ups and letters keep a roomier
+ * reach (their halos are bigger).
  */
 const PICKUP_MARGIN = {
   bellota: { side: 0.3, below: 0.3, above: 0.3, depth: 0.3 },
@@ -134,7 +135,9 @@ export function reachesPickup(s: PlayerState, kind: PickupKind, x: number, y: nu
   const top = s.y + (s.roll > 0 ? ROLL_HEIGHT : STAND_HEIGHT);
   if (Math.abs(x - s.x) > RUNNER_HALF_WIDTH + m.side) return false;
   if (d < s.pp - RUNNER_HALF_DEPTH - m.depth || d > s.p + RUNNER_HALF_DEPTH + m.depth) return false;
-  return y >= s.y - m.below && y <= top + m.above;
+  // Jumping over a pickup takes it too, however high the jump (#47); not flying over with the stork.
+  const below = s.grounded || s.carried ? m.below : Infinity;
+  return y >= s.y - below && y <= top + m.above;
 }
 
 /** Simulation time scale while a tutorial prompt waits for its action (classic slow-mo). */
@@ -359,10 +362,11 @@ export class Run {
     let lane = s.lane;
     let left = rng.int(7, 11);
     const list = this.gen.pickups;
+    const air: PickupSpawn[] = [];
     for (let d = from; d <= to; d += 3.3) {
       const layout = this.layoutFn(d);
       lane = Math.min(lane, layout.offsets.length - 1);
-      list.push({ id: this.airIds++, kind: "bellota", lane, x: this.boxes.laneX(lane, d), d, y: FLIGHT_HEIGHT + 0.9 });
+      air.push({ id: this.airIds++, kind: "bellota", lane, x: this.boxes.laneX(lane, d), d, y: FLIGHT_HEIGHT + 0.9 });
       if (--left <= 0) {
         // Neighbouring lanes reachable in flight (not across a median: the bridge cables).
         const options = layout.offsets
@@ -374,6 +378,8 @@ export class Run {
         d += 3.3; // A beat to steer.
       }
     }
+    // (the last lane's line may be cut short by the end of the cruise: never one or two alone)
+    for (const p of withoutStrays([], air)) list.push(p);
     list.sort((a, b) => a.d - b.d);
   }
 

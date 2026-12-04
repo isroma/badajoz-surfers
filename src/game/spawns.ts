@@ -174,3 +174,65 @@ export function footprint(spawn: Trajectory, length: number, halfDepth: number):
   }
   return [whenAhead(spawn, half + halfDepth) + halfDepth, whenAhead(spawn, -(half + halfDepth)) - halfDepth];
 }
+
+/** Bellotas always come in a line or an arc of at least this many (#47: never a stray one or two). */
+export const MIN_BELLOTAS = 3;
+/** Two bellotas belong to the same line when this close along the run (m)... */
+const LINE_GAP = 4.5;
+/** ...and laterally (m: the same lane). */
+const LINE_SIDE = 1;
+
+/** Do two bellotas belong to the same line or arc (same lane, close, riding the same vehicle or none)? */
+function sameLine(a: PickupSpawn, b: PickupSpawn): boolean {
+  if (a.ride?.spawn !== b.ride?.spawn) return false;
+  const along = a.ride && b.ride ? Math.abs(a.ride.off - b.ride.off) : Math.abs(a.d - b.d);
+  return along <= LINE_GAP && Math.abs(a.x - b.x) <= LINE_SIDE;
+}
+
+/**
+ * The bellotas of `batch` that would stand in a group of fewer than MIN_BELLOTAS, counting the
+ * bellotas already placed (`placed`, sorted by d but maybe with a short unsorted tail) that line
+ * up with them. Pure.
+ */
+export function strayBellotas(placed: readonly PickupSpawn[], batch: readonly PickupSpawn[]): Set<PickupSpawn> {
+  const fresh = batch.filter((p) => p.kind === "bellota");
+  if (fresh.length === 0) return new Set();
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const p of fresh) {
+    lo = Math.min(lo, p.d);
+    hi = Math.max(hi, p.d);
+  }
+  const near: PickupSpawn[] = [];
+  for (let i = placed.length - 1, seen = 0; i >= 0 && seen < 400; i--, seen++) {
+    const p = placed[i];
+    if (p && p.kind === "bellota" && (p.ride !== undefined || (p.d >= lo - 2 * LINE_GAP && p.d <= hi + 2 * LINE_GAP))) near.push(p);
+  }
+  const all = [...fresh, ...near];
+  const root = all.map((_, i) => i);
+  const find = (i: number): number => {
+    let r = i;
+    while (root[r] !== r) r = root[r] ?? r;
+    return r;
+  };
+  for (let i = 0; i < all.length; i++) {
+    const a = all[i];
+    for (let j = i + 1; j < all.length; j++) {
+      const b = all[j];
+      if (a && b && sameLine(a, b)) root[find(i)] = find(j);
+    }
+  }
+  const size = new Map<number, number>();
+  for (let i = 0; i < all.length; i++) size.set(find(i), (size.get(find(i)) ?? 0) + 1);
+  const out = new Set<PickupSpawn>();
+  fresh.forEach((p, i) => {
+    if ((size.get(find(i)) ?? 0) < MIN_BELLOTAS) out.add(p);
+  });
+  return out;
+}
+
+/** `batch` without its stray bellotas (see strayBellotas). Pure. */
+export function withoutStrays<T extends PickupSpawn>(placed: readonly PickupSpawn[], batch: readonly T[]): T[] {
+  const stray = strayBellotas(placed, batch);
+  return stray.size === 0 ? [...batch] : batch.filter((p) => !stray.has(p));
+}
