@@ -15,6 +15,7 @@ import type { Bag } from "./bag";
 import { SURFACE_COLOUR, flatMaterial, paintMaterial, signMaterial, signSlot } from "./cmats";
 import type { CityCtx } from "./context";
 import { chevronDraw } from "./guides";
+import { reportArrow } from "./arrows";
 import { newFrame } from "./track";
 import { widthOf } from "./network";
 import { inMouth } from "./mouths";
@@ -368,6 +369,8 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
       sector(paint, Math.min(a, a1), Math.max(a, a1), r - 0.08, r + 0.08, 0.012, white);
       const h1 = a1 + (dir * 1.4) / r;
       tri(paint, P(a1, r - 0.45, 0.012), P(a1, r + 0.45, 0.012), P(h1, r, 0.012), white);
+      const am = a + (dir * 1.8) / r;
+      reportArrow({ x: rb.cx + Math.cos(am) * r, z: rb.cz + Math.sin(am) * r, ux: -Math.sin(am) * dir, uz: Math.cos(am) * dir, what: "ring" });
     }
   }
   // the runner's own ring lanes: dashed edges between them and arrows, along the engine's lanes
@@ -395,7 +398,6 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
       }
       return out;
     };
-    const centresAt = (s: number): number[] => ringLanes(s).map((l) => l.o);
     const W3 = (f: ReturnType<typeof newFrame>, l: number, dy: number): THREE.Vector3 => {
       const x = f.x + f.nx * l;
       const z = f.z + f.nz * l;
@@ -416,17 +418,26 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
           up(paint, W3(f0, e0[i]! - hw, 0.011), W3(f0, e0[i]! + hw, 0.011), W3(f1, e1[i]! + hw, 0.011), W3(f1, e1[i]! - hw, 0.011), white);
         }
       }
-      // arrows every 20 m in each lane, pointing the way the runner goes
+      // arrows every 20 m in each lane, pointing the way its traffic drives (the ring lanes' flow:
+      // at the runner, who goes round against the ring traffic)
       if (Math.floor(s) % 20 === 10 && wgt >= 1 && toEnd(s) > 10 && fromStart(s) > 4) {
-        for (const c0 of centresAt(s)) {
+        const lay = ctx.track.layoutAt(s);
+        for (const { k, o: c0 } of ringLanes(s)) {
+          const flow = lay.flow[k] ?? 0;
+          if (flow === 0) continue;
+          // tail, head base and tip along s (the arrow spans s .. s + 3.6 either way)
+          const tail = flow > 0 ? s : s + 3.6;
           const fa = newFrame();
           const fb = newFrame();
-          ctx.track.frameAt(s, fa);
-          ctx.track.frameAt((s + 2.2) % L, fb);
-          up(paint, W3(fa, c0 - 0.08, 0.012), W3(fa, c0 + 0.08, 0.012), W3(fb, c0 + 0.08, 0.012), W3(fb, c0 - 0.08, 0.012), white);
           const fc = newFrame();
-          ctx.track.frameAt((s + 3.6) % L, fc);
+          ctx.track.frameAt(((tail % L) + L) % L, fa);
+          ctx.track.frameAt((((tail + flow * 2.2) % L) + L) % L, fb);
+          ctx.track.frameAt((((tail + flow * 3.6) % L) + L) % L, fc);
+          up(paint, W3(fa, c0 - 0.08, 0.012), W3(fa, c0 + 0.08, 0.012), W3(fb, c0 + 0.08, 0.012), W3(fb, c0 - 0.08, 0.012), white);
           tri(paint, W3(fb, c0 - 0.45, 0.012), W3(fb, c0 + 0.45, 0.012), W3(fc, c0, 0.012), white);
+          const fm = newFrame();
+          ctx.track.frameAt((s + 1.8) % L, fm);
+          reportArrow({ x: fm.x + fm.nx * c0, z: fm.z + fm.nz * c0, ux: fm.tx * flow, uz: fm.tz * flow, what: "ring-lane" });
         }
       }
     }
@@ -594,34 +605,6 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
       const nx = -bq.uz, nz = bq.ux;
       const h = hw + 0.4;
       barrier(bq.x - nx * h, bq.z - nz * h, bq.x + nx * h, bq.z + nz * h);
-    }
-  }
-
-  // --- 3b. where the runner's flush path crosses a carriageway (a pedestrian approach cutting
-  // across the ring or an arm's mouth): a zebra over the paved crossing, so it reads as an
-  // intentional pedestrian crossing that cars cross, not as paving that cuts the road off ---------
-  {
-    const L = ctx.track.lapLength;
-    const lenP = (((rb.passToS - rb.passFromS) % L) + L) % L;
-    const fz = newFrame();
-    const fz1 = newFrame();
-    for (let d = 0; d + 0.5 <= lenP; d += 1) {
-      const s = (rb.passFromS + d) % L;
-      ctx.track.frameAt(s, fz);
-      ctx.track.frameAt((s + 0.5) % L, fz1);
-      const lay = ctx.track.layoutAt(s);
-      const band = lay.offsets.flatMap((o, k) => (lay.kinds[k] === "road" ? [] : [[o - (lay.widths[k] ?? 0) / 2, o + (lay.widths[k] ?? 0) / 2] as const]));
-      if (band.length === 0) continue;
-      const lo = Math.min(...band.map((b) => b[0])), hi = Math.max(...band.map((b) => b[1]));
-      const at = (l: number): number => part.label(fz.x + fz.nx * l, fz.z + fz.nz * l);
-      // carriageway on both sides of the path, the path itself paved and flush
-      if (at(lo - 1) !== SURF.ROAD || at(hi + 1) !== SURF.ROAD || at((lo + hi) / 2) !== SURF.RUN) continue;
-      if (Math.floor(d) % 2 !== 0) continue;
-      const W = (fr: ReturnType<typeof newFrame>, l: number): THREE.Vector3 => {
-        const x = fr.x + fr.nx * l, z = fr.z + fr.nz * l;
-        return new THREE.Vector3(x, yAt(x, z) + SURF_DY[SURF.RUN]! + 0.06, z); // (over the runnable tint)
-      };
-      up(paint, W(fz, lo + 0.3), W(fz, hi - 0.3), W(fz1, hi - 0.3), W(fz1, lo + 0.3), white);
     }
   }
 

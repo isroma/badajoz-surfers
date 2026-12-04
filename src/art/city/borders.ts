@@ -24,6 +24,7 @@ import type { Bag, TS } from "./bag";
 import { paintMaterial, signMaterial, signSlot } from "./cmats";
 import type { CityCtx } from "./context";
 import { inRingFootprint } from "./roundabouts";
+import { buildLaneCrossings, onCrossing } from "./crossings";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 
 /** Band height (m) and how far it reaches into the lane (its sloped face) and out beyond its edge (its top). */
@@ -158,8 +159,13 @@ export function buildBorders(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: num
         const D = ts.p(q1, mid(q1) - SEP_HALF, SEP_Y);
         // (a ring paints its own lanes: roundabouts.ts)
         if (inRingFootprint(ctx, (A.x + C.x) / 2, (A.z + C.z) / 2, -2.5)) continue;
+        // (nor through a zebra: crossings.ts)
+        const qm = (q + q1) / 2, lm = mid(qm);
+        if (onCrossing(ctx, qm, lm - 0.4) || onCrossing(ctx, qm, lm + 0.4)) continue;
         paint.quad(A, B, C, D, [0, 0], [0, 0], [0, 0], [0, 0], WHITE, WHITE, WHITE, WHITE, UP);
       }
     }
   }
+  // --- zebras where a pavement lane crosses a carriageway ---------------------------------------
+  buildLaneCrossings(ctx, bag, ts, s0, s1);
 }
