@@ -17,6 +17,7 @@ import type { CityCtx } from "./context";
 import { chevronDraw } from "./guides";
 import { newFrame } from "./track";
 import { widthOf } from "./network";
+import { inMouth } from "./mouths";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { KERB_RETURN, SURF, SURF_DY, atRadius, isRaised, junctionRadius, junctionRingAt, partitionOf, ringsOf, type Ring } from "./junctions";
 
@@ -111,6 +112,8 @@ export function onAnyCarriageway(ctx: CityCtx, x: number, z: number, margin = 0.
     streetGridCache.set(ctx, grid);
   }
   const sp = ctx.routeSpan(pr.s);
+  // a side street's mouth across the route's pavement is carriageway (mouths.ts)
+  if (Math.abs(pr.lateral) < 40 && pr.lateral > sp.lo - 0.5 && pr.lateral < sp.hi + 0.5 && inMouth(ctx, pr.s, pr.lateral)) return true;
   if (Math.abs(pr.lateral) < 40 && pr.lateral > sp.lo - 0.5 && pr.lateral < sp.hi + 0.5) return false; // the route's own ground
   return (grid.get(`${Math.floor(x / 20)},${Math.floor(z / 20)}`) ?? []).some((g) => {
     const dx = g.bx - g.ax, dz = g.bz - g.az;
