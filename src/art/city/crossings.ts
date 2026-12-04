@@ -44,7 +44,7 @@ export function carriagewayUnder(ctx: CityCtx, s: number, l: number): { road: bo
 
 /** A crossing is at most this long along the lane (m): a lane on a carriageway for longer runs along
  *  it (a ring's carriageway shared by a squeezed pavement lane), where the bands carry the message. */
-export const MAX_CROSSING = 18;
+export const MAX_CROSSING = 30;
 
 /** Lane k's centre is over a carriageway for a crossing's length at most around s. */
 function crossingAt(ctx: CityCtx, s: number, k: number): boolean {
