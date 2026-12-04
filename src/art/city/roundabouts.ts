@@ -15,7 +15,6 @@ import type { Bag } from "./bag";
 import { SURFACE_COLOUR, flatMaterial, paintMaterial, signMaterial, signSlot } from "./cmats";
 import type { CityCtx } from "./context";
 import { chevronDraw } from "./guides";
-import { reportArrow } from "./arrows";
 import { absorbedStreets } from "./mouths";
 import { newFrame } from "./track";
 import { widthOf } from "./network";
@@ -359,22 +358,9 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
       sector(paint, a0, a1, r - 0.06 * wgt, r + 0.06 * wgt, 0.011, white);
     }
   }
-  for (let j = 0; j < lanes; j++) {
-    if (!runBand[j]) continue;
-    const r = rb.rInner + (j + 0.5) * lw;
-    const n = Math.max(3, Math.round((2 * Math.PI * r) / 20));
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2 + j * 0.3;
-      if (inOpening(a, 0.05) || islandGap(a, 0.12) || concentricWeight(a, r) < 1 || concentricWeight(a + (dir * 3.6) / r, r) < 1) continue;
-      const a1 = a + (dir * 2.2) / r;
-      sector(paint, Math.min(a, a1), Math.max(a, a1), r - 0.08, r + 0.08, 0.012, white);
-      const h1 = a1 + (dir * 1.4) / r;
-      tri(paint, P(a1, r - 0.45, 0.012), P(a1, r + 0.45, 0.012), P(h1, r, 0.012), white);
-      const am = a + (dir * 1.8) / r;
-      reportArrow({ x: rb.cx + Math.cos(am) * r, z: rb.cz + Math.sin(am) * r, ux: -Math.sin(am) * dir, uz: Math.cos(am) * dir, what: "ring" });
-    }
-  }
-  // the runner's own ring lanes: dashed edges between them and arrows, along the engine's lanes
+  // No arrows round a ring: real ones in Badajoz have none, and in the runner's lanes they read as
+  // directions for the runner pointing the wrong way (playtests of 3 and 4 December 2026).
+  // the runner's own ring lanes: dashed edges between them, along the engine's lanes
   if (onRing.length > 1) {
     const f0 = newFrame();
     const f1 = newFrame();
@@ -382,7 +368,6 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     const last = onRing[onRing.length - 1]!;
     const L = ctx.track.lapLength;
     const fromStart = (s: number): number => ((s - first) % L + L) % L;
-    const toEnd = (s: number): number => ((last - s) % L + L) % L;
     // the runner's lanes that flow through the ring: road lanes and the median lane that becomes the
     // ring's inner lane (one continuous strip, different ids on each side)
     const ringLanes = (s: number): { k: number; o: number; w: number }[] => {
@@ -407,7 +392,6 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     for (const s of onRing) {
       const s1 = (s + 1) % L;
       if (fromStart(s1) > fromStart(last)) continue;
-      const wgt = 1;
       ctx.track.frameAt(s, f0);
       ctx.track.frameAt(s1, f1);
       // the same dashes as road.ts (4 m paint / 6 m gap aligned to s): the approach's lines run on
@@ -417,28 +401,6 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
         for (let i = 0; i < Math.min(e0.length, e1.length); i++) {
           const hw = 0.06;
           up(paint, W3(f0, e0[i]! - hw, 0.011), W3(f0, e0[i]! + hw, 0.011), W3(f1, e1[i]! + hw, 0.011), W3(f1, e1[i]! - hw, 0.011), white);
-        }
-      }
-      // arrows every 20 m in each lane, pointing the way its traffic drives (the ring lanes' flow:
-      // at the runner, who goes round against the ring traffic)
-      if (Math.floor(s) % 20 === 10 && wgt >= 1 && toEnd(s) > 10 && fromStart(s) > 4) {
-        const lay = ctx.track.layoutAt(s);
-        for (const { k, o: c0 } of ringLanes(s)) {
-          const flow = lay.flow[k] ?? 0;
-          if (flow === 0) continue;
-          // tail, head base and tip along s (the arrow spans s .. s + 3.6 either way)
-          const tail = flow > 0 ? s : s + 3.6;
-          const fa = newFrame();
-          const fb = newFrame();
-          const fc = newFrame();
-          ctx.track.frameAt(((tail % L) + L) % L, fa);
-          ctx.track.frameAt((((tail + flow * 2.2) % L) + L) % L, fb);
-          ctx.track.frameAt((((tail + flow * 3.6) % L) + L) % L, fc);
-          up(paint, W3(fa, c0 - 0.08, 0.012), W3(fa, c0 + 0.08, 0.012), W3(fb, c0 + 0.08, 0.012), W3(fb, c0 - 0.08, 0.012), white);
-          tri(paint, W3(fb, c0 - 0.45, 0.012), W3(fb, c0 + 0.45, 0.012), W3(fc, c0, 0.012), white);
-          const fm = newFrame();
-          ctx.track.frameAt((s + 1.8) % L, fm);
-          reportArrow({ x: fm.x + fm.nx * c0, z: fm.z + fm.nz * c0, ux: fm.tx * flow, uz: fm.tz * flow, what: "ring-lane" });
         }
       }
     }

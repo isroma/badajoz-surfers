@@ -43,6 +43,8 @@ export const NOSE_GAP = 2.0;
 const ISLAND_CORNER = 2.5;
 /** Splitter islands of the arms the route does not take start this far beyond the outer kerb. */
 const SPLIT_GAP = 2.6;
+/** A splitter island smaller than this (m², after the runner's lanes are cut out of it) is left out. */
+const SPLIT_MIN_AREA = 14;
 
 /** Surface kinds of the partition. */
 export const SURF = { NONE: 0, ROAD: 1, RUN: 2, PED: 3, PAVE: 4, GREEN: 5, HARD: 6, ISLAND: 7 } as const;
@@ -746,6 +748,28 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     eIsland.v[k] = Math.max(Math.hypot(gx0 + ix * H - cx, gz0 + iz * H - cz) - rb.rInner, -fThrough.v[k]!);
   }
   const oIsland = through.length ? opened(eIsland, ISLAND_CORNER) : eIsland;
+  // A splitter the runner's lanes leave only a scrap of (a disc of kerb in the middle of the road,
+  // playtest of 4 December 2026) is not built at all.
+  {
+    const seen = new Uint8Array(gn * gn);
+    for (let k0 = 0; k0 < gn * gn; k0++) {
+      if (seen[k0] || fSplit.v[k0]! > 0) continue;
+      const comp: number[] = [k0];
+      seen[k0] = 1;
+      let kept = 0;
+      for (let q = 0; q < comp.length; q++) {
+        const k = comp[q]!;
+        if (Math.max(1 - fRun.v[k]!, 1 - fRunRoad.v[k]!, -fGreen.v[k]!, -fHard.v[k]!) <= 0) kept++;
+        const ix = k % gn;
+        for (const nk of [ix > 0 ? k - 1 : -1, ix < gn - 1 ? k + 1 : -1, k - gn, k + gn]) {
+          if (nk < 0 || nk >= gn * gn || seen[nk] || fSplit.v[nk]! > 0) continue;
+          seen[nk] = 1;
+          comp.push(nk);
+        }
+      }
+      if (kept * H * H < SPLIT_MIN_AREA) for (const k of comp) fSplit.v[k] = 1;
+    }
+  }
   const eGreen = mk(), eHard = mk(), eSplit = mk(), ePave = mk();
   for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) {
     const k = iz * gn + ix;

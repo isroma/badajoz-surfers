@@ -4,6 +4,7 @@ import { validateCity, CityDataError, type CityData } from "./data";
 import { createTrack, createFrame, smoothPassesFor, wallClearance } from "./track";
 import { LANES, LANE_MIN, sectionLayout, type LaneLayout } from "./lanes";
 import { formatLayoutTable } from "./print-layouts";
+import { SPLIT_MIN } from "./walls";
 import {
   bucketByChunk,
   createGridIndex,
@@ -293,7 +294,9 @@ describe("lane layouts: always three lanes (issue #47)", () => {
       const a = st[i]!;
       const len = a.toS - a.fromS;
       const seam = a.fromS === 0 || a.toS === lap;
-      if (len < 120 && !seam) expect(a.section.roundabout !== null || a.layout.ids.includes("ring-2"), `short stretch at ${a.fromS}`).toBe(true);
+      // (or a street cut where its walls stand further apart: walls.ts SPLIT_MIN, less the easing)
+      const cut = len >= SPLIT_MIN / 2 && (st[i - 1]?.section === a.section || st[i + 1]?.section === a.section);
+      if (len < 120 && !seam) expect(a.section.roundabout !== null || a.layout.ids.includes("ring-2") || cut, `short stretch at ${a.fromS}`).toBe(true);
       if (i > 0) expect(st[i - 1]!.layout.id, `same layout at ${a.fromS}`).not.toBe(a.layout.id);
     }
     const byId = new Map<string, LaneLayout>();
@@ -382,6 +385,8 @@ describe("lane layouts: always three lanes (issue #47)", () => {
     for (const rb of track.roundabouts) {
       expect(rb.stretchIndices.length, rb.id).toBeGreaterThan(0);
       const on = track.layoutAt((rb.entryS + rb.exitS) / 2);
+      // (Plaza de Minayo is only clipped, 12 m: the next street's lanes, moved clear of its island)
+      if (rb.exitS - rb.entryS < 15 && !on.ids.includes("ring-2")) continue;
       expect(on.ids, rb.id).toEqual(["walk-L", "own-1", "ring-2"]);
       // Clockwise, against the ring traffic: every ring lane comes towards the runner.
       expect(on.flow, rb.id).toEqual([0, -1, -1]);

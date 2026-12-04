@@ -54,8 +54,9 @@ describe("city art: painted arrows follow the traffic (issue #47)", () => {
       collectArrows(null);
     }
     const byKind = (w: string): number => arrows.filter((a) => a.what === w).length;
-    expect(byKind("ring")).toBeGreaterThan(20);
-    expect(byKind("ring-lane")).toBeGreaterThan(10);
+    // none round a ring (they read as directions for the runner, pointing the wrong way)
+    expect(byKind("ring")).toBe(0);
+    expect(byKind("ring-lane")).toBe(0);
     expect(byKind("approach")).toBeGreaterThan(10);
 
     const bad: string[] = [];
