@@ -686,17 +686,19 @@ function chunkDetail(ctx: CityCtx, bag: Bag, ts: TS, _chunk: number, s0: number,
     bin(bag, p.x, p.y, p.z);
   }
 
-  // potted orange trees along pedestrian streets, beside the runnable lanes where there is room
-  for (let s = Math.ceil(s0 / 22) * 22 + 5; s < s1; s += 22) {
+  // potted orange trees in rows along pedestrian streets (#47: a row each side, every 11 m),
+  // beside the runnable lanes where there is room
+  for (let s = Math.ceil(s0 / 11) * 11 + 5; s < s1; s += 11) {
     const e = nearestEdge(edges, s);
     if (!e || e.bridge || !e.pedestrian) continue;
     const lay = e.layout;
-    const side = Math.round(s / 22) % 2 === 0 ? 1 : -1;
-    const lat = side > 0 ? lay.right + 1.0 : lay.left - 1.0;
-    if (side > 0 ? lat > e.outerR - 0.6 : lat < e.outerL + 0.6) continue;
-    if (lay.carriageways.some((c) => lat > c.from - 1 && lat < c.to + 1)) continue;
-    const p = ts.p(s, lat, 0);
-    pottedOrange(bag, p.x, p.y, p.z, hash01(Math.round(s), 71));
+    for (const side of [1, -1] as const) {
+      const lat = side > 0 ? lay.right + 1.0 : lay.left - 1.0;
+      if (side > 0 ? lat > e.outerR - 0.6 : lat < e.outerL + 0.6) continue;
+      if (lay.carriageways.some((c) => lat > c.from - 1 && lat < c.to + 1)) continue;
+      const p = ts.p(s, lat, 0);
+      pottedOrange(bag, p.x, p.y, p.z, hash01(Math.round(s) * 2 + (side > 0 ? 1 : 0), 71));
+    }
   }
 
   // street name plaques where side streets leave

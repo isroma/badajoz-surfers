@@ -73,7 +73,23 @@ export function emitOranges(acc: Acc, x: number, cy: number, z: number, rx: numb
 const xf = (x: number, y: number, z: number, sx: number, sy: number, sz: number, ry = 0): THREE.Matrix4 =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry), new THREE.Vector3(sx, sy, sz));
 
-/** Emit one tree; `detail` (trees along the route) gets the rounder crown. */
+/**
+ * A fuller crown for the trees along the route (#47): three faceted lumps round the crown's
+ * centre (a big one and two smaller ones, offset and turned by the seed, each its own tone of
+ * green) instead of one smooth ellipsoid; 60 faces, fewer than the old 80-face crown.
+ */
+function lumpyCrown(acc: Acc, x: number, cy: number, z: number, rx: number, ry: number, col: THREE.Color, seed: number, ph: number, swayBase: number): void {
+  const spin = seed * 6.28;
+  emitGeo(acc, ICO, xf(x, cy, z, rx * 0.86, ry * 0.9, rx * 0.86, spin), col, swayBase, 1, ph);
+  for (let k = 0; k < 2; k++) {
+    const a = spin + k * 2.6 + 0.7;
+    const s = 0.62 + 0.12 * hash01(Math.floor(seed * 1e5) + k, 7);
+    const tone = col.clone().multiplyScalar(k ? 1.07 : 0.93);
+    emitGeo(acc, ICO, xf(x + Math.cos(a) * rx * 0.5, cy + ry * (k ? 0.28 : -0.12), z + Math.sin(a) * rx * 0.5, rx * s, ry * s, rx * s, spin + k), tone, swayBase, 1, ph + k);
+  }
+}
+
+/** Emit one tree; `detail` (trees along the route) gets the fuller crown. */
 export function emitTree(acc: Acc, t: TreeSpec, detail: boolean): void {
   const crownGeo = detail ? ICO_FINE : ICO;
   const { x, y, z, h } = t;
@@ -90,17 +106,27 @@ export function emitTree(acc: Acc, t: TreeSpec, detail: boolean): void {
       const tw = t.sp === "palm" ? 0.32 : 0.22;
       emitGeo(acc, TRUNK, xf(x, y + H * 0.45, z, tw, H * 0.9, tw), trunk, 0, 0.1, ph);
       const top = y + H * 0.9;
-      const n = 7;
+      const L = t.sp === "palm" ? 2.6 : 1.8;
+      // the crown's head (the old leaf bases), in the trunk's tone
+      emitGeo(acc, OCT, xf(x, top - 0.1, z, tw * 1.9, 0.55, tw * 1.9, spin), trunk.clone().multiplyScalar(1.1), 0.4, 0.6, ph);
+      const n = detail ? 9 : 7;
       for (let k = 0; k < n; k++) {
         const a = spin + (k / n) * Math.PI * 2;
-        // a flat, drooping leaf blade: a stretched, flattened octahedron
-        const L = t.sp === "palm" ? 2.6 : 1.8;
-        const m = new THREE.Matrix4().compose(
-          new THREE.Vector3(x + Math.cos(a) * L * 0.55, top - 0.25, z + Math.sin(a) * L * 0.55),
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -a, -0.35, "YXZ")),
-          new THREE.Vector3(L * 0.6, 0.08, 0.32),
-        );
-        emitGeo(acc, OCT, m, crown, 0.6, 1, ph + k);
+        // an arched leaf: a blade rising out of the head, then one drooping from its tip (near the
+        // route; far palms keep one blade per leaf); flat stretched octahedra
+        const blade = (ox: number, oy: number, len: number, tilt: number, s0: number, s1: number): void => {
+          const m = new THREE.Matrix4().compose(
+            new THREE.Vector3(x + Math.cos(a) * (ox + len * 0.5 * Math.cos(tilt)), oy + len * 0.5 * Math.sin(tilt), z + Math.sin(a) * (ox + len * 0.5 * Math.cos(tilt))),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -a, tilt, "YXZ")),
+            new THREE.Vector3(len * 0.55, 0.07, 0.34),
+          );
+          emitGeo(acc, OCT, m, k % 2 ? crown : crown.clone().multiplyScalar(0.9), s0, s1, ph + k);
+        };
+        if (detail) {
+          const l1 = L * 0.55;
+          blade(0.1, top, l1, 0.3, 0.6, 0.8);
+          blade(0.1 + l1 * Math.cos(0.3), top + l1 * Math.sin(0.3), L * 0.6, -0.55, 0.8, 1);
+        } else blade(0.05, top - 0.25 + L * 0.3 * Math.sin(0.35), L * 1.1, -0.35, 0.6, 1);
       }
       return;
     }
@@ -126,7 +152,8 @@ export function emitTree(acc: Acc, t: TreeSpec, detail: boolean): void {
       emitGeo(acc, TRUNK, xf(x, y + H * 0.18, z, 0.12, H * 0.36, 0.12), trunk, 0, 0, ph);
       const R = Math.min(rr, 2);
       const cy = y + H * 0.62;
-      emitGeo(acc, crownGeo, xf(x, cy, z, R, H * 0.4, R, spin), new THREE.Color(PAL.orangeLeaf), 0.2, 0.8, ph);
+      if (detail) lumpyCrown(acc, x, cy, z, R, H * 0.4, new THREE.Color(PAL.orangeLeaf), t.seed, ph, 0.2);
+      else emitGeo(acc, crownGeo, xf(x, cy, z, R, H * 0.4, R, spin), new THREE.Color(PAL.orangeLeaf), 0.2, 0.8, ph);
       if (detail) emitOranges(acc, x, cy, z, R, H * 0.4, t.seed, ph);
       return;
     }
@@ -134,7 +161,8 @@ export function emitTree(acc: Acc, t: TreeSpec, detail: boolean): void {
       // plane tree (and jacaranda, green too): trunk and a broad round crown
       const tH = h * 0.4;
       emitGeo(acc, TRUNK, xf(x, y + tH / 2, z, Math.min(0.35, 0.1 + h * 0.015), tH, Math.min(0.35, 0.1 + h * 0.015)), trunk, 0, 0.1, ph);
-      emitGeo(acc, crownGeo, xf(x, y + tH + (h - tH) * 0.48, z, rr, (h - tH) * 0.55, rr, spin), crown, 0.3, 1, ph);
+      if (detail) lumpyCrown(acc, x, y + tH + (h - tH) * 0.48, z, rr, (h - tH) * 0.55, crown, t.seed, ph, 0.3);
+      else emitGeo(acc, crownGeo, xf(x, y + tH + (h - tH) * 0.48, z, rr, (h - tH) * 0.55, rr, spin), crown, 0.3, 1, ph);
     }
   }
 }

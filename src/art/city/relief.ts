@@ -158,6 +158,7 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
       if (windowDetail && toRoad <= WINDOW_REACH && WINDOW_DEPTH.has(pb.typ)) windowDepth(bag, pb, st, ring, i, footAt(i, 0), footAt(i, 1), over);
       // balconies: one slab and a dark railing band per floor along the facade
       if (st.accentKind === "balconies" && st.floors > 0) {
+        const parapet = st.wall.clone().lerp(new THREE.Color(PAL.whitewash), 0.5);
         // (per ground-floor step, so the slabs follow the window rows of each house on a slope)
         for (const sp of steps) {
           const sl = len * (sp.t1 - sp.t0);
@@ -168,7 +169,10 @@ export function buildRelief(ctx: CityCtx, bag: Bag, chunk: number, s0: number, s
             if (y - g < CLEARANCE + 0.5 && [-0.5, -0.25, 0, 0.25, 0.5].some((t) => over(mx + ux * len * (tm + t * (sp.t1 - sp.t0)) + nx * 1.6, mz + uz * len * (tm + t * (sp.t1 - sp.t0)) + nz * 1.6, pb.src.s))) continue;
             p.push(new THREE.Matrix4().makeRotationY(ry).setPosition(mx + ux * len * tm, y, mz + uz * len * tm));
             p.box(0, 0.06, 0.45, sl - 1.2, 0.14, 0.9, 0xfcf8f1, m);
-            p.box(0, 0.6, 0.88, sl - 1.2, 0.9, 0.04, PAL.darkGrey, m);
+            // a solid parapet in the wall's own plaster with a thin iron rail on it (#47: the old
+            // dark railing band made whole facades read as black stripes)
+            p.box(0, 0.5, 0.86, sl - 1.2, 0.74, 0.08, parapet, m);
+            p.box(0, 0.92, 0.86, sl - 1.2, 0.05, 0.1, PAL.darkGrey, m);
             p.pop();
           }
         }
