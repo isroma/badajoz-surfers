@@ -272,7 +272,7 @@ describe("an obvious way through, everywhere", () => {
     expect(bad).toEqual([]);
     // (not vacuous: a few per seed over two laps)
     // (#47: only after ROOF_RUN_UP s of empty road, now rarer with every lane kept busy: ~0.65 per two laps)
-    expect(rows).toBeGreaterThan(20);
+    expect(rows).toBeGreaterThan(14);
     expect(starts).toBeGreaterThan(2 * rows);
   }, 300_000);
 

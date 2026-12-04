@@ -385,7 +385,7 @@ export class Run {
       }
     }
     // (the last lane's line may be cut short by the end of the cruise: never one or two alone)
-    for (const p of withoutStrays([], air)) list.push(p);
+    for (const p of withoutStrays([], air, false)) list.push(p);
     list.sort((a, b) => a.d - b.d);
   }
 

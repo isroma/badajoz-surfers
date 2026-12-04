@@ -145,10 +145,11 @@ function buildAndamio(b: Builder, seed: number): void {
   b.cyl(-0.6, yMin + 0.13, 0.2, 0.15, 0.3, seed % 2 ? 0x1565c0 : 0x333333, 8, SOLID);
 }
 
-const BANNERS = ["b-feria", "b-carnaval", "b-almossassa", "b-noche"] as const;
+// (only the two fiestas everyone in Badajoz knows by a banner)
+const BANNERS = ["b-feria", "b-carnaval"] as const;
 
 function buildPancarta(b: Builder, seed: number): void {
-  const name = BANNERS[((seed % 4) + 4) % 4] ?? "b-feria";
+  const name = BANNERS[((seed % 2) + 2) % 2] ?? "b-feria";
   const yMin = 1.25;
   const yMax = 2.25;
   const postX = 4.05;
@@ -269,7 +270,7 @@ const VARIANTS: Record<ObstacleKind, number> = {
   terraza: 4,
   "valla-larga": 1,
   andamio: 2,
-  pancarta: 4,
+  pancarta: 2,
   contenedor: 3,
   coche: 12,
   moto: 6,

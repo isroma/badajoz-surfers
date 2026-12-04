@@ -899,7 +899,8 @@ class Game implements GameApi {
     const h0 = this.space.frame(p + 5).heading;
     const h1 = this.space.frame(p + 40).heading;
     // heading grows when the route turns left (towards -lateral)
-    return Math.max(-3, Math.min(3, -(h1 - h0) * 4));
+    // (up to 6 m: on a sharp corner the camera must show the street it is turning into)
+    return Math.max(-6, Math.min(6, -(h1 - h0) * 5));
   }
 
   /** A debug helper was used: if a run is under way, it must not count for the save. */

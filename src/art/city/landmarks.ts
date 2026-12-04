@@ -169,7 +169,7 @@ export function buildLandmarks(ctx: CityCtx, ground: GroundLayer): THREE.Group {
   });
   part("bar-el-puente", (bag, fac, top) => {
     barElPuente(ctx, bag, fac, top, ts);
-    startSign(ctx, bag, ts);
+    // (no name board at the start: a sign on two posts beside the bridge read as made up)
   });
   const tem = L("templete-san-francisco");
   if (tem?.x !== undefined && tem.z !== undefined) {

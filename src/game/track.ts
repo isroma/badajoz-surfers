@@ -642,7 +642,20 @@ export class TrackGenerator {
     for (let i = b.obstacles.length - 1; i >= 0; i--) {
       const o = b.obstacles[i]!;
       // (a standing obstacle in one lane: on that lane's real line, which blends near a boundary)
-      if (track && o.k === 0 && OBSTACLE_DEFS[o.kind].lanes === 1) o.x = laneOffsetAt(track, o.lane, o.d);
+      if (track && o.k === 0 && OBSTACLE_DEFS[o.kind].lanes === 1) {
+        const x = laneOffsetAt(track, o.lane, o.d);
+        // the tree rule on the line it really stands on (the builder checked the lane's own line,
+        // with the pattern's layout: near a street change both may differ)
+        if (!OBSTACLE_DEFS[o.kind].vehicle) {
+          const def = OBSTACLE_DEFS[o.kind];
+          const course = this.course();
+          const hit = course
+            ? inRange(course.trees, course.lapLength, o.d - def.length / 2 - 1.5, o.d + def.length / 2 + 1.5).some(({ item }) => Math.abs(item.lateral - x) < def.width / 2 + item.r + 1)
+            : false;
+          if (hit) return true;
+        }
+        o.x = x;
+      }
       if (!this.blockedObstacle(o)) continue;
       const rides = b.pickups.some((p) => p.ride?.spawn === o) || b.slots.some((p) => p.ride?.spawn === o);
       if (o.k !== 0 && !essential && !rides) b.obstacles.splice(i, 1);
@@ -1046,8 +1059,10 @@ export class TrackGenerator {
     // (only as far as what was really placed: a pattern thinned to nothing leaves the gap open)
     this.contentEnd = Math.max(prevEnd, reach);
     const lastPickup = this.pickups[this.pickups.length - 1];
-    for (const p of kept) this.pickups.push(p);
-    if (lastPickup && kept[0] && kept[0].d < lastPickup.d) this.pickups.sort((a, c) => a.d - c.d);
+    // (again against the filler just laid: together they must not make a line too long)
+    const final = withoutStrays(this.pickups, kept);
+    for (const p of final) this.pickups.push(p);
+    if (lastPickup && final[0] && final[0].d < lastPickup.d) this.pickups.sort((a, c) => a.d - c.d);
 
     this.placed.push({ name, start: b.start, end: b.end });
     this.lineX = laneOffset(ctx.layout, b.line);
