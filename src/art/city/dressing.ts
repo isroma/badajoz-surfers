@@ -416,13 +416,13 @@ function pottedOrange(b: Bag, x: number, y: number, z: number, seed: number): vo
   if (blockedAt(x, z, y)) return;
   const p = b.props;
   const m = propMaterial(true);
-  p.cyl(x, y, z, 0.34, 0.55, PAL.pot, 8, m, 0.44);
-  p.cyl(x, y + 0.55, z, 0.46, 0.08, new THREE.Color(PAL.pot).multiplyScalar(0.88), 8, m);
+  p.cyl(x, y, z, 0.34, 0.55, PAL.pot, 6, m, 0.44);
+  p.cyl(x, y + 0.55, z, 0.46, 0.08, new THREE.Color(PAL.pot).multiplyScalar(0.88), 6, m);
   p.cyl(x, y + 0.6, z, 0.06, 0.7, PAL.trunk, 5, m);
   const r = 0.62 + seed * 0.15;
   const cy = y + 1.55;
   p.add(POT_CROWN, new THREE.Matrix4().compose(new THREE.Vector3(x, cy, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), seed * 6.28), new THREE.Vector3(r, r * 0.9, r)), PAL.orangeLeaf, m);
-  for (let k = 0; k < 6; k++) {
+  for (let k = 0; k < 5; k++) {
     const a = seed * 20 + k * 1.9;
     const el = -0.2 + 0.25 * (k % 3);
     p.add(FRUIT, new THREE.Matrix4().makeScale(0.09, 0.09, 0.09).setPosition(x + Math.cos(a) * Math.cos(el) * r * 0.95, cy + Math.sin(el) * r * 0.9, z + Math.sin(a) * Math.cos(el) * r * 0.95), PAL.orangeFruit, m);
@@ -686,17 +686,19 @@ function chunkDetail(ctx: CityCtx, bag: Bag, ts: TS, _chunk: number, s0: number,
     bin(bag, p.x, p.y, p.z);
   }
 
-  // potted orange trees along pedestrian streets, beside the runnable lanes where there is room
-  for (let s = Math.ceil(s0 / 22) * 22 + 5; s < s1; s += 22) {
+  // potted orange trees in rows along pedestrian streets (#47: a row each side, every 11 m),
+  // beside the runnable lanes where there is room
+  for (let s = Math.ceil(s0 / 11) * 11 + 5; s < s1; s += 11) {
     const e = nearestEdge(edges, s);
     if (!e || e.bridge || !e.pedestrian) continue;
     const lay = e.layout;
-    const side = Math.round(s / 22) % 2 === 0 ? 1 : -1;
-    const lat = side > 0 ? lay.right + 1.0 : lay.left - 1.0;
-    if (side > 0 ? lat > e.outerR - 0.6 : lat < e.outerL + 0.6) continue;
-    if (lay.carriageways.some((c) => lat > c.from - 1 && lat < c.to + 1)) continue;
-    const p = ts.p(s, lat, 0);
-    pottedOrange(bag, p.x, p.y, p.z, hash01(Math.round(s), 71));
+    for (const side of [1, -1] as const) {
+      const lat = side > 0 ? lay.right + 1.0 : lay.left - 1.0;
+      if (side > 0 ? lat > e.outerR - 0.6 : lat < e.outerL + 0.6) continue;
+      if (lay.carriageways.some((c) => lat > c.from - 1 && lat < c.to + 1)) continue;
+      const p = ts.p(s, lat, 0);
+      pottedOrange(bag, p.x, p.y, p.z, hash01(Math.round(s) * 2 + (side > 0 ? 1 : 0), 71));
+    }
   }
 
   // street name plaques where side streets leave

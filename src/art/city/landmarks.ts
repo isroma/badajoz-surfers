@@ -6,7 +6,9 @@
  * de Espantaperros, the Puerta de Palmas, the Puente de Palmas (granite arches, cutwaters), the
  * Universidad and Autonomía bridges, the templete of Paseo de San Francisco, storks' nests.
  */
-import { buildRoundabout, ringsOf, type Ring } from "./roundabouts";
+import { buildRoundabout, onAnyCarriageway, ringsOf, type Ring } from "./roundabouts";
+import { arcadeEdges } from "./buildings";
+import { hash01 } from "./shared";
 import { footSolid, pool as lightPool } from "./dressing";
 import { KERB, pavementOuter } from "./road";
 import * as THREE from "three";
@@ -18,16 +20,17 @@ import { PAL } from "../palette";
 import { CURTAIN, type CityCtx } from "./context";
 import { centroid, distToSeg, obb, pointInFlat, ringPoints, signedArea, type P2 } from "./geo";
 import type { GroundLayer } from "./ground";
-import { T, xf } from "../geom";
-import { espantaperros } from "../landmarks/alcazaba";
+import { T, xf, type Builder } from "../geom";
+import { patRect, patUv, type PatKind } from "./paving";
 import { merlons } from "../landmarks/casco";
 /** Flat wall colours of the landmark surfaces (the old atlas tile names). */
-const FT = { stone: PAL.stone, stonePlain: PAL.stone, tapial: PAL.albero, renderWindows: 0xfcf8f1, glassShop: 0xfcf8f1 } as const;
+const FT = { stone: PAL.stone, stonePlain: PAL.stone, tapial: 0xd8a466, renderWindows: 0xfcf8f1, glassShop: 0xfcf8f1 } as const;
 
 const CONCRETE = 0xeeece6;
 const CONCRETE_SHADE = 0xd6d3cb;
-const GRANITE = 0xcfc4ac;
-const GRANITE_DARK = 0xb3a78f;
+/** Granite ashlar of the gate and the bridge, warm in the sun (the brief's ochre stone). */
+const GRANITE = 0xd8c8a6;
+const GRANITE_DARK = 0xbcab8a;
 const TAPIAL_COL = 0xd2a26c;
 
 /** Textured wall quad a→b between y0 and y1 (atlas tile `tile`, all bands), normal to the left of a→b... */
@@ -38,13 +41,16 @@ function texWall(acc: Acc, ax: number, az: number, ay0: number, ay1: number, bx:
   acc.set("aTile", tile, tile, tile, 1e4);
   acc.set("aSeed", 0, 2);
   const n = new THREE.Vector3(-(bz - az) / len, 0, (bx - ax) / len);
-  const u1 = len / bay;
-  const f = (y: number, y0: number): number => 1 + (y - y0) / 3;
-  const base = Math.min(ay0, by0);
-  acc.quad(
-    new THREE.Vector3(ax, ay0, az), new THREE.Vector3(bx, by0, bz), new THREE.Vector3(bx, by1, bz), new THREE.Vector3(ax, ay1, az),
-    [0, f(ay0, base)], [u1, f(by0, base)], [u1, f(by1, base)], [0, f(ay1, base)], tint, tint, tint, tint, n,
-  );
+  void bay;
+  // stone faces are drawn as masonry (paving.ts): granite and ochre stone in ashlar, the
+  // Alcazaba's rammed earth as chunky rubble
+  const pat = tile === FT.stone ? patUv("ashlar") : tile === FT.tapial ? patUv("rubble") : ([0, 0] as [number, number]);
+  acc.quad(new THREE.Vector3(ax, ay0, az), new THREE.Vector3(bx, by0, bz), new THREE.Vector3(bx, by1, bz), new THREE.Vector3(ax, ay1, az), pat, pat, pat, pat, tint, tint, tint, tint, n);
+}
+
+/** A box drawn as masonry of kind `k` (paving.ts): the Builder's box with the pattern flag. */
+function stoneBox(p: Builder, x: number, y: number, z: number, w: number, h: number, d: number, color: number, m: THREE.Material, ry = 0, k: PatKind = "ashlar"): void {
+  p.add(T.box, xf(x, y, z, w, h, d, 0, ry, 0), color, m, patRect(k));
 }
 
 /** Extrude a footprint ring (signed area < 0) with a facade tile, flat top. */
@@ -118,6 +124,7 @@ export function buildLandmarks(ctx: CityCtx, ground: GroundLayer): THREE.Group {
   if (ayu?.footprint?.[0]) part("ayuntamiento", (bag, fac, top) => ayuntamiento(bag, fac, top, cwRing(ayu.footprint![0]!), ayu.ground ?? 16.5, L("plaza-espana")));
   const pe = L("plaza-espana");
   if (pe?.footprint?.[0]) part("plaza-espana", (bag) => plazaEspana(ctx, bag, pe.footprint![0]!));
+  part("plaza-alta", (bag) => plazaAltaDressing(ctx, bag));
   part("murallas", (bag, fac, top) => murallas(ctx, bag, fac, top, false));
   // merlons and towers per wall, so each is culled on its own
   // merlons and towers per 250 m tile (culled by distance at 420 m)
@@ -136,10 +143,10 @@ export function buildLandmarks(ctx: CityCtx, ground: GroundLayer): THREE.Group {
     const ez = esp.z;
     part("espantaperros", (bag) => {
       const base = esp.ground ?? ctx.terrainAt(ex, ez);
-      bag.props.push(xf(ex, base, ez, 1, 0.84, 1));
-      espantaperros(bag.props, 0, 0, 0);
+      bag.props.push(xf(ex, base, ez));
+      espantaperros(bag.props, propMaterial(true));
       bag.props.pop();
-      storkNest(bag, ex, base + 0.84 * 33.4, ez);
+      storkNest(bag, ex, base + 28.4, ez);
     });
   }
   const pp = L("puerta-palmas");
@@ -499,7 +506,7 @@ function catedral(bag: Bag, fac: Acc, top: Acc, ring: P2[], g0: number, peak: nu
       const mx = (a.x + b.x) / 2;
       const mz = (a.z + b.z) / 2;
       // a projecting stone plinth and a string course on every wall
-      p.box(mx + nx * 0.15, g0 + 0.4, mz + nz * 0.15, len, 2.2, 0.3, 0xc9b590, m, rot);
+      stoneBox(p, mx + nx * 0.15, g0 + 0.4, mz + nz * 0.15, len, 2.2, 0.3, 0xc9b590, m, rot);
       p.box(mx + nx * 0.12, g0 + 8.2, mz + nz * 0.12, len, 0.45, 0.25, 0xe6d7b6, m, rot);
       // buttresses every ~9 m, a high slit window and a small one below in every bay
       const n = Math.max(1, Math.round(len / 9));
@@ -512,7 +519,7 @@ function catedral(bag: Bag, fac: Acc, top: Acc, ring: P2[], g0: number, peak: nu
         if (k === 0) continue;
         const x = a.x + ux * ((k * len) / n);
         const z = a.z + uz * ((k * len) / n);
-        p.box(x + nx * 0.6, g0 + (naveTop - 2 - g0) / 2 - 1, z + nz * 0.6, 1.3, naveTop - 2 - g0 + 2, 1.2, 0xd8c6a2, m, rot);
+        stoneBox(p, x + nx * 0.6, g0 + (naveTop - 2 - g0) / 2 - 1, z + nz * 0.6, 1.3, naveTop - 2 - g0 + 2, 1.2, 0xd8c6a2, m, rot);
       }
     }
   }
@@ -529,7 +536,7 @@ function catedral(bag: Bag, fac: Acc, top: Acc, ring: P2[], g0: number, peak: nu
   const ry = Math.atan2(o.ux, o.uz);
   p.push(xf(tx, g0, tz, 1, 1, 1, 0, ry, 0));
   const H = peak - 7;
-  p.box(0, H / 2 - 1, 0, w, H + 2, w, 0xd8c6a2, m);
+  stoneBox(p, 0, H / 2 - 1, 0, w, H + 2, w, 0xd8c6a2, m);
   p.box(0, 1.5, 0, w + 0.8, 3, w + 0.8, 0xbfae8b, m);
   for (const y of [11, 18, 24]) for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
     p.push(xf(0, 0, 0, 1, 1, 1, 0, r, 0));
@@ -618,6 +625,62 @@ export function plazaEspana(ctx: CityCtx, bag: Bag, flat: number[]): void {
         const bz = pz + ((c.z - z) / dl) * 1.6;
         p.box(bx, y + 0.45, bz, 1.8, 0.08, 0.5, 0xbfb6a2, m, Math.atan2(c.x - x, c.z - z) + Math.PI / 2);
         p.box(bx, y + 0.22, bz, 1.5, 0.44, 0.3, 0xb3a994, m, Math.atan2(c.x - x, c.z - z) + Math.PI / 2);
+      }
+    }
+  }
+}
+
+/**
+ * Plaza Alta's furniture (#47): iron lanterns on posts along the arcades every ~12 m and café
+ * terraces in front of a few of them (tables and parasols), the square itself left open as it is.
+ * Nothing within 1.5 m of the runnable surface or on a carriageway; on the drawn ground.
+ */
+function plazaAltaDressing(ctx: CityCtx, bag: Bag): void {
+  const p = bag.props;
+  const m = propMaterial(true);
+  const iron = 0x1d2022;
+  const clear = (x: number, z: number): boolean => {
+    const pr = ctx.track.project(x, z);
+    const wl = ctx.wideLayout(pr.s);
+    return !(pr.lateral > wl.left - 1.5 && pr.lateral < wl.right + 1.5) && !onAnyCarriageway(ctx, x, z, 0.5);
+  };
+  let terraces = 0;
+  for (const pb of ctx.buildings) {
+    if (pb.typ !== "plazaAlta") continue;
+    for (const [i] of arcadeEdges(ctx, pb)) {
+      const a = pb.ring[i]!;
+      const d = pb.ring[(i + 1) % pb.ring.length]!;
+      const len = Math.hypot(d.x - a.x, d.z - a.z);
+      const ux = (d.x - a.x) / len;
+      const uz = (d.z - a.z) / len;
+      const nx = -uz;
+      const nz = ux;
+      for (let t = 2.5; t < len - 1.5; t += 12) {
+        const x = a.x + ux * t + nx * 1.3;
+        const z = a.z + uz * t + nz * 1.3;
+        if (!clear(x, z)) continue;
+        const y = ctx.surfaceAt(x, z);
+        p.cyl(x, y, z, 0.16, 0.6, iron, 8, m, 0.1);
+        p.cyl(x, y + 0.6, z, 0.06, 2.9, iron, 6, m, 0.045);
+        p.cyl(x, y + 3.5, z, 0.2, 0.08, iron, 6, m);
+        p.cyl(x, y + 3.58, z, 0.18, 0.55, 0xffffff, 6, glowMaterial(), 0.25);
+        p.cone(x, y + 4.12, z, 0.32, 0.3, iron, 6, m);
+        lightPool(bag, x, y + 0.02, z, 4.5);
+      }
+      // a terrace in front of every third arcade face long enough for one
+      if (len < 9 || hash01(pb.index, 61) > 0.45 || terraces >= 4) continue;
+      terraces++;
+      for (let k = 0; k < 3; k++) {
+        const t = len / 2 + (k - 1) * 2.8;
+        const x = a.x + ux * t + nx * 3.4;
+        const z = a.z + uz * t + nz * 3.4;
+        if (![0, 1, 2, 3, 4, 5].every((j) => clear(x + Math.cos(j * 1.05) * 1.4, z + Math.sin(j * 1.05) * 1.4))) continue;
+        const y = ctx.surfaceAt(x, z);
+        p.cyl(x, y, z, 0.04, 0.72, PAL.darkGrey, 5, m);
+        p.cyl(x, y + 0.72, z, 0.38, 0.04, 0xfcf8f1, 8, m);
+        p.cyl(x, y + 0.76, z, 0.03, 1.6, 0xfcf8f1, 4, m);
+        p.cone(x, y + 2.2, z, 1.3, 0.45, k === 1 ? PAL.almagra : 0xfcf8f1, 6, m);
+        for (const s of [-1, 1]) p.box(x + ux * s * 0.6, y + 0.45, z + uz * s * 0.6, 0.42, 0.05, 0.42, 0x9aa0a6, m);
       }
     }
   }
@@ -840,7 +903,7 @@ function murallas(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, detail: boolean, o
       }
       const th = b.h + 3;
       p.push(xf(b.x, b.g - 3, b.z, 1, 1, 1, 0, -a1, 0));
-      p.box(0, (th + 3) / 2, 0, tw, th + 3, tw, TAPIAL_COL, m);
+      stoneBox(p, 0, (th + 3) / 2, 0, tw, th + 3, tw, TAPIAL_COL, m, 0, "rubble");
       merlons(p, -tw / 2, tw / 2 - 0.3, tw / 2, tw / 2 - 0.3, th + 3, 2.0, 0xc4945e, 1.0);
       merlons(p, -tw / 2, -tw / 2 + 0.3, tw / 2, -tw / 2 + 0.3, th + 3, 2.0, 0xc4945e, 1.0);
       merlons(p, tw / 2 - 0.3, -tw / 2, tw / 2 - 0.3, tw / 2, th + 3, 2.0, 0xc4945e, 1.0);
@@ -848,6 +911,51 @@ function murallas(ctx: CityCtx, bag: Bag, fac: Acc, top: Acc, detail: boolean, o
       p.pop();
     }
   }
+}
+
+/**
+ * Torre de Espantaperros (#47): the octagonal Almohad albarrana tower in the Alcazaba's ochre
+ * rubble masonry on a battered foot, pointed windows, a corbelled crenellated parapet, and the
+ * small square brick Mudéjar lantern with arched openings under a tiled pyramid roof. About 30 m
+ * to the vane; at the local origin (the tower's foot).
+ */
+function espantaperros(p: Builder, m: THREE.Material): void {
+  const R = 5.2;
+  const H = 21.5;
+  const stone = 0xcf9e66;
+  const dark = 0xb08254;
+  const rub = patRect("rubble");
+  p.add(T.frustum(0.86, 8), xf(0, 2, 0, R + 0.9, 10, R + 0.9, 0, Math.PI / 8, 0), dark, m, rub);
+  p.add(T.cyl(8), xf(0, 7 + (H - 7) / 2, 0, R, H - 7, R, 0, Math.PI / 8, 0), stone, m, rub);
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    const r = R * Math.cos(Math.PI / 8) + 0.03;
+    // pointed-arch windows on every other face, two levels
+    if (k % 2 === 0) for (const y of [H - 5.5, H - 12]) {
+      p.box(Math.sin(a) * r, y, Math.cos(a) * r, 0.9, 2.0, 0.12, 0x3a2a1c, m, a);
+      p.add(T.cone(4), xf(Math.sin(a) * r, y + 1.0 + 0.35, Math.cos(a) * r, 0.45, 0.7, 0.06, 0, a, 0), 0x3a2a1c, m);
+    }
+  }
+  // corbels, the parapet ring and its merlons
+  p.add(T.frustum(1.12, 8), xf(0, H - 0.4, 0, R, 0.8, R, 0, Math.PI / 8, 0), dark, m);
+  p.add(T.cyl(8), xf(0, H + 0.5, 0, R + 0.6, 1.0, R + 0.6, 0, Math.PI / 8, 0), stone, m, rub);
+  for (let k = 0; k < 16; k++) {
+    const a = (k / 16) * Math.PI * 2 + Math.PI / 16;
+    p.box(Math.sin(a) * (R + 0.3), H + 1.65, Math.cos(a) * (R + 0.3), 1.1, 1.3, 0.6, stone, m, a);
+  }
+  // the brick lantern: arched openings on every side, a cornice and a tiled pyramid roof
+  const ly = H + 1;
+  const brick = 0xc06a42;
+  p.box(0, ly + 2.2, 0, 3.8, 4.4, 3.8, brick, m);
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2;
+    p.box(Math.sin(a) * 1.92, ly + 2.2, Math.cos(a) * 1.92, 1.3, 2.4, 0.1, 0x3a2418, m, a);
+    p.add(T.cone(6), xf(Math.sin(a) * 1.92, ly + 3.4 + 0.3, Math.cos(a) * 1.92, 0.65, 0.6, 0.05, 0, a, 0), 0x3a2418, m);
+  }
+  p.box(0, ly + 4.6, 0, 4.4, 0.4, 4.4, 0xd89a6a, m);
+  p.add(T.cone(4), xf(0, ly + 4.8 + 1.2, 0, 3.0, 2.4, 3.0, 0, Math.PI / 4, 0), PAL.terracotta, m, patRect("tiles"));
+  p.cyl(0, ly + 7.2, 0, 0.06, 1.4, 0x333333, 4, m);
+  p.sphere(0, ly + 8.7, 0, 0.18, 0.18, 0.18, 0xd9b44a, m, 5, 3);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -870,8 +978,8 @@ function puertaPalmas(bag: Bag, ring: P2[], g0In: number, bridge: P2[], ctx: Cit
   const tx = half + 3.5;
   p.push(xf(c.x, g0, c.z, 1, 1, 1, 0, ry, 0));
   for (const sx of [-1, 1]) {
-    p.box(sx * (half + (tx - half) / 2), topY / 2, 0, tx - half, topY, depth, GRANITE, m);
-    p.add(T.cyl(16), xf(sx * tx, (topY + 1) / 2, 0, tr, topY + 1, tr), GRANITE, m);
+    stoneBox(p, sx * (half + (tx - half) / 2), topY / 2, 0, tx - half, topY, depth, GRANITE, m);
+    p.add(T.cyl(16), xf(sx * tx, (topY + 1) / 2, 0, tr, topY + 1, tr), GRANITE, m, patRect("ashlar"));
     p.add(T.frustum(0.85, 16), xf(sx * tx, 0.7, 0, tr + 0.5, 1.4, tr + 0.5), GRANITE_DARK, m);
     p.add(T.cyl(16), xf(sx * tx, topY + 1.1, 0, tr + 0.4, 1.0, tr + 0.4), GRANITE_DARK, m);
     for (let k = 0; k < 14; k++) {
@@ -891,7 +999,7 @@ function puertaPalmas(bag: Bag, ring: P2[], g0In: number, bridge: P2[], ctx: Cit
     const xa = Math.cos(a1) * rOut;
     const xb = Math.cos(a0) * rOut;
     const yLow = spring + Math.min(Math.sin(a0), Math.sin(a1)) * rOut;
-    p.box((xa + xb) / 2, (yLow + topY) / 2, 0, Math.abs(xa - xb), topY - yLow, depth, GRANITE, m);
+    stoneBox(p, (xa + xb) / 2, (yLow + topY) / 2, 0, Math.abs(xa - xb), topY - yLow, depth, GRANITE, m);
   }
   for (const zf of [depth / 2, -depth / 2]) {
     p.sign("escudo", 0, topY - 1.2, zf + Math.sign(zf) * 0.06, 1.8, zf > 0 ? 0 : Math.PI);
@@ -950,9 +1058,9 @@ function puentePalmas(ctx: CityCtx, bag: Bag, fac: Acc, ts: TS): void {
     // pier with cutwaters (pointed both ends across the flow)
     const q = ts.p(s, 0, 0);
     p.push(xf(q.x, 0, q.z, 1, 1, 1, 0, heading, 0));
-    p.box(0, (bed + deck - 0.4) / 2, 0, half * 2 + 0.9, deck - 0.4 - bed, pierW, GRANITE, m);
+    stoneBox(p, 0, (bed + deck - 0.4) / 2, 0, half * 2 + 0.9, deck - 0.4 - bed, pierW, GRANITE, m);
     for (const sx of [-1, 1]) {
-      p.add(T.cyl(4), xf(sx * (half + 0.45), (bed + spring + 2.5) / 2, 0, pierW / Math.SQRT2, spring + 2.5 - bed, pierW / Math.SQRT2, 0, Math.PI / 4, 0), GRANITE_DARK, m);
+      p.add(T.cyl(4), xf(sx * (half + 0.45), (bed + spring + 2.5) / 2, 0, pierW / Math.SQRT2, spring + 2.5 - bed, pierW / Math.SQRT2, 0, Math.PI / 4, 0), GRANITE_DARK, m, patRect("ashlar"));
       p.add(T.cone(4), xf(sx * (half + 0.45), spring + 2.5 + 0.9, 0, pierW / Math.SQRT2, 1.8, pierW / Math.SQRT2, 0, Math.PI / 4, 0), GRANITE, m);
     }
     p.pop();
