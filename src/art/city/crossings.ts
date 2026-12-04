@@ -13,6 +13,7 @@ import { paintMaterial } from "./cmats";
 import type { CityCtx } from "./context";
 import { junctionRingAt, partitionOf, SURF } from "./junctions";
 import { inMouth } from "./mouths";
+import { drawnCarriageways } from "./road";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { PAL } from "../palette";
 
@@ -36,7 +37,8 @@ export function carriagewayUnder(ctx: CityCtx, s: number, l: number): { road: bo
     if (k !== SURF.NONE) return { road: k === SURF.ROAD, y: p.height(x, z) };
   }
   if (inMouth(ctx, s, l)) return { road: true, y: null };
-  return { road: tr.layoutAt(((s % tr.lapLength) + tr.lapLength) % tr.lapLength).carriageways.some((c) => l > c.from && l < c.to), y: null };
+  const w = ((s % tr.lapLength) + tr.lapLength) % tr.lapLength;
+  return { road: drawnCarriageways(tr, tr.stretches[tr.stretchIndexAt(w)]!, w).some((c) => l > c.from && l < c.to), y: null };
 }
 
 /** A non-road lane at (s, lateral) lies over a carriageway there (a zebra is painted). */

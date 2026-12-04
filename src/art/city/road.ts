@@ -237,8 +237,14 @@ class RoadPainter {
   /** While true, paint avoids every carriageway actually laid at each s (path colour never on a road). */
   offRoad = false;
 
+  /** The carriageways as drawn at s (drawnCarriageways, set per stretch piece), else the layout's. */
+  cws: ((s: number) => readonly { from: number; to: number }[]) | null = null;
+  private cwsAt(s: number): readonly { from: number; to: number }[] {
+    return this.cws ? this.cws(s) : this.ts.track.layoutAt(s).carriageways;
+  }
+
   private cwAt(s: number, l: number): { from: number; to: number } | null {
-    return this.ts.track.layoutAt(s).carriageways.find((c) => l >= c.from - 0.01 && l <= c.to + 0.01) ?? null;
+    return this.cwsAt(s).find((c) => l >= c.from - 0.01 && l <= c.to + 0.01) ?? null;
   }
 
   /** Paint between laterals l0 < l1 (numbers, or functions of s: lanes blending at a boundary). */
@@ -266,7 +272,7 @@ class RoadPainter {
         // nor over a side street's carriageway running across (mouths.ts: the lane crosses it on a zebra)
         if (this.hole !== null && this.hole(sm, (l0 + l1) / 2, false)) continue;
         // path paint never over a carriageway actually laid at either end of the piece
-        const cws = [...this.ts.track.layoutAt(ss[i]!).carriageways, ...this.ts.track.layoutAt(ss[i + 1]!).carriageways];
+        const cws = [...this.cwsAt(ss[i]!), ...this.cwsAt(ss[i + 1]!)];
         let pieces: [number, number][] = [[l0, l1]];
         for (const c of cws) pieces = pieces.flatMap(([p0, p1]) => (c.to <= p0 || c.from >= p1 ? [[p0, p1]] : ([[p0, c.from], [c.to, p1]] as [number, number][]).filter(([q0, q1]) => q1 - q0 > 0.05)));
         if (pieces.length !== 1 || pieces[0]![0] !== l0 || pieces[0]![1] !== l1) {
@@ -338,6 +344,57 @@ export interface RoadResult {
 }
 
 /** Lateral limits of the paved/runnable stuff, without the outer pavement. */
+const smoothstep = (t: number): number => {
+  const k = Math.min(1, Math.max(0, t));
+  return k * k * (3 - 2 * k);
+};
+
+/**
+ * The carriageways as drawn at s on stretch `st` (laterals): the layout's kerbs eased across the
+ * stretch boundary (when the neighbour has the same strips), then made to follow the runner's
+ * lanes as they blend (issue #47, "composition changes"): a carriageway reaches under every car
+ * lane and never under a pavement lane at its ends, so where a car lane becomes pavement (or the
+ * lanes shift) the kerb line moves with the lanes and the surfaces change along their edges.
+ */
+export function drawnCarriageways(track: TS["track"], st: TrackStretch, s: number): { from: number; to: number }[] {
+  const lay = st.layout;
+  if (lay.carriageways.length === 0) return [];
+  const prev = track.layoutAt(st.fromS - 0.5);
+  const next = track.layoutAt(st.toS + 0.5);
+  const same = (o: LaneLayout): boolean => o !== lay && o.carriageways.length === lay.carriageways.length && o.sidewalks.length === lay.sidewalks.length && o.median.length === lay.median.length;
+  const eased = (get: (l: LaneLayout) => number): number => {
+    const v1 = get(lay);
+    if (s < st.fromS + TRANSITION / 2 && same(prev)) return get(prev) + (v1 - get(prev)) * smoothstep((s - st.fromS + TRANSITION / 2) / TRANSITION);
+    if (s > st.toS - TRANSITION / 2 && same(next)) return v1 + (get(next) - v1) * smoothstep((s - st.toS + TRANSITION / 2) / TRANSITION);
+    return v1;
+  };
+  const lanes = lay.kinds.map((k, i) => {
+    const o = laneOffsetAt(track, i, s);
+    const h = laneWidthAt(track, i, s) / 2;
+    return { road: k === "road", from: o - h, to: o + h };
+  });
+  const gap = (c: { from: number; to: number }, x: number): number => (x < c.from ? c.from - x : x > c.to ? x - c.to : 0);
+  return lay.carriageways.map((c, ci) => {
+    let from = eased((l) => l.carriageways[ci]!.from);
+    let to = eased((l) => l.carriageways[ci]!.to);
+    const mid = (c.from + c.to) / 2;
+    // under every car lane that belongs to it (the nearest carriageway's)
+    for (const l of lanes) {
+      const x = (l.from + l.to) / 2;
+      if (!l.road || lay.carriageways.some((o) => gap(o, x) < gap(c, x))) continue;
+      from = Math.min(from, l.from);
+      to = Math.max(to, l.to);
+    }
+    // never under a pavement lane at either end (it is pavement there; the lane crosses side streets on zebras)
+    for (const l of lanes) {
+      if (l.road || l.to <= from || l.from >= to) continue;
+      if ((l.from + l.to) / 2 < mid) from = Math.max(from, l.to);
+      else to = Math.min(to, l.from);
+    }
+    return { from, to: Math.max(from, to) };
+  });
+}
+
 function innerExtents(lay: LaneLayout): [number, number] {
   let lo = lay.left;
   let hi = lay.right;
@@ -409,6 +466,14 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
     const ped = lay.carriageways.length === 0;
     const surf = surfaceOf(sec, zone);
     const surfMat = groundMaterial(surf);
+    // the carriageways as drawn (following the lanes as they blend), memoised per s
+    const cwMemo = new Map<number, { from: number; to: number }[]>();
+    const cwq = (q: number): { from: number; to: number }[] => {
+      let v = cwMemo.get(q);
+      if (!v) cwMemo.set(q, (v = drawnCarriageways(ctx.track, st, q)));
+      return v;
+    };
+    P.cws = cwq;
     const [lo, hi] = innerExtents(lay);
     // ease strip edges over TRANSITION m after a stretch boundary when the previous layout has the
     // same strips (eased instead of steps); E(get) turns a layout edge into a function of s
@@ -557,14 +622,17 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
 
     // --- carriageways -------------------------------------------------------------------------
     lay.carriageways.forEach((_, ci) => {
-      P.strip(surfMat, ss, E((l) => l.carriageways[ci]?.from), E((l) => l.carriageways[ci]?.to), 0, GROUND_SCALE[surf]);
+      P.strip(surfMat, ss, (q) => cwq(q)[ci]!.from, (q) => cwq(q)[ci]!.to, 0, GROUND_SCALE[surf]);
     });
     // --- sidewalks (layout strips) ------------------------------------------------------------
     const ringApron = sec.roundabout !== null;
     lay.sidewalks.forEach((w, wi) => {
       const inner = ringApron && w.to <= lay.carriageways[0]!.from + 0.01;
-      const wf = E((l) => l.sidewalks[wi]?.from);
-      const wt = E((l) => l.sidewalks[wi]?.to);
+      // (the edge it shares with a carriageway is that carriageway's drawn kerb)
+      const ciL = lay.carriageways.findIndex((c) => Math.abs(c.to - w.from) < 0.05);
+      const ciR = lay.carriageways.findIndex((c) => Math.abs(c.from - w.to) < 0.05);
+      const wf = ciL >= 0 ? (q: number): number => cwq(q)[ciL]!.to : E((l) => l.sidewalks[wi]?.from);
+      const wt = ciR >= 0 ? (q: number): number => cwq(q)[ciR]!.from : E((l) => l.sidewalks[wi]?.to);
       if (ped) {
         // a street without carriageway (pedestrian or shared street) is paved, even where the
         // section is tagged asphalt: one floor, wall to wall (asphalt here left dark bands beside
@@ -596,8 +664,8 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
         const touchesL = lay.sidewalks.some((w) => Math.abs(w.to - c.from) < 0.05) || lay.median.some((m) => Math.abs(m.to - c.from) < 0.05);
         // no raised kerb against a runnable sidewalk (it is flush: stepping onto it is a lane change)
         const runnableAt = (edge: number): boolean => lay.sidewalks.some((w) => (Math.abs(w.to - edge) < 0.05 || Math.abs(w.from - edge) < 0.05) && lay.offsets.some((o, k) => lay.kinds[k] !== "road" && o > w.from - 0.1 && o < w.to + 0.1));
-        if (!(ringApron && touchesL && lay.sidewalks.some((w) => Math.abs(w.to - c.from) < 0.05)) && !runnableAt(c.from)) P.kerb(ss, E((l) => l.carriageways[ci]?.from), 1);
-        if (!runnableAt(c.to)) P.kerb(ss, E((l) => l.carriageways[ci]?.to), -1);
+        if (!(ringApron && touchesL && lay.sidewalks.some((w) => Math.abs(w.to - c.from) < 0.05)) && !runnableAt(c.from)) P.kerb(ss, (q) => cwq(q)[ci]!.from, 1);
+        if (!runnableAt(c.to)) P.kerb(ss, (q) => cwq(q)[ci]!.to, -1);
       });
     }
     // --- medians ------------------------------------------------------------------------------
