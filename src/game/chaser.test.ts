@@ -34,7 +34,7 @@ const firstIn = (trace: Sample[]): Sample | undefined => trace.find((s) => s.gap
 describe("the waiter after a stumble", () => {
   const trace = stumbleTrace(STUMBLE_WINDOW + CHASER_FALL_BACK_TIME + 1);
 
-  it("the camera geometry agrees with the game: he shows from about 4.7 m back in a wide street, 3.1 m in a narrow one", () => {
+  it("the camera geometry agrees with the game: he shows from about 4 m back in a wide street, 3.1 m in a narrow one", () => {
     expect(Math.abs(frameEdge(0, 62) - FRAME_EDGE)).toBeLessThan(0.15);
     expect(frameEdge(1, 62)).toBeGreaterThan(2.9);
     expect(frameEdge(1, 62)).toBeLessThan(3.4);

@@ -35,6 +35,7 @@ import type { CityData } from "../city/data";
 import type { Track } from "../city/track";
 import type { Run } from "./run";
 import type { TrackSpace } from "./space";
+import { AmbientTraffic } from "./ambient";
 import { obstacleCentre, obstacleRate, obstacleVariant, pickupD, type ObstacleSpawn, type PickupSpawn } from "./spawns";
 import { OBSTACLE_VIEW } from "./traffic";
 import { zoneAt } from "./tuning";
@@ -498,6 +499,8 @@ export class World {
   private readonly pickupPool = new Map<string, PickupMesh[]>();
   private readonly obstaclePool = new Map<string, THREE.Object3D[]>();
   private readonly bellotas = new BellotaBatch(this.scene);
+  /** Scenery traffic on the carriageways the runner does not use. */
+  private readonly ambient: AmbientTraffic;
   /** Collected bellotas still popping (track space, seconds since collected). */
   private readonly pops: { s: number; x: number; y: number; age: number; p0: number | null }[] = [];
   private readonly runnerBlob: THREE.Object3D;
@@ -547,6 +550,8 @@ export class World {
     if (cityScenery) scene.add(cityScenery.root);
     this.ribbon = !cityScenery && space.track ? buildRibbon(space.track) : null;
     if (this.ribbon) scene.add(this.ribbon);
+
+    this.ambient = new AmbientTraffic(scene, space, (kind, seed) => art.createObstacle(kind, seed, true), (s) => space.track?.layoutAt(s) ?? null);
 
     this.runner = art.createRunner();
     scene.add(this.fill, this.fill.target);
@@ -755,6 +760,17 @@ export class World {
     } catch (error) {
       console.error("Badajoz Surfers: city update failed", error);
     }
+  }
+
+  /** Per frame: the scenery traffic round the runner (only on the real city: it needs its carriageways). */
+  updateAmbient(dt: number, s: number, speed: number): void {
+    if (!this.cityScenery) return;
+    this.ambient.update(dt, s, speed);
+  }
+
+  /** Drop the scenery traffic (a new run, a warp). */
+  clearAmbient(): void {
+    this.ambient.clear();
   }
 
   /** Jump straight to the atmosphere at `s` (no blend). */
@@ -1291,7 +1307,7 @@ export class World {
     return {
       obstacles: this.obstacles.size, pickups: this.pickups.size, pooledPickups: pp, fading,
       createdObstacles: this.created.obstacles, releasedObstacles: this.created.released,
-      createdPickups: this.created.pickups, releasedPickups: this.created.pickupsReleased,
+      createdPickups: this.created.pickups, releasedPickups: this.created.pickupsReleased, ambient: this.ambient.count,
     };
   }
 

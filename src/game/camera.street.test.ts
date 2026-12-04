@@ -70,9 +70,9 @@ describe("camera in narrow streets", () => {
       prev = t;
     }
     // Lane width on screen ∝ width / (boom depth × tan(FOV/2)): the 1.2 m lanes at the full zoom
-    // come to at least three quarters of a 2.9 m avenue lane with the wide camera (measured in the
-    // game: about 155-160 px against 187 px at 960 × 540).
+    // come to about three quarters of a 2.9 m avenue lane with the wide camera (which sits closer
+    // since the camera was brought in to make the runner bigger).
     const screen = (w: number, n: number, fov: number): number => w / (Math.hypot(boomFor(n).back, boomFor(n).up) * Math.tan((fov * Math.PI) / 360));
-    expect(screen(1.2, 1, 63 - LANE_FOV) / screen(2.9, 0, 63)).toBeGreaterThan(0.75);
+    expect(screen(1.2, 1, 63 - LANE_FOV) / screen(2.9, 0, 63)).toBeGreaterThan(0.72);
   });
 });

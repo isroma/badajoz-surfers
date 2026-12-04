@@ -137,8 +137,8 @@ export function frameEdge(narrow: number, fov: number): number {
 }
 const FIGURE_HEIGHT = 1.85;
 
-const BACK = 6.5;
-const UP = 3.2;
+const BACK = 5.3;
+const UP = 2.8;
 const LOOK_AHEAD = 12;
 const BASE_FOV = 62;
 /** Yaw spring rate (rad/s): smooths corners without lagging off the road. */
