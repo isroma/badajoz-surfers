@@ -9,7 +9,7 @@ import { laneOffsetAt, layoutAt } from "./lanes";
 import { tableAt } from "./course";
 import { Run } from "./run";
 import { obstacleCentre } from "./spawns";
-import { BOUNDARY_CLEAR, CALM_CURVATURE, TrackGenerator } from "./track";
+import { BLEND_MARGIN, CALM_CURVATURE, TrackGenerator } from "./track";
 import { copyPlayer, createPlayer } from "./player";
 import { footprintOf } from "./traffic";
 import { LAP_BONUS_EASE, TICK, speedAt } from "./tuning";
@@ -141,7 +141,7 @@ describe("placement regressions", () => {
     expect(bad.slice(0, 5)).toEqual([]);
   }, 120_000);
 
-  it("nothing right after a layout boundary, nor within a reaction's running after a tight bend", () => {
+  it("nothing on a layout boundary; standing obstacles on their lane's blended line; nothing within a reaction's running after a tight bend", () => {
     const bad: string[] = [];
     const bends = course.bends().curvature;
     for (let seed = 1; seed <= 10; seed++) {
@@ -151,7 +151,9 @@ describe("placement regressions", () => {
         if (OBSTACLE_DEFS[o.kind].lanes === 3) continue;
         const [a] = footprintOf(o);
         const w = a % L;
-        for (const t of track.transitions) if (w > t.s && w - t.s < BOUNDARY_CLEAR) bad.push(`seed ${seed}: ${o.kind} ${(w - t.s).toFixed(1)} m after the boundary at ${t.s.toFixed(0)}`);
+        const [, b] = footprintOf(o);
+        for (const t of track.transitions) if ((b % L) > t.s - BLEND_MARGIN && w < t.s + BLEND_MARGIN && b - a < 60) bad.push(`seed ${seed}: ${o.kind} on the boundary at ${t.s.toFixed(0)}`);
+        if (o.k === 0 && Math.abs(o.x - laneOffsetAt(track, o.lane, o.d)) > 0.05) bad.push(`seed ${seed}: ${o.kind} off its lane line at ${w.toFixed(0)}`);
         const back = speedAt(a) * 0.5;
         for (let d = a - back; d < a; d += 1) {
           if (tableAt(bends, L, d) > CALM_CURVATURE) {

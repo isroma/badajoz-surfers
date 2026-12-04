@@ -8,7 +8,7 @@ import { Run } from "./run";
 import { solve } from "./solver";
 import { TrackGenerator } from "./track";
 import { collides, flowAllows, lateralOverlap } from "./traffic";
-import { TICK, zoneStartDistance } from "./tuning";
+import { TICK, setDifficultyOverride, zoneStartDistance } from "./tuning";
 import { setCourse } from "./course";
 import { realCourse } from "./test-course";
 
@@ -112,6 +112,8 @@ describe("lane layouts", () => {
   }, 120_000);
 
   it("a run with the layout changing 3 → 4 → 3 lanes: the autopilot and a human-like bot get through", () => {
+    // (the layouts are the point here, not the difficulty curve: a gentle fixed one)
+    setDifficultyOverride(0.2);
     for (const human of [false, true]) {
       const run = new Run({
         seed: 77, powerupDuration: (k) => POWERUPS[k].baseDuration, baseMultiplier: () => 1, emit: () => {}, fx: () => {},
@@ -136,6 +138,7 @@ describe("lane layouts", () => {
       if (!human) expect(run.player.p).toBeGreaterThan(1450);
       laneCounts = new Set();
     }
+    setDifficultyOverride(null);
   }, 120_000);
 
   it("on the real lap lanes are continuous: no input, the runner only moves inside a boundary blend", () => {

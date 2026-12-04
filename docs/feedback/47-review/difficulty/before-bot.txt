@@ -1,0 +1,68 @@
+before-lap1.txt:--- LAP 1 (human-like bot, 30 seeds, metres from the lap start)
+before-lap1.txt:seed 1: 3380 m jump:valla-larga san-francisco pat=finale st 0 v 0.0
+before-lap1.txt:seed 2: 2437 m jump:conos valdepasillas pat=twoBlock st 0 v 0.0
+before-lap1.txt:seed 3: 884 m jump:conos valdepasillas pat=twoBlock st 0 v 0.0
+before-lap1.txt:seed 4: 1252 m jump:bolardos valdepasillas pat=twoBlock st 0 v 0.0
+before-lap1.txt:seed 5: 781 m jump:valla valdepasillas pat=arcValla st 0 v 0.0
+before-lap1.txt:seed 6: 3498 m roll:pancarta san-francisco pat=fullBarrier st 0 v 0.0
+before-lap1.txt:seed 7: 1295 m jump:bolardos valdepasillas pat=twoBlock st 0 v 0.0
+before-lap1.txt:seed 8: 2012 m jump:valla valdepasillas pat=arcValla st 0 v 0.0
+before-lap1.txt:seed 9: 2415 m jump:valla-larga valdepasillas pat=finale st 0 v 0.0
+before-lap1.txt:seed 10: 4156 m jump:valla-larga casco-antiguo pat=fullBarrier st 0 v 0.0
+before-lap1.txt:seed 11: 3973 m jump:valla-larga casco-antiguo pat=fullBarrier st 0 v 0.0
+before-lap1.txt:seed 12: 241 m jump:valla puente-real pat=arcValla st 0 v 0.0
+before-lap1.txt:seed 13: 284 m jump:valla puente-real pat=arcValla st 0 v 0.0
+before-lap1.txt:seed 14: 370 m other:peaton puente-real pat=slalom st 0 v 0.0
+before-lap1.txt:seed 15: 423 m jump:valla puente-real pat=arcValla st 0 v 0.0
+before-lap1.txt:seed 16: 340 m roll:andamio puente-real pat=andamioRoll st 0 v 0.0
+before-lap1.txt:seed 17: 4406 m jump:maceta alcazaba-palmas pat=lowZigzag st 0 v 0.0
+before-lap1.txt:seed 18: 7994 m jump:conos puente-real pat=lowZigzag st 0 v 0.0
+before-lap1.txt:seed 19: 1330 m other:peaton valdepasillas pat=slalom st 0 v 0.0
+before-lap1.txt:seed 20: 1499 m jump:conos valdepasillas pat=arcValla st 0 v 0.0
+before-lap1.txt:seed 21: 1674 m vehicle:bus valdepasillas pat=twoBlock st 0 v 0.0
+before-lap1.txt:seed 22: 398 m jump:conos puente-real pat=arcValla st 0 v 0.0
+before-lap1.txt:seed 23: 3507 m roll:pancarta san-francisco pat=fullBarrier st 0 v 0.0
+before-lap1.txt:seed 24: 5945 m vehicle:coche margen-derecha pat=slalom st 0 v 0.0
+before-lap1.txt:seed 25: 5348 m roll:pancarta alcazaba-palmas pat=fullBarrier st 0 v 0.0
+before-lap1.txt:seed 26: 97 m jump:maceta puente-real pat=arcValla st 0 v 0.0
+before-lap1.txt:seed 27: 6711 m other:peaton margen-derecha pat=crowd st 0 v 0.0
+before-lap1.txt:seed 28: 7406 m vehicle:coche margen-derecha pat=carHop st 0 v 0.0
+before-lap1.txt:seed 29: 4156 m other:peaton casco-antiguo pat=twoBlock st 0 v 0.0
+before-lap1.txt:seed 30: 1038 m roll:andamio valdepasillas pat=twoBlock st 0 v 0.0
+before-lap1.txt:MEDIAN 1674 Q1 781 Q3 3973
+before-lap1.txt:CAUSES jump,18 | roll,5 | other,4 | vehicle,3
+before-lap1.txt:ZONES san-francisco,3 | valdepasillas,11 | casco-antiguo,3 | puente-real,8 | alcazaba-palmas,2 | margen-derecha,3
+before-lap2.txt:--- LAP 2 (human-like bot, 30 seeds, metres from the lap start)
+before-lap2.txt:seed 1: 4073 m other:peaton casco-antiguo pat=finale st 0 v 0.0
+before-lap2.txt:seed 2: 1982 m jump:valla valdepasillas pat=oncoming st 1 v 0.0
+before-lap2.txt:seed 3: 747 m jump:bolardos valdepasillas pat=arcValla st 0 v 0.0
+before-lap2.txt:seed 4: 928 m jump:conos valdepasillas pat=arcValla st 0 v 0.0
+before-lap2.txt:seed 5: 49 m jump:maceta puente-real pat=twoBlock st 0 v 0.0
+before-lap2.txt:seed 6: -77 m jump:valla-larga margen-derecha pat=finale st 0 v 0.0
+before-lap2.txt:seed 7: 455 m vehicle:coche puente-real pat=twoBlock st 0 v 0.0
+before-lap2.txt:seed 8: 1110 m vehicle:furgoneta valdepasillas pat=twoBlock st 0 v 0.0
+before-lap2.txt:seed 9: 892 m roll:andamio valdepasillas pat=twoBlock st 0 v 0.0
+before-lap2.txt:seed 10: 766 m vehicle:coche valdepasillas pat=carHop st 0 v 0.0
+before-lap2.txt:seed 11: 2117 m roll:andamio valdepasillas pat=twoBlock st 0 v 0.0
+before-lap2.txt:seed 12: -312 m jump:conos margen-derecha pat=twoBlock st 0 v 0.0
+before-lap2.txt:seed 13: 6746 m vehicle:moto margen-derecha pat=trafficJam st 0 v 0.0
+before-lap2.txt:seed 14: 3379 m jump:valla-larga san-francisco pat=finale st 0 v 0.0
+before-lap2.txt:seed 15: 70 m jump:conos puente-real pat=twoBlock st 0 v 0.0
+before-lap2.txt:seed 16: ALIVE 10858
+before-lap2.txt:seed 17: 3966 m jump:valla-larga casco-antiguo pat=fullBarrier st 0 v 0.0
+before-lap2.txt:seed 18: 6673 m other:peaton margen-derecha pat=oncoming st 0 v 0.0
+before-lap2.txt:seed 19: 467 m jump:bolardos puente-real pat=arcValla st 0 v 0.0
+before-lap2.txt:seed 20: 925 m jump:valla valdepasillas pat=twoBlock st 0 v 0.0
+before-lap2.txt:seed 21: 1687 m jump:valla valdepasillas pat=arcValla st 0 v 0.0
+before-lap2.txt:seed 22: 3512 m other:peaton san-francisco pat=crowd st 0 v 0.0
+before-lap2.txt:seed 23: -276 m jump:conos margen-derecha pat=twoBlock st 0 v 0.0
+before-lap2.txt:seed 24: 5946 m jump:valla margen-derecha pat=twoBlock st 0 v 0.0
+before-lap2.txt:seed 25: 4489 m jump:valla-larga alcazaba-palmas pat=fullBarrier st 0 v 0.0
+before-lap2.txt:seed 26: 3498 m roll:pancarta san-francisco pat=fullBarrier st 0 v 0.0
+before-lap2.txt:seed 27: -364 m caught margen-derecha pat=rampRoof st 1 v 15.9
+before-lap2.txt:seed 28: 2029 m vehicle:bus valdepasillas pat=single st 0 v 0.0
+before-lap2.txt:seed 29: 3380 m jump:valla-larga san-francisco pat=finale st 0 v 0.0
+before-lap2.txt:seed 30: -50 m caught margen-derecha pat=rampRoof st 1 v 19.2
+before-lap2.txt:MEDIAN 1110 Q1 455 Q3 3498
+before-lap2.txt:CAUSES jump,16 | vehicle,5 | other,3 | roll,3 | caught,2
+before-lap2.txt:ZONES casco-antiguo,2 | valdepasillas,10 | puente-real,4 | margen-derecha,8 | san-francisco,4 | alcazaba-palmas,1

@@ -170,33 +170,26 @@ function grid(obstacles: readonly Spawnish[], from: number, to: number, opts: Fa
 }
 
 /**
- * Distances in [from, to) where no two neighbouring lanes are both passable (the welcoming
- * opening of a run keeps two side by side everywhere). Pure.
- */
-export function narrowPoints(obstacles: readonly Spawnish[], from: number, to: number, opts: FairnessOptions, limit = 20): number[] {
-  const g = grid(obstacles, from, to, opts);
-  const out: number[] = [];
-  for (let i = 0; i < g.n && out.length < limit; i++) {
-    let ok = false;
-    for (let l = 0; l + 1 < g.lanes[i]! && !ok; l++) ok = g.pass(i, l) && g.pass(i, l + 1);
-    if (!ok) out.push(g.d0 + i * g.step);
-  }
-  return out;
-}
-
-/**
  * Forced rows in [from, to): stretches where no lane is empty, so every runner on the ground has
  * to jump, roll or be on a roof (one entry per stretch, at its start). Pure.
  */
 export function forcedRows(obstacles: readonly Spawnish[], from: number, to: number, opts: FairnessOptions): number[] {
+  return forcedSpans(obstacles, from, to, opts).map(([a]) => a);
+}
+
+/** The forced rows in [from, to) as [start, end] distance spans (see forcedRows). Pure. */
+export function forcedSpans(obstacles: readonly Spawnish[], from: number, to: number, opts: FairnessOptions): [number, number][] {
   const g = grid(obstacles, from, to, opts);
-  const out: number[] = [];
-  let inRow = false;
+  const out: [number, number][] = [];
+  let row: [number, number] | null = null;
   for (let i = 0; i < g.n; i++) {
     let free = false;
     for (let l = 0; l < g.lanes[i]! && !free; l++) free = g.free(i, l);
-    if (!free && !inRow) out.push(g.d0 + i * g.step);
-    inRow = !free;
+    const d = g.d0 + i * g.step;
+    if (!free) {
+      if (row) row[1] = d;
+      else out.push((row = [d, d]));
+    } else row = null;
   }
   return out;
 }
