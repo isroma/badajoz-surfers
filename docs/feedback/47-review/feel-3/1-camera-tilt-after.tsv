@@ -1,0 +1,11 @@
+# after: max |camera roll| (deg), pitch range (deg), max FOV, max camera yaw rate (deg/s), max |runner lean| (deg)
+# straight: s=1330 lane change left then right; bend: s=2480..2550
+place	speed	roll	pitch	fov	yawRate	lean
+straight	12	0.03	-6.1..-5.3	61.8	5	17.9
+straight	18	0.04	-6.1..-5.4	62.4	5	17.9
+straight	22	0.04	-6.1..-5.5	63.1	4	17.9
+straight	23.5	0.04	-6.1..-5.5	63.3	4	17.9
+bend	12	1.08	-7.6..-6.3	62.0	27	5.7
+bend	18	1.05	-7.6..-6.3	62.8	36	5.6
+bend	22	1.03	-7.6..-6.3	63.7	40	5.6
+bend	23.5	1.02	-7.6..-6.2	64.0	40	5.6
