@@ -6,7 +6,8 @@
  *   ahead towards the lane being entered;
  * - height follows the surface the runner stands on through a spring (roofs and ramps never pop),
  *   rises only part of a jump so the jump reads, dips a little on rolls and hard landings;
- * - FOV eases with speed, plus a short punch on near misses;
+ * - FOV eases a little with speed, plus a short punch on near misses;
+ * - roll only into bends, from the street's curvature (the same at every speed), at most MAX_ROLL;
  * - a very small running bob;
  * - the camera never sits inside geometry: when the desired spot is inside a vehicle it is moved
  *   up over it or forward along the boom (the world is never hidden to make room).
@@ -66,6 +67,8 @@ export interface CameraInput {
    * course.ts `wallsBetween`) and whether the runner is in or near a passage under a building.
    */
   street?: { left: number; right: number; passage: boolean } | null;
+  /** Narrowest lane (m between neighbouring lane centres) around and just ahead of the runner. */
+  laneWidth?: number | null;
 }
 
 /** The lens stays at least this far from a building wall. */
@@ -74,6 +77,25 @@ export const WALL_GAP = 0.9;
 export const NARROW_BACK = 4.2;
 export const NARROW_UP = 2.6;
 const NARROW_LOOK_UP = 0.5;
+
+/**
+ * Narrow lanes read wider (#47): where the route's lanes are narrow (the old town's 1.2-1.5 m) the
+ * chase camera comes in on the short boom and narrows its FOV by LANE_FOV, eased by the lane width
+ * ahead (not by place), and goes back out where they widen. LANE_ZOOM scales it: 1 on, 0 off.
+ */
+export const LANE_ZOOM = 1;
+/** Lane width (m, between neighbouring lane centres) from which the zoom starts, and where it is full. */
+export const WIDE_LANE = 2.6;
+export const NARROW_LANE = 1.4;
+/** FOV taken off (degrees) at the full lane zoom. */
+export const LANE_FOV = 18;
+/** Share of LANE_FOV given back in the tightest bends. */
+const BEND_FOV_KEEP = 0.6;
+
+/** 0 (lanes WIDE_LANE or wider) .. 1 (NARROW_LANE or narrower), times LANE_ZOOM. Pure. */
+export function laneTightness(width: number): number {
+  return LANE_ZOOM * smooth((WIDE_LANE - width) / (WIDE_LANE - NARROW_LANE));
+}
 
 /** 0 (open street) .. 1 (narrow street or passage): from a street 9 m wide down to 6 m. Pure. */
 export function streetNarrowness(width: number, passage: boolean): number {
@@ -215,8 +237,25 @@ export function clearOfSolids(pos: { x: number; y: number; z: number }, pivot: {
 
 /** Stiffness of the yaw follower (rad/s): the caps above bound it. */
 const YAW_FOLLOW = 4.5;
-/** Roll into the turn at the yaw rate cap (rad, ≈ 2.5°). */
-export const TURN_BANK = 0.045;
+/**
+ * Roll into a bend (rad, 1.5°) where the route turns BANK_CURVATURE rad/m or tighter, less in
+ * gentler bends. It comes from the street's shape, not from how fast the camera swings, so it is
+ * the same at every speed (#47: the tilt grew with speed).
+ */
+export const TURN_BANK = 0.026;
+export const BANK_CURVATURE = 0.045;
+/** No camera roll, whatever its cause (bends, banking in flight), goes beyond this (rad, 2°). */
+export const MAX_ROLL = 0.035;
+/**
+ * Extra FOV (degrees) from the start speed (11 m/s) to 31 m/s: a hint of speed, small enough that
+ * the facades at the screen edges do not lean out more as the run gets faster.
+ */
+export const SPEED_FOV = 3;
+
+/** Bend roll (rad) for the route's curvature `curv` (rad/m, + = left). Pure: no speed in it. */
+export function bendRoll(curv: number): number {
+  return TURN_BANK * Math.max(-1, Math.min(1, curv / BANK_CURVATURE));
+}
 
 /** The runner stays within this share of the half-screen (from the centre) through bends. */
 export const SCREEN_BAND = 0.4;
@@ -300,6 +339,8 @@ export class ChaseCamera {
   private readonly sDip: Spring = { x: 0, v: 0 };
   /** Narrowness of the street (0..1, see streetNarrowness), through a spring. */
   private readonly sNarrow: Spring = { x: 0, v: 0 };
+  /** Lane tightness (0..1, see laneTightness), through a spring: the FOV narrows with it. */
+  private readonly sLane: Spring = { x: 0, v: 0 };
   /** 0 (wide street) .. 1 (narrow): how far the boom is pulled in. */
   get narrowness(): number {
     return this.sNarrow.x;
@@ -324,6 +365,8 @@ export class ChaseCamera {
   private readonly worldLook = new THREE.Vector3();
   private yaw: Spring = { x: 0, v: 0 };
   private yawReady = false;
+  /** Bend roll now (rad), eased. */
+  private bank = 0;
   /** Chase mode: the yaw follows the track's heading profile (see YawFollower). */
   private readonly follower = new YawFollower();
   private runnerS = 0;
@@ -418,7 +461,11 @@ export class ChaseCamera {
       this.follower.step(y + wrapAngle(want - y), dt, urgent);
       this.yaw.x = this.follower.yaw;
       this.yaw.v = this.follower.rate;
-      bank = TURN_BANK * Math.max(-1, Math.min(1, this.follower.rate / YAW_RATE_MAX));
+      // (the curvature of the smoothed heading around the runner: by distance, not time)
+      const p = this.runnerS;
+      const curv = (headingTarget(this.headingOf, p + 4) - headingTarget(this.headingOf, p - 4)) / 8;
+      this.bank = damp(this.bank, bendRoll(curv), 4, dt);
+      bank = this.bank;
     } else {
       // Spring towards the nearest equivalent angle (unwrapped).
       springStep(this.yaw, this.yaw.x + wrapAngle(target - this.yaw.x), YAW_OMEGA, dt);
@@ -428,8 +475,11 @@ export class ChaseCamera {
     cam.position.copy(wp);
     wl.set(wp.x + Math.sin(this.yaw.x) * horiz, wl.y, wp.z + Math.cos(this.yaw.x) * horiz);
     cam.lookAt(wl);
-    if (bank !== 0) cam.rotateZ(bank);
+    this.roll = bank;
   }
+
+  /** Roll the toWorld pass asked for (rad); applied with any other roll, within MAX_ROLL. */
+  private roll = 0;
 
   update(dt: number, i: CameraInput): void {
     this.time += dt;
@@ -441,7 +491,9 @@ export class ChaseCamera {
     // little towards the street's centre so both sides stay in view.
     const pull = Math.max(-2, Math.min(2, i.x * 0.4));
     const street = i.street ?? null;
-    const narrowTarget = street ? streetNarrowness(street.right - street.left, street.passage) : 0;
+    const laneTarget = i.laneWidth ? laneTightness(i.laneWidth) : 0;
+    // The short boom in a narrow street, or between narrow lanes in an open one (Plaza de España).
+    const narrowTarget = Math.max(street ? streetNarrowness(street.right - street.left, street.passage) : 0, laneTarget);
     let targetX = i.x - pull + (i.laneX - i.x) * 0.12;
     if (street) targetX = clampToStreet(targetX, street.left, street.right);
     const lookTarget = i.x - pull * 0.9 + (i.laneX - i.x) * 0.3 + (i.lookBias ?? 0);
@@ -456,16 +508,19 @@ export class ChaseCamera {
       this.sLook.v = 0;
       this.sNarrow.x = narrowTarget;
       this.sNarrow.v = 0;
+      this.sLane.x = laneTarget;
+      this.sLane.v = 0;
       this.push.set(0, 0, 0);
     }
     springStep(this.sNarrow, narrowTarget, 4, dt);
+    springStep(this.sLane, laneTarget, 3, dt);
     springStep(this.sx, targetX, OMEGA_X, dt);
     springStep(this.sLook, lookTarget, OMEGA_X * 1.2, dt);
     springStep(this.sy, targetY, targetY > this.sy.x ? OMEGA_Y_UP : OMEGA_Y_DOWN, dt);
     springStep(this.sDip, i.rolling ? -ROLL_DIP : 0, 10, dt);
 
     this.punch = Math.max(0, this.punch - dt * 24);
-    let targetFov = BASE_FOV + 10 * smooth((i.speed - 11) / 20) + i.fovKick + 4 * i.flight;
+    let targetFov = BASE_FOV + SPEED_FOV * smooth((i.speed - 11) / 20) + i.fovKick + 4 * i.flight;
     const pos = this.pos;
     const look = this.look;
     switch (i.mode) {
@@ -513,7 +568,9 @@ export class ChaseCamera {
         this.bobPhase += dt * (i.speed / 2.4) * Math.PI;
         pos.y += Math.sin(this.bobPhase * 2) * 0.022 * this.bobAmp;
         pos.x += Math.sin(this.bobPhase) * 0.012 * this.bobAmp;
-        targetFov += this.punch;
+        // (less of the lane zoom's FOV in a tight bend: the runner and the street round the
+        // corner stay in frame; the bend roll measures how tight it is, by distance)
+        targetFov += this.punch - LANE_FOV * this.sLane.x * (1 - BEND_FOV_KEEP * Math.min(1, Math.abs(this.bank) / TURN_BANK));
         break;
       }
       case "end": {
@@ -576,8 +633,10 @@ export class ChaseCamera {
     }
 
     this.local.copy(pos);
+    this.roll = 0;
     this.toWorld(pos, look, i.mode, dt);
-    if (i.bank !== 0) this.camera.rotateZ(i.bank);
+    const roll = Math.max(-MAX_ROLL, Math.min(MAX_ROLL, this.roll + i.bank));
+    if (roll !== 0) this.camera.rotateZ(roll);
     this.fov = damp(this.fov, targetFov, i.mode === "chase" && this.punch > 0 ? 14 : 3, dt);
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
       this.camera.fov = this.fov;

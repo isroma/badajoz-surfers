@@ -7,6 +7,7 @@ import { LANE_WIDTH } from "../contracts";
 import { clearOfSolids, springStep } from "./camera";
 import { BoxSet } from "./collision";
 import { createEvents, createPlayer, laneChangeTime, laneEase, stepPlayer, type PlayerAction, type PlayerState } from "./player";
+import { FOUR_LANES } from "./lanes";
 import { fadeTarget, segmentHitsBox } from "./world";
 import {
   APEX_BAND,
@@ -84,6 +85,105 @@ describe("game feel targets", () => {
     const s = createPlayer();
     simulate(s, laneChangeTime(LANE_WIDTH) + TICK, { 0: "right" });
     expect(s.x).toBeCloseTo(LANE_WIDTH, 9);
+  });
+
+  /** Lateral positions per tick for presses at the given ticks (from the middle lane). */
+  function track(presses: Record<number, PlayerAction>, seconds = 0.6): number[] {
+    const s = createPlayer();
+    const xs: number[] = [];
+    const ev = createEvents();
+    for (let i = 0; i < Math.round(seconds / TICK); i++) {
+      s.speed = 12;
+      const a = presses[i];
+      stepPlayer(s, a ? [a] : [], TICK, empty, ev);
+      xs.push(s.x);
+    }
+    return xs;
+  }
+  /** Largest change of lateral speed between two ticks (m/s): a snap shows as a jump in speed. */
+  function maxJerk(xs: readonly number[]): number {
+    let worst = 0;
+    for (let i = 2; i < xs.length; i++) {
+      const v1 = ((xs[i - 1] ?? 0) - (xs[i - 2] ?? 0)) / TICK;
+      const v2 = ((xs[i] ?? 0) - (xs[i - 1] ?? 0)) / TICK;
+      worst = Math.max(worst, Math.abs(v2 - v1));
+    }
+    return worst;
+  }
+
+  it("lane change reverses at once mid-switch, from where the runner is (no snap)", () => {
+    const at = Math.round(0.1 / TICK);
+    const xs = track({ 0: "right", [at]: "left" });
+    const atPress = xs[at - 1] ?? 0;
+    expect(atPress).toBeGreaterThan(0.5);
+    // Turns round within a few ticks (only REVERSE_CARRY of the speed carries on), never past
+    // where it was by more than a few centimetres.
+    const peak = Math.max(...xs);
+    expect(peak - atPress).toBeLessThan(0.15);
+    const turned = xs.findIndex((x, i) => i > at && x < atPress);
+    expect((turned - at) * TICK).toBeLessThan(0.05);
+    // Back in the original lane, exactly, well before a full change there and back would end.
+    const home = xs.findIndex((x, i) => i > at && Math.abs(x) < 1e-6);
+    expect(home).toBeGreaterThan(0);
+    expect(home * TICK).toBeLessThan(0.1 + laneChangeTime(LANE_WIDTH) + 0.02);
+    expect(xs[xs.length - 1]).toBeCloseTo(0, 9);
+    // Speed changes by at most the reverse itself (no teleport, no other snaps).
+    const fresh = maxJerk(track({ 0: "right" }));
+    expect(maxJerk(xs)).toBeLessThan(fresh + (3 * LANE_WIDTH) / laneChangeTime(LANE_WIDTH));
+  });
+
+  it("a double tap goes two lanes in one smooth move", () => {
+    const s = createPlayer(0, 0);
+    const ev = createEvents();
+    const xs: number[] = [];
+    for (let i = 0; i < Math.round(0.7 / TICK); i++) {
+      s.speed = 12;
+      stepPlayer(s, i === 0 || i === Math.round(0.08 / TICK) ? ["right"] : [], TICK, empty, ev);
+      xs.push(s.x);
+    }
+    expect(s.lane).toBe(2);
+    expect(xs[xs.length - 1]).toBeCloseTo(createPlayer(0, 0).x + 2 * LANE_WIDTH, 6);
+    // Never backwards, never past the far lane, and no snap in speed.
+    for (let i = 1; i < xs.length; i++) expect((xs[i] ?? 0) - (xs[i - 1] ?? 0)).toBeGreaterThanOrEqual(-1e-9);
+    expect(Math.max(...xs)).toBeLessThanOrEqual((xs[xs.length - 1] ?? 0) + 1e-6);
+    expect(maxJerk(xs)).toBeLessThan(maxJerk(track({ 0: "right" })) * 1.5);
+    // Two lanes take less than two changes one after the other.
+    const done = xs.findIndex((x) => Math.abs(x - (xs[xs.length - 1] ?? 0)) < 1e-6);
+    expect(done * TICK).toBeLessThan(2 * laneChangeTime(LANE_WIDTH));
+  });
+
+  it("presses are never dropped: one further press is buffered while two lanes away", () => {
+    // Three quick rights from the left lane of four: two act at once, the third waits until the
+    // runner is within a lane of the target, then goes on to the fourth lane.
+    const world = new BoxSet([], null, 26, () => FOUR_LANES);
+    const s = createPlayer(0, 0, FOUR_LANES);
+    const ev = createEvents();
+    let queued = false;
+    for (let i = 0; i < Math.round(0.9 / TICK); i++) {
+      s.speed = 12;
+      stepPlayer(s, i === 0 || i === 4 || i === 8 ? ["right"] : [], TICK, world, ev);
+      if (i === 8) queued = s.queuedDir === 1;
+    }
+    expect(queued).toBe(true);
+    expect(s.lane).toBe(3);
+    expect(s.x).toBeCloseTo(FOUR_LANES.offsets[3] ?? 0, 6);
+    // Right, left, right, quickly (three lanes): ends one lane right, having turned round twice.
+    const xs = track({ 0: "right", 8: "left", 16: "right" }, 0.8);
+    expect(xs[xs.length - 1]).toBeCloseTo(LANE_WIDTH, 6);
+  });
+
+  it("lane changes in the air are the same as on the ground", () => {
+    const ground = track({ 0: "right", 12: "left" });
+    const s = createPlayer();
+    const ev = createEvents();
+    const air: number[] = [];
+    for (let i = 0; i < ground.length; i++) {
+      s.speed = 12;
+      const acts: PlayerAction[] = i === 0 ? ["jump", "right"] : i === 12 ? ["left"] : [];
+      stepPlayer(s, acts, TICK, empty, ev);
+      air.push(s.x);
+    }
+    for (let i = 0; i < ground.length; i++) expect(air[i]).toBeCloseTo(ground[i] ?? 0, 9);
   });
 
   it("roll: 0.6-0.7 s and the hitbox is low from the first tick (within 50 ms)", () => {

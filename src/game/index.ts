@@ -18,7 +18,7 @@ import {
 } from "../contracts";
 import { art } from "../art";
 import { Bot } from "./bot";
-import { ChaseCamera, frameEdge, type CameraMode, type SolidBox } from "./camera";
+import { BANK_CURVATURE, ChaseCamera, frameEdge, type CameraMode, type SolidBox } from "./camera";
 import { layoutAt } from "./lanes";
 import { QualityGovernor, type QualityLevel } from "./quality";
 import { MEDIAN_GAP } from "./player";
@@ -73,6 +73,8 @@ declare global {
   }
 }
 
+/** The runner's lean into the tightest bends (rad, ≈ 6°), less in gentler ones; not by speed. */
+const BEND_LEAN = 0.1;
 const ZONE_IDS = new Set<string>(ZONES.map((z) => z.id));
 const isZoneId = (v: string | null): v is ZoneId => v !== null && ZONE_IDS.has(v);
 
@@ -468,6 +470,8 @@ class Game implements GameApi {
       case "crash":
         this.hitStop = 0.12;
         this.slowmo = 0.4;
+        // Knocked back off what he ran into (he reels, then the waiter grabs him).
+        this.knock = 0.7;
         break;
       case "near-miss":
         this.cam.fovPunch(5);
@@ -626,8 +630,9 @@ class Game implements GameApi {
   private runnerAnim(run: Run): ActorAnim {
     const s = run.player;
     if (run.phase === "countdown" && run.intro) return "idle";
-    // Caught: he stumbles to a stop, then the waiter's hand lands on his shoulder. A crash: he reels.
-    if (run.phase === "ending" || run.phase === "over") return run.cause === "caught" && this.grabbed(run) > 0.8 ? "caught" : "stumble";
+    // Caught (a second stumble) or crashed: he stumbles to a stop or reels back off what he hit,
+    // then the waiter's hand lands on his shoulder.
+    if (run.phase === "ending" || run.phase === "over") return this.grabbed(run) > 0.8 ? "caught" : "stumble";
     // Paused, or counting down to resume: keep the run cycle going (no standstill pose), so the
     // run picks up exactly where it stopped.
     if (this.state === "paused" || run.countdown > 0) return s.grounded ? (s.speed > 0 ? "run" : "idle") : "fall";
@@ -642,15 +647,14 @@ class Game implements GameApi {
     return "run";
   }
 
-  /** Caught: 0..1 how far the waiter's grab has gone (1 once his hand is on the runner); 0 otherwise. */
+  /** The run's end (a catch or a crash): 0..1 how far the waiter's grab has gone (1 once his hand is on the runner); 0 otherwise. */
   private grabbed(run: Run): number {
-    return run.cause === "caught" && run.phase !== "running" && run.phase !== "countdown" ? run.chaser.grabbed : 0;
+    return run.phase !== "running" && run.phase !== "countdown" ? run.chaser.grabbed : 0;
   }
 
   private waiterAnim(run: Run): ActorAnim {
     if (run.phase === "countdown" && run.intro) return "celebrate";
-    if (run.cause === "caught" && (run.phase === "ending" || run.phase === "over")) return this.grabbed(run) > 0.6 ? "caught" : "run";
-    if (run.phase === "ending" || run.phase === "over") return run.endTime > 0.5 || run.phase === "over" ? "celebrate" : "run";
+    if (run.phase === "ending" || run.phase === "over") return this.grabbed(run) > 0.6 ? "caught" : "run";
     if (this.state === "paused" || run.countdown > 0) return "idle";
     if (this.pathSample.rolling) return "roll";
     if (this.pathSample.airborne) return "jump";
@@ -699,8 +703,9 @@ class Game implements GameApi {
       // Lean into lane changes (the lane ease's overshoot shows as a little settle).
       const vx = (s.x - s.px) / TICK;
       const leanGain = s.carried ? 0.04 : 0.02;
-      // ...and into bends like a runner on a track (centripetal lean from the smoothed curvature).
-      const bend = s.carried ? 0 : Math.max(-0.22, Math.min(0.22, (s.speed * s.speed * this.bendCurvature(p)) / 9.81 * 0.5));
+      // ...and into bends like a runner on a track, by the smoothed curvature alone (at most
+      // BEND_LEAN in the tightest bends): the same lean at every speed (#47).
+      const bend = s.carried ? 0 : BEND_LEAN * Math.max(-1, Math.min(1, this.bendCurvature(p) / BANK_CURVATURE));
       this.lean += (Math.max(-0.5, Math.min(0.5, -vx * leanGain - bend)) - this.lean) * Math.min(1, dt * (s.carried ? 6 : 10));
       this.flight += ((s.carried ? 1 : 0) - this.flight) * Math.min(1, dt * (s.carried ? 1.8 : 1.4));
       // Landing squash and stumble knock-back decay in real time.
@@ -781,9 +786,9 @@ class Game implements GameApi {
       this.waiterZ = -wz;
       // His own ground speed (the runner's plus how fast he closes in or drops back), so his stride
       // matches how he moves on screen.
-      const own = run.phase === "running" || (run.cause === "caught" && run.phase === "ending");
+      const own = run.phase === "running" || run.phase === "ending";
       const waiterSpeed = own ? Math.max(0, speed + run.chaser.closing) : speed;
-      waiter.update(animDt, this.waiterAnim(run), Math.max(waiterSpeed, run.phase === "ending" && run.cause === "crash" ? 7 : 0));
+      waiter.update(animDt, this.waiterAnim(run), waiterSpeed);
       waiter.root.visible = gap < 40;
 
       if (s.grounded || py < this.groundY) this.groundY = py;
@@ -823,6 +828,7 @@ class Game implements GameApi {
       rolling: s ? s.roll > 0 : false, grounded: s ? s.grounded : false, solids: this.solids,
       clearance: getCourse()?.clearanceAt(p) ?? null,
       street: this.streetAt(p),
+      laneWidth: run ? this.laneWidthAround(run, p) : null,
       lookBias: run ? this.bendBias(p) : 0,
     });
     world.setCamera(this.cam.camera);
@@ -859,6 +865,19 @@ class Game implements GameApi {
     return k / 4;
   }
 
+  /**
+   * Narrowest lane (m between neighbouring lane centres) from a little behind the runner to 20 m
+   * ahead: the camera starts closing in just before the lanes narrow and opens out after.
+   */
+  private laneWidthAround(run: Run, p: number): number | null {
+    let w = Infinity;
+    for (let d = p - 4; d <= p + 20; d += 6) {
+      const n = run.layoutFn(d).offsets.length;
+      for (let l = 1; l < n; l++) w = Math.min(w, Math.abs(run.boxes.laneX(l, d) - run.boxes.laneX(l - 1, d)));
+    }
+    return Number.isFinite(w) ? w : null;
+  }
+
   /** Walls round the camera and the runner at distance p (from the boom's far end to a little ahead). */
   private streetAt(p: number): { left: number; right: number; passage: boolean } | null {
     const course = getCourse();
@@ -887,13 +906,11 @@ class Game implements GameApi {
   /** Side (+1 right, -1 left) of the runner with fewer obstacles, for the end shot. */
   private freeSide(run: Run): number {
     const s = run.player;
-    // The catch is framed from over the lanes (the street side has trees, poles and signs in the
-    // way): from an edge lane, the side towards the other lanes.
-    if (run.cause === "caught") {
-      const lanes = layoutAt(s.p).offsets.length;
-      if (s.lane <= 0) return 1;
-      if (s.lane >= lanes - 1) return -1;
-    }
+    // The catch (every run ends in one) is framed from over the lanes (the street side has trees,
+    // poles and signs in the way): from an edge lane, the side towards the other lanes.
+    const lanes = layoutAt(s.p).offsets.length;
+    if (s.lane <= 0) return 1;
+    if (s.lane >= lanes - 1) return -1;
     let left = 0;
     let right = 0;
     for (let i = 0; i < run.boxes.count; i++) {

@@ -1,5 +1,6 @@
 /**
- * The angry waiter. Pure: tracks how far behind the runner he is. Normally far back. After a
+ * The angry waiter. Pure: tracks how far behind the runner he is. At the start of a run he chases
+ * right behind for a few seconds, then drops back; normally far back. After a
  * stumble he runs in from just out of frame (eased, slowing as he comes into view), stays at the
  * heels for the rest of STUMBLE_WINDOW, then falls back gradually out of frame. On a second
  * stumble he closes the last gap and grabs the runner.
@@ -12,6 +13,9 @@ import {
   CHASER_FALL_BACK_TIME,
   CHASER_METER_RANGE,
   CHASER_SIDE_OFFSET,
+  CHASER_START_FALL_BACK,
+  CHASER_START_GAP,
+  CHASER_START_TIME,
   STUMBLE_WINDOW,
 } from "./tuning";
 
@@ -27,8 +31,6 @@ export const CHASER_GRAB = 0.66;
 const GRAB_SPEED = 9;
 /** The HUD chase meter turns "hot" (red) above this (ui/hud.ts). */
 export const HUD_HOT = 0.6;
-/** Seconds of HUD head start after the run begins. */
-export const HEAD_START = 4;
 
 const smooth = (t: number): number => {
   const c = Math.min(1, Math.max(0, t));
@@ -109,19 +111,26 @@ export class Chaser {
     this.closing = 0;
   }
 
-  /** The run started: he falls back from the intro position. */
+  /** The run started: he chases right behind for CHASER_START_TIME s, then drops back. */
   go(): void {
     this.mode = "chase";
     this.since = 0;
     this.from = this.gap;
-    this.headStart = true;
+    this.opening = true;
   }
 
-  /** Right after "go" the HUD shows a head start (0.5 fading to 0 over HEAD_START s). */
-  private headStart = false;
+  /** The start-of-run chase is on (see go). */
+  private opening = false;
+
+  /** Gap `t` s after "go", from `from` m back: in to CHASER_START_GAP, held, then back to far. Pure. */
+  static startGap(t: number, from: number): number {
+    const near = CHASER_START_GAP + (from - CHASER_START_GAP) * (1 - smooth(t / 0.8));
+    return near + (CHASER_FAR - CHASER_START_GAP) * smooth((t - CHASER_START_TIME) / CHASER_START_FALL_BACK);
+  }
 
   /** Jump straight to far behind (debug warp). */
   far(): void {
+    this.opening = false;
     this.mode = "chase";
     this.since = 10;
     this.gap = CHASER_FAR;
@@ -136,7 +145,7 @@ export class Chaser {
   private arriveTime = 1;
 
   stumble(): void {
-    this.headStart = false;
+    this.opening = false;
     this.mode = "stumble";
     this.since = 0;
     // From far behind (out of sight, behind the camera) he starts just out of frame, so he comes
@@ -185,7 +194,13 @@ export class Chaser {
         this.gap = CHASER_INTRO;
         break;
       case "chase":
-        this.gap = this.from + (CHASER_FAR - this.from) * smooth(this.since / 4);
+        if (this.opening) {
+          this.gap = Chaser.startGap(this.since, this.from);
+          if (this.since >= CHASER_START_TIME + CHASER_START_FALL_BACK) {
+            this.opening = false;
+            this.from = CHASER_FAR;
+          }
+        } else this.gap = this.from + (CHASER_FAR - this.from) * smooth(this.since / 4);
         break;
       case "stumble": {
         // Catch up, stay at the heels while a second stumble would catch you, then fall back.
@@ -217,16 +232,15 @@ export class Chaser {
   }
 
   /**
-   * For the HUD: like `value`, but capped by the head start at the beginning of a run, and after a
-   * stumble "hot" (above 0.6) exactly while a second stumble would catch you.
+   * For the HUD: like `value` (how close he is on screen), but "hot" (above HUD_HOT) exactly while
+   * a stumble would catch you: after a first stumble; never in the start-of-run chase, where a
+   * stumble only brings him in.
    */
   get hudValue(): number {
     const v = this.value;
     if (this.mode === "stumble") return this.close ? Math.max(v, HUD_HOT + 0.02) : Math.min(v, HUD_HOT - 0.02);
-    if (this.headStart && this.mode === "chase" && this.since < HEAD_START) {
-      return Math.min(v, 0.5 * (1 - this.since / HEAD_START));
-    }
-    return v;
+    if (this.mode === "grab") return v;
+    return Math.min(v, HUD_HOT - 0.02);
   }
 
   /** 0 = out of sight behind, 1 = on your heels: the meter follows what the camera shows. */
