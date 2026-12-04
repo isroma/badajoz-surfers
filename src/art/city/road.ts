@@ -16,7 +16,7 @@ import { clipOutsideJunctions, inRingFootprint } from "./roundabouts";
 import { junctionRadius, junctionRingAt } from "./junctions";
 import { inMouth, inThrough, mouthKeep, mouthsOf } from "./mouths";
 import { GROUND_SCALE, type GroundName } from "./textures";
-import { PAL } from "../palette";
+import { ART, PAL } from "../palette";
 import type { LaneLayout, TrackStretch } from "./track";
 import { reportArrow } from "./arrows";
 import { inWorks } from "./works";
@@ -804,7 +804,7 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
   const big = sec.dual || sec.highway === "trunk" || sec.highway === "primary" || sec.highway === "secondary" || sec.bridge !== null;
   const zebras = zebrasOf(ctx);
   // lane dividers
-  for (let k = 0; k + 1 < roadLanes.length; k++) {
+  for (let k = 0; ART === "actual" && k + 1 < roadLanes.length; k++) {
     const i = roadLanes[k]!;
     const j = roadLanes[k + 1]!;
     if (j !== i + 1) continue;
@@ -845,7 +845,7 @@ function markings(ctx: CityCtx, P: RoadPainter, lay: LaneLayout, sec: CitySectio
     }
   }
   // edge lines on avenues and bridges
-  if (big) {
+  if (big && ART === "actual") {
     for (const c of lay.carriageways) {
       // at the very kerb: an edge line never lies inside the outer lanes
       // (they follow the straight kerbs: they stop at a junction's domain, whose kerbs curve)

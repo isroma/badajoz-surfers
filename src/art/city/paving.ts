@@ -27,7 +27,7 @@
  * uv.y, a whole number of sheets away, so the sheet still samples the same texels).
  */
 import * as THREE from "three";
-import { PAL } from "../palette";
+import { ART, PAL } from "../palette";
 
 const lin = (hex: number): THREE.Color => new THREE.Color(hex);
 /** Chroma (colour / its largest channel) of a palette colour, as a GLSL vec3. */
@@ -103,6 +103,21 @@ float gPaving(vec2 p, float s, float jitter, float toneVar, float joint, float t
   float tone = 1.0 + (h - 0.5) * toneVar;
   gStone = (gHash2(v.yz + 3.1) - 0.5) * tilt * lod * (1.0 - j);
   return mix(1.0, tone * mix(1.0, 0.8, j), lod);
+}
+// big stone slabs laid in rows (the postcard draft): the colour factor; sets the facet tilt
+float gSlabs(vec2 p, float px) {
+  float row = floor(p.y / 1.05);
+  float hr = gHash(vec2(row, 7.0));
+  float w = mix(1.25, 1.9, hr);
+  float x = p.x / w + hr * 5.0;
+  vec2 f = vec2(fract(x), fract(p.y / 1.05));
+  vec2 id = vec2(floor(x), row);
+  float jd = min(min(f.x, 1.0 - f.x) * w, min(f.y, 1.0 - f.y) * 1.05);
+  float lod = smoothstep(1.5, 5.0, 1.0 / px);
+  float j = 1.0 - smoothstep(0.022 - px * 0.7, 0.022 + px * 0.7, jd);
+  float h = gHash(id);
+  gStone = (gHash2(id + 3.1) - 0.5) * 0.1 * lod * (1.0 - j);
+  return mix(1.0, (1.0 + (h - 0.5) * 0.1) * mix(1.0, 0.5, j), lod);
 }
 // running bond on a wall: x = distance to the nearest joint (m), yz = the block's id
 vec3 gBond(vec2 p, vec2 size) {
@@ -194,6 +209,11 @@ const COLOR = /* glsl */ `
     float wPx = max(length(gdx), length(gdy)) + 1e-4;
     diffuseColor.rgb *= gPattern(floor(-vPat / 1000.0 + 0.5), vec2(dot(vGW, tA), dot(vGW, tU)), tA, tU, wPx);
   } else if (gUp > 0.9) {
+#ifdef ART_SLABS
+    if (gNear(gcn, RUNNABLE_C, 0.03) + gNear(gcn, PAVEMENT_C, 0.035) + gNear(gcn, ROAD_C, 0.03) + gNear(gcn, ROAD_OFF_C, 0.03) > 0.5) {
+      gf = gSlabs(vGW.xz, gPx);
+    } else
+#endif
     if (gNear(gcn, RUNNABLE_C, 0.03) > 0.5) {
       gf = gPaving(vGW.xz, 0.42, 0.85, 0.16, 0.1, 0.42, gPx);
     } else if (gNear(gcn, PAVEMENT_C, 0.035) > 0.5) {
@@ -237,6 +257,7 @@ if (dot(gTilt, gTilt) > 0.0) normal = normalize(normal + (viewMatrix * vec4(gTil
 
 const DEFINES = (): string =>
   [
+    ...(ART !== "actual" ? ["#define ART_SLABS"] : []),
     `#define RUNNABLE_C ${chroma(lin(PAL.runnable))}`,
     `#define PAVEMENT_C ${chroma(lin(PAL.pavement))}`,
     `#define ROAD_C ${chroma(lin(PAL.road))}`,

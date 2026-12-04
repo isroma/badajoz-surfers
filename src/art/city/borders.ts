@@ -48,17 +48,18 @@ export const CHEV_STROKE = 0.55;
 /** The fold between the sloped face and the top, as a fraction of the band's width (the chevron's tip lies on it). */
 const FOLD = 0.45;
 /** Lane separators: dash / gap (m, aligned to the lap's s like the road's lines), half width, height. */
-const DASH = 4;
+const DASH = ART === "actual" ? 4 : 10;
 const PERIOD = 10;
-const SEP_HALF = 0.07;
+const SEP_HALF = ART === "actual" ? 0.07 : 0.2;
 const SEP_Y = 0.095;
 /** No band closer than this to a wall (it would show through the facade). */
 const WALL_GAP = 0.05;
 
 const WHITE = new THREE.Color(PAL.white);
-// (the postcard draft: a strip of grass between low kerbs, its chevrons a darker green)
-export const BAND_YELLOW = new THREE.Color(ART === "actual" ? PAL.sun : 0x6aa544);
-export const BAND_INK = new THREE.Color(ART === "actual" ? PAL.ink : 0x4f8a36);
+// (the postcard draft: strips of grass along and between the lanes, no chevrons, no painted lines)
+const GRASS_STRIP = new THREE.Color(0x7fb24a);
+export const BAND_YELLOW = ART === "actual" ? new THREE.Color(PAL.sun) : GRASS_STRIP;
+export const BAND_INK = ART === "actual" ? new THREE.Color(PAL.ink) : GRASS_STRIP;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** A plain white slot of the text atlas: the band takes its colours from its vertices. */
@@ -152,7 +153,7 @@ export function buildBorders(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: num
     if (a1 - a0 < 0.2) continue;
     for (const k of [0, 1]) {
       const kinds = tr.layoutAt((a0 + a1) / 2).kinds;
-      if (kinds[k] === "road" && kinds[k + 1] === "road") continue; // the road's own lane lines
+      if (ART === "actual" && kinds[k] === "road" && kinds[k + 1] === "road") continue; // the road's own lane lines
       const mid = (s: number): number => (laneOffsetAt(tr, k, s) + laneWidthAt(tr, k, s) / 2 + laneOffsetAt(tr, k + 1, s) - laneWidthAt(tr, k + 1, s) / 2) / 2;
       for (let q = a0; q < a1 - 1e-6; q += 1) {
         const q1 = Math.min(a1, q + 1);
@@ -166,7 +167,7 @@ export function buildBorders(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: num
         const qm = (q + q1) / 2, lm = mid(qm);
         if (onCrossing(ctx, qm, lm - 0.4) || onCrossing(ctx, qm, lm + 0.4)) continue;
         // (temporary yellow paint inside a works zone)
-        const c = inWorks(ctx, qm) ? WORKS_YELLOW : WHITE;
+        const c = ART !== "actual" ? GRASS_STRIP : inWorks(ctx, qm) ? WORKS_YELLOW : WHITE;
         paint.quad(A, B, C, D, [0, 0], [0, 0], [0, 0], [0, 0], c, c, c, c, UP);
       }
     }

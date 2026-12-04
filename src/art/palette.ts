@@ -76,43 +76,42 @@ export const NIGHT = {
 } as const;
 
 /**
- * Draft art direction for comparison, behind `?look=postal` and `?look=postal2` (the game ships
+ * Draft art direction for comparison, behind `?look=postal` (the game ships
  * "actual"): a sunnier, greener, more saturated city in the manner of a postcard. It changes the
  * colours things are built with (here), the lane borders, the planting along the route and the
- * light (src/art/toon/looks.ts); never the camera. `postal2` also paves the carriageways.
+ * light (src/art/toon/looks.ts); never the camera. Every street is paved in big stone slabs.
  */
-export type ArtDraft = "actual" | "postal" | "postal2";
+export type ArtDraft = "actual" | "postal";
 export const ART: ArtDraft = ((): ArtDraft => {
   try {
     if (typeof window === "undefined") return "actual";
     const id = new URLSearchParams(window.location.search).get("look");
-    return id === "postal" || id === "postal2" ? id : "actual";
+    return id === "postal" ? id : "actual";
   } catch {
     return "actual";
   }
 })();
 
 const POSTAL = {
-  land: 0x9fc56c,
-  grass: 0x86c552,
-  pavement: 0xf1e3c4,
-  runnable: 0xf1e3c4,
-  kerb: 0xcbb98f,
-  road: 0x56617c,
-  roadOff: 0x7f8aa3,
-  buildings: [0xf8ecd2, 0xf3d596, 0xeab765, 0xf2c39a, 0xe4ae74, 0xfcf5e6, 0xefd9a2, 0xe8a583],
-  rose: 0xf2bfb2,
-  brick: 0xcf6a3a,
-  terracotta: 0xd9603a,
-  flatRoof: 0xe2d2b2,
-  stone: 0xe2b96e,
-  granite: 0xd4c6a6,
-  trees: [0x4fa53a, 0x78c447, 0x3c8f3c],
-  orangeLeaf: 0x358c38,
-  water: 0x3d9fe6,
-  shutter: 0x2f8f6a,
-  window: 0x3a6a94,
+  land: 0x8fb85a,
+  grass: 0x7fb24a,
+  pavement: 0xeee3d0,
+  runnable: 0xeee3d0,
+  kerb: 0xc9b48a,
+  road: 0xe9dcc6,
+  roadOff: 0xddd0b8,
+  marking: 0xb89f76,
+  buildings: [0xf3e3c2, 0xedcf96, 0xe2b673, 0xecc09a, 0xdcae7c, 0xf7efdc, 0xe9d3a0, 0xe0a584],
+  rose: 0xecbcae,
+  brick: 0xc96a40,
+  terracotta: 0xd4643e,
+  flatRoof: 0xdccba8,
+  stone: 0xd9b472,
+  granite: 0xcfc0a0,
+  trees: [0x4f9a3c, 0x6fb347, 0x3f8a3e],
+  orangeLeaf: 0x3a8a3c,
+  water: 0x4aa6e0,
+  shutter: 0x2f8a7a,
+  window: 0x3d6f9a,
 };
-/** The carriageways as pale paving with darker joints for lines (the reference's lanes). */
-const POSTAL2 = { road: 0xcdbf9f, roadOff: 0xbfb294, marking: 0xa8966e };
-if (ART !== "actual") Object.assign(PAL as Record<string, unknown>, POSTAL, ART === "postal2" ? POSTAL2 : {});
+if (ART !== "actual") Object.assign(PAL as Record<string, unknown>, POSTAL);
