@@ -135,6 +135,9 @@ function speciesFor(ctx: CityCtx, ground: GroundLayer, x: number, z: number, h: 
 }
 
 /** All trees, with species, ground height and owning chunk (computed once per city). */
+/** Open ground beside the route is planted about every this many metres along it, each side. */
+const FILL_STEP = 11;
+
 export function allTrees(ctx: CityCtx, ground: GroundLayer): TreeSpec[] {
   if (treeCache && treeCacheCtx === ctx) return treeCache;
   const T = ctx.city.trees;
@@ -190,6 +193,43 @@ export function allTrees(ctx: CityCtx, ground: GroundLayer): TreeSpec[] {
       const seed = hash01(k, Math.round(rb.cx));
       out.push({ x: q.x, z: q.z, y: ring.y + 0.16, h: 7 + seed * 4, r: 3, sp: seed < 0.6 ? "palm" : "washingtonia", seed, chunk: -1 });
     });
+  }
+  // Bare ground beside the route (plots the map leaves empty: sand to the horizon, playtest of
+  // 4 December 2026) gets loose groups of trees: pines and poplars on open land, never on a square, a
+  // street, in water or in a building (placementBlocked), nor crowding a mapped tree.
+  {
+    const mapped = out.length;
+    const near = (x: number, z: number): boolean => {
+      for (let i = 0; i < mapped; i++) if (Math.abs(out[i]!.x - x) < 7 && Math.abs(out[i]!.z - z) < 7) return true;
+      return false;
+    };
+    const L = ctx.track.lapLength;
+    for (let s = 5; s < L; s += FILL_STEP) {
+      if (ctx.track.sectionAt(s).bridge) continue;
+      const lay = ctx.wideLayout(s);
+      ctx.track.frameAt(s, f);
+      for (const side of [-1, 1] as const) {
+        let edge = side < 0 ? lay.left : lay.right;
+        for (const c of [...lay.carriageways, ...lay.sidewalks]) edge = side < 0 ? Math.min(edge, c.from) : Math.max(edge, c.to);
+        // one near the street and two further out, towards the open horizon
+        for (const band of [0, 1, 2]) {
+        const n = (Math.round(s / FILL_STEP) * 2 + (side > 0 ? 1 : 0)) * 3 + band;
+        if (hash01(n, 31) < 0.3) continue;
+        const lat = edge + side * (band === 0 ? 9 + hash01(n, 32) * 38 : band === 1 ? 50 + hash01(n, 32) * 90 : 140 + hash01(n, 32) * 100);
+        const x = f.x + f.nx * lat + (hash01(n, 33) - 0.5) * 6;
+        const z = f.z + f.nz * lat + (hash01(n, 34) - 0.5) * 6;
+        // (plots, lawns, fields and scrub; not squares, water, banks, sand or the woods that have their own)
+        const k = ground.kindAt(x, z);
+        if ((k !== 0 && k !== 1 && k !== 4 && k !== 5) || near(x, z)) continue;
+        // (the point may lie nearer another part of the lap: keep clear of the lanes there too)
+        const pr = ctx.track.project(x, z);
+        if (Math.abs(pr.lateral) < 8) continue;
+        const seed = hash01(n, 35);
+        if (ringsOf(ctx).some((r) => Math.hypot(x - r.rb.cx, z - r.rb.cz) < r.rb.rOuter + 2)) continue; // (a ring's island has its own planting)
+        out.push({ x, z, y: ground.heightAt(x, z), h: 7 + seed * 6, r: 2.6 + seed * 1.6, sp: seed < 0.45 ? "pine" : seed < 0.8 ? "poplar" : "plane", seed, chunk: Math.abs(lat) < 70 ? ctx.chunkOf(s) : -1 });
+        }
+      }
+    }
   }
   treeCache = out.filter((t) => !placementBlocked(ctx, ground, t.x, t.z));
   treeCacheCtx = ctx;
