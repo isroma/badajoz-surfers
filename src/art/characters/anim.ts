@@ -517,6 +517,20 @@ export function holdArms(o: Float32Array, c: ClipCtx): void {
 }
 export const HOLD = { sw: 0.5, ab: -0.08, tw: 0.12, el: 1.1, fwd: 0.08, wf: 0.1, wx: 0 };
 
+/** The right arm's bones (the vacuum's wand is held in the right hand). */
+export const R_ARM_BONES: readonly number[] = [B.clavR, B.armR, B.foreR, B.handR];
+
+/**
+ * The right hand holds the vacuum's wand out to the side and a little forward (#47, round 4):
+ * upper arm forward and out, elbow a little bent; it bobs a touch with the stride. Writes the
+ * R_ARM_BONES channels only; the left arm keeps running.
+ */
+export function holdWand(o: Float32Array, c: ClipCtx): void {
+  const bob = Math.sin(c.phase * 2) * 0.03 * Math.min(1, c.speed / 8);
+  arm(o, 1, WAND.sw + bob, WAND.ab, WAND.tw, WAND.el - bob, 0, 0, WAND.wf, 0);
+}
+export const WAND = { sw: 0.5, ab: 0.42, tw: 0.1, el: 0.45, wf: 0.15 };
+
 export function evalClip(clip: Clip, c: ClipCtx, o: Float32Array): void {
   reset(o);
   switch (clip) {

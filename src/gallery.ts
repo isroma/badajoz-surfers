@@ -281,7 +281,7 @@ function showActors(): void {
   for (const a of actors) {
     a.setRiding?.(riding);
     a.setCarried?.(carry);
-    a.setVacuum?.(params.get("vacuum") === "1");
+    for (const k of (params.get("powerups") ?? (params.get("vacuum") === "1" ? "iman" : "")).split(",")) if (k === "iman" || k === "zapatillas" || k === "jamon") a.setPowerup?.(k, true);
     if (carry) a.root.position.y = 0.3;
   }
   // reference heights
@@ -357,7 +357,7 @@ function showSheet(): void {
     a.root.position.set(x, 0, 0);
     a.root.rotation.y = view === "side" ? -Math.PI / 2 : 0;
     scene.add(a.root);
-    a.setVacuum?.(params.get("vacuum") === "1");
+    for (const k of (params.get("powerups") ?? (params.get("vacuum") === "1" ? "iman" : "")).split(",")) if (k === "iman" || k === "zapatillas" || k === "jamon") a.setPowerup?.(k, true);
     if (prev) for (let k = 0; k < 20; k++) a.update(1 / 60, prev, speed);
     a.setCarried?.(carry);
     const turn = params.get("turn") === "1";
