@@ -20,7 +20,9 @@ export type VehicleRole = "parked" | "lights" | "bus-stop" | "broken";
  * (#47: none may look parked). Undefined: not a vehicle, or waiting at a light (brake lights).
  */
 export function obstacleVariant(spawn: Pick<ObstacleSpawn, "kind" | "k" | "role">): ObstacleVariant | undefined {
-  if (spawn.k !== 0 || !OBSTACLE_DEFS[spawn.kind].vehicle || spawn.role === "lights") return undefined;
+  // Every vehicle standing in a lane shows why (hazard lamps, a breakdown, open doors): one that
+  // just sits there with brake lights reads as a parked car in the road.
+  if (spawn.k !== 0 || !OBSTACLE_DEFS[spawn.kind].vehicle) return undefined;
   if (spawn.role === "broken" && spawn.kind === "coche") return "broken";
   if (spawn.role === "bus-stop" && spawn.kind === "bus") return "doors-open";
   return "hazard";
@@ -232,8 +234,86 @@ export function strayBellotas(placed: readonly PickupSpawn[], batch: readonly Pi
   return out;
 }
 
-/** `batch` without its stray bellotas (see strayBellotas). Pure. */
-export function withoutStrays<T extends PickupSpawn>(placed: readonly PickupSpawn[], batch: readonly T[]): T[] {
-  const stray = strayBellotas(placed, batch);
-  return stray.size === 0 ? [...batch] : batch.filter((p) => !stray.has(p));
+/** A line of bellotas on the ground is at most this long (playtest of 4 December 2026: min 3, max 9 in a row). */
+export const MAX_BELLOTAS = 9;
+/**
+ * The bellotas of `batch` that would make a ground line longer than MAX_BELLOTAS, counting the
+ * bellotas already placed around them: once a line is full, the next fresh ones are left out
+ * until the gap is wide enough to start a new line. Pure.
+ */
+export function overlongBellotas(placed: readonly PickupSpawn[], batch: readonly PickupSpawn[]): Set<PickupSpawn> {
+  const out = new Set<PickupSpawn>();
+  const fresh = batch.filter((p) => p.kind === "bellota" && p.ride === undefined);
+  if (fresh.length === 0) return out;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const p of fresh) {
+    lo = Math.min(lo, p.d);
+    hi = Math.max(hi, p.d);
+  }
+  const reach = (MAX_BELLOTAS + 2) * LINE_GAP;
+  const isFresh = new Set<PickupSpawn>(fresh);
+  const all: PickupSpawn[] = [...fresh];
+  for (let i = placed.length - 1, seen = 0; i >= 0 && seen < 600; i--, seen++) {
+    const p = placed[i];
+    if (p && p.kind === "bellota" && p.ride === undefined && p.d >= lo - reach && p.d <= hi + reach) all.push(p);
+  }
+  // lines and arcs: chains of neighbours (a trail may drift from one lane to the next)
+  all.sort((x, y) => x.d - y.d);
+  const root = all.map((_, i) => i);
+  const find = (i: number): number => {
+    let r = i;
+    while (root[r] !== r) r = root[r] ?? r;
+    return r;
+  };
+  for (let i = 0; i < all.length; i++) {
+    const p = all[i];
+    for (let j = i + 1; j < all.length; j++) {
+      const q = all[j];
+      if (!p || !q || q.d - p.d > LINE_GAP) break;
+      if (sameLine(p, q)) root[find(i)] = find(j);
+    }
+  }
+  const groups = new Map<number, PickupSpawn[]>();
+  all.forEach((p, i) => {
+    const k = find(i);
+    const g = groups.get(k);
+    if (g) g.push(p);
+    else groups.set(k, [p]);
+  });
+  for (const g of groups.values()) {
+    const already = g.filter((p) => !isFresh.has(p)).length;
+    if (already > 0) {
+      // joining bellotas that are already down: only as many as still fit in their line
+      let room = Math.max(0, MAX_BELLOTAS - already);
+      for (const p of g) {
+        if (!isFresh.has(p)) continue;
+        if (room > 0) room--;
+        else out.add(p);
+      }
+      continue;
+    }
+    // a fresh line: MAX_BELLOTAS, a gap, MAX_BELLOTAS...
+    let run = 0;
+    let last = -Infinity;
+    for (const p of g) {
+      if (p.d - last > LINE_GAP) run = 0;
+      if (run >= MAX_BELLOTAS) {
+        out.add(p);
+        continue;
+      }
+      run++;
+      last = p.d;
+    }
+  }
+  return out;
+}
+
+/** `batch` without its stray bellotas and without what would make a line too long. Pure. */
+export function withoutStrays<T extends PickupSpawn>(placed: readonly PickupSpawn[], batch: readonly T[], cap = true): T[] {
+  // (`cap` off: the lines in the air on a stork flight, which are one long ribbon to follow)
+  const long = cap ? overlongBellotas(placed, batch) : new Set<PickupSpawn>();
+  const capped = long.size === 0 ? [...batch] : batch.filter((p) => !long.has(p));
+  const stray = strayBellotas(placed, capped);
+  return stray.size === 0 ? capped : capped.filter((p) => !stray.has(p));
 }

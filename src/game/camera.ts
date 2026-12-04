@@ -494,7 +494,8 @@ export class ChaseCamera {
     const laneTarget = i.laneWidth ? laneTightness(i.laneWidth) : 0;
     // The short boom in a narrow street, or between narrow lanes in an open one (Plaza de España).
     const narrowTarget = Math.max(street ? streetNarrowness(street.right - street.left, street.passage) : 0, laneTarget);
-    let targetX = i.x - pull + (i.laneX - i.x) * 0.12;
+    // into a bend the camera drifts to the outside, which opens the view of the inside
+    let targetX = i.x - pull + (i.laneX - i.x) * 0.12 - (i.lookBias ?? 0) * 0.22;
     if (street) targetX = clampToStreet(targetX, street.left, street.right);
     const lookTarget = i.x - pull * 0.9 + (i.laneX - i.x) * 0.3 + (i.lookBias ?? 0);
     const air = Math.max(0, i.y - i.groundY);

@@ -427,7 +427,9 @@ export class PatternBuilder {
    * A vehicle blocking `lane` from `front`: it drives with the lane's traffic when it can, else it
    * is stopped there (at a light, broken down, at the bus stop). Returns the end of its footprint.
    */
-  wall(kind: ObstacleKind, lane: number, front: number): number {
+  wall(asked: ObstacleKind, lane: number, front: number): number {
+    // A bin stands on a pavement or a pedestrian street, never in a lane cars drive on.
+    const kind: ObstacleKind = asked === "contenedor" && this.flow(lane) !== 0 ? "coche" : asked;
     const def = OBSTACLE_DEFS[kind];
     if (kind === "peaton" && this.rng.chance(0.55)) {
       // Walking slowly, towards you or away.

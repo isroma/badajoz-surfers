@@ -22,6 +22,8 @@ const LANE = 3.2;
 const CLEAR = 0.4;
 const KINDS: readonly ObstacleKind[] = ["coche", "coche", "coche", "furgoneta", "coche", "bus"];
 const FADE = 0.5;
+/** A vehicle is only put on a lane that goes on at least this far (m). */
+const CLEAR_RUN = 260;
 /** What ambient traffic drives at (m/s, about 50 km/h). */
 export const TOWN_SPEED = 13.5;
 /** Above this runner speed, traffic going the runner's way is met from behind it, not passed by it. */
@@ -109,6 +111,12 @@ export class AmbientTraffic {
     return ambientLanes(this.layoutAt(s)).some((l) => l.flow === flow && Math.abs(l.lat - lat) < 0.6);
   }
 
+  /** Whether the lane goes on for CLEAR_RUN m the way the vehicle drives (so it does not end in view). */
+  private clearRun(s: number, lat: number, flow: 1 | -1): boolean {
+    for (let d = 0; d <= CLEAR_RUN; d += 20) if (!this.valid(s + flow * d, lat, flow)) return false;
+    return true;
+  }
+
   update(dt: number, runnerS: number, runnerSpeed: number): void {
     // move, retire
     for (let i = this.cars.length - 1; i >= 0; i--) {
@@ -122,7 +130,13 @@ export class AmbientTraffic {
       }
       c.s += c.flow * v * dt;
       const rel = c.s - runnerS;
-      if (!c.leaving && (rel < -AMBIENT_BEHIND || rel > AMBIENT_AHEAD + 40 || !this.valid(c.s + c.flow * 6, c.lat, c.flow))) c.leaving = true;
+      // Gone once out of sight (behind the camera, or far into the fog). Where its lane ends in
+      // view it is taken away at once only if far off: a car shrinking away beside the runner
+      // read as a vehicle vanishing (playtest of 4 December 2026), so near ones are never spawned
+      // on a lane that ends soon (see `clearRun`).
+      const ends = !this.valid(c.s + c.flow * 6, c.lat, c.flow);
+      if (!c.leaving && (rel < -AMBIENT_BEHIND || rel > AMBIENT_AHEAD + 40 || (ends && Math.abs(rel) > 110))) c.leaving = true;
+      if (ends && !c.leaving && Math.abs(rel) <= 110) c.speed = Math.max(0, c.speed - 14 * dt); // brakes at the end of its lane
       c.show = Math.min(1, Math.max(0, c.show + (c.leaving ? -dt : dt) / FADE));
       if (c.leaving && c.show <= 0) {
         this.release(c);
@@ -154,6 +168,7 @@ export class AmbientTraffic {
     const lane = lanes[Math.floor(hash(n) * lanes.length)]!;
     const at = lane.at;
     if (this.cars.some((c) => Math.abs(c.lat - lane.lat) < 0.6 && Math.abs(c.s - at) < AMBIENT_GAP)) return;
+    if (!this.clearRun(at, lane.lat, lane.flow)) return;
     if (hash(n * 3.7) < 0.3) return; // irregular gaps
     const kind = KINDS[Math.floor(hash(n * 9.1) * KINDS.length)] ?? "coche";
     const obj = this.take(kind, Math.floor(hash(n * 5.3) * 1000));

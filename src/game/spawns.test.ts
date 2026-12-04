@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OBSTACLE_DEFS } from "../contracts";
-import { MIN_BELLOTAS, obstacleVariant, strayBellotas, type PickupSpawn } from "./spawns";
+import { MAX_BELLOTAS, MIN_BELLOTAS, obstacleVariant, strayBellotas, type PickupSpawn } from "./spawns";
 import { createPlayer } from "./player";
 import { reachesPickup } from "./run";
 import { TrackGenerator } from "./track";
@@ -30,7 +30,8 @@ describe("stopped-vehicle looks (#42, #47)", () => {
   it("the variant follows the kind, role and motion only (the art draws it)", () => {
     expect(obstacleVariant({ kind: "coche", k: 0.5, role: "broken" })).toBeUndefined();
     expect(obstacleVariant({ kind: "bus", k: -0.4, role: "bus-stop" })).toBeUndefined();
-    expect(obstacleVariant({ kind: "coche", k: 0, role: "lights" })).toBeUndefined();
+    // stopped at a light too: every standing vehicle shows its hazard lamps
+    expect(obstacleVariant({ kind: "coche", k: 0, role: "lights" })).toBe("hazard");
     expect(obstacleVariant({ kind: "conos", k: 0 })).toBeUndefined();
     expect(obstacleVariant({ kind: "coche", k: 0 })).toBe("hazard");
     expect(obstacleVariant({ kind: "coche", k: 0, role: "parked" })).toBe("hazard");
@@ -80,6 +81,8 @@ describe("bellotas come in lines and arcs of three or more (#47)", () => {
           }
         }
         if (seen.size < MIN_BELLOTAS) bad.push(`seed ${seed}: ${seen.size} at ${p.d.toFixed(1)} (lap ${p.d < course.lapLength ? 1 : 2})`);
+        // ...and never more than MAX_BELLOTAS in a row
+        if (seen.size > MAX_BELLOTAS) bad.push(`seed ${seed}: line of ${seen.size} at ${p.d.toFixed(1)}`);
       }
       const riding = bellotas.filter((p) => p.ride);
       const bySpawn = new Map<unknown, number>();

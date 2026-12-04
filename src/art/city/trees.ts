@@ -247,7 +247,10 @@ export function emitTree(acc: Acc, t: TreeSpec, detail: boolean): void {
     default: {
       // plane tree (and jacaranda, green too): trunk and a broad round crown
       const tH = h * 0.4;
-      emitGeo(acc, TRUNK, xf(x, y + tH / 2, z, Math.min(0.35, 0.1 + h * 0.015), tH, Math.min(0.35, 0.1 + h * 0.015)), trunk, 0, 0.1, ph);
+      // the trunk runs well up into the crown: a crown trimmed thin beside a wall, or swaying,
+      // must never show air between it and the trunk
+      const trunkH = tH + (h - tH) * 0.3;
+      emitGeo(acc, TRUNK, xf(x, y + trunkH / 2, z, Math.min(0.35, 0.1 + h * 0.015), trunkH, Math.min(0.35, 0.1 + h * 0.015)), trunk, 0, 0.1, ph);
       if (detail) emitLumps(acc, lumpyCrown(x, y + tH + (h - tH) * 0.48, z, rr, (h - tH) * 0.55, crown, t.seed, ph, 0.3));
       else emitGeo(acc, crownGeo, xf(x, y + tH + (h - tH) * 0.48, z, rr, (h - tH) * 0.55, rr, spin), crown, 0.3, 1, ph);
     }

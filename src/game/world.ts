@@ -1153,7 +1153,12 @@ export class World {
       }
       // Along the track, pitched with the slope; people stay upright and face the way they walk.
       const person = spawn.kind === "peaton";
-      const yaw = (spawn.k === 0 && spawn.flipped) || (person && spawn.k < 0) ? Math.PI : 0;
+      // Someone standing still is waiting, not frozen mid-walk: turned to face the street (a
+      // quarter turn towards its middle), a little differently each (playtest of 4 December 2026).
+      const waiting = person && spawn.k === 0;
+      const yaw = waiting
+        ? (x < 0 ? -1 : 1) * (Math.PI / 2 + (((spawn.seed % 7) - 3) * 0.09))
+        : (spawn.k === 0 && spawn.flipped) || (person && spawn.k < 0) ? Math.PI : 0;
       space.place(obj, shown, x, 0, yaw, person ? 0 : 1);
       if (view.grow < 1) view.grow = Math.min(1, view.grow + dt / GROW_TIME);
       obj.scale.setScalar(growScale(view.grow));
