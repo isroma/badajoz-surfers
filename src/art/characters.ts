@@ -123,7 +123,7 @@ function propGeometry(key: string, build: (b: Builder, m: THREE.Material) => voi
 }
 
 /** The zapatillas' wings: white, faintly glowing cyan, seen from both sides. */
-const WING_MAT = withRim(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3ac8ff, emissiveIntensity: 0.55, side: THREE.DoubleSide }));
+const WING_MAT = withRim(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3ac8ff, emissiveIntensity: 0.9, side: THREE.DoubleSide }));
 /** The vacuum's hose: dark corrugated rubber (beads along a curve, one instanced draw). */
 const HOSE_MAT = withRim(new THREE.MeshLambertMaterial({ color: 0x2b2e33 }));
 const HOSE_BEADS = 12;
@@ -275,7 +275,7 @@ function createActor(kind: Kind, outfit: OutfitId = "clasico"): Actor {
     for (const side of [-1, 1] as const) {
       const w = new THREE.Mesh(propGeometry("wing", buildWing, WING_MAT), WING_MAT);
       w.position.set(side * 0.055, 0.03, 0.06);
-      w.scale.setScalar(1.45);
+      w.scale.setScalar(2.1);
       w.rotation.set(0, side * 0.45, 0);
       w.visible = false;
       bone(side < 0 ? B.footL : B.footR).add(w);
