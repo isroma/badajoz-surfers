@@ -11,7 +11,7 @@
  * curvature = dθ/ds signed, + when turning towards the runner's right.
  */
 import type { CityData, CityMarks, CityMeta, CityRoundabout, CitySection, ZoneId } from "./data";
-import { buildStretches, ringLayoutFromData, type LaneLayout, type LaneTransition } from "./lanes";
+import { buildStretches, LANE_MIN, relayout, ringLayoutFromData, shiftLayout, type LaneLayout, type LaneTransition } from "./lanes";
 import { findTurns, TURN_LOOKAHEAD, type Turn } from "./turns";
 import { computeWalls, fitStretches, type Pinch, type Walls } from "./walls";
 
@@ -157,6 +157,11 @@ function taubin(A: Float64Array, n: number, passes: number): void {
   }
 }
 const wrapPi = (a: number): number => a - TAU * Math.round(a / TAU);
+
+/** A roundabout section shorter than this (m) is only clipped by the route. */
+const CLIPPED_RING = 15;
+/** Its lanes are moved at most this far (m) off the island. */
+const CLIPPED_SHIFT = 0.7;
 
 export function createTrack(city: CityData): Track {
   const lap = city.meta.lapLength;
@@ -361,16 +366,32 @@ export function createTrack(city: CityData): Track {
     // dMin less a little: the curve between samples can come slightly closer.
     return ringLayoutFromData({ lanes: rb.lanes, rInner: rb.rInner, rOuter: rb.rOuter, dMin: dMin - 0.05, dMean: sum / Math.max(1, cnt) }, approach, exit);
   };
-  // Rings are laid out again from their final (wall-fitted) neighbours, then everything is refitted.
+  // Rings are laid out again from their final (wall-fitted) neighbours, then refitted.
   const isRing = (sec: CitySection): boolean => sec.roundabout !== null && rbFor(sec) !== undefined;
   const first = fitStretches(buildStretches(sections, lap, ringFor), walls, city.buildings).stretches;
   const redone = first.map((st, i, arr) => {
     if (!isRing(st.section)) return st;
     const prev = arr[(i - 1 + arr.length) % arr.length]!;
     const next = arr[(i + 1) % arr.length]!;
-    return { ...st, layout: ringFor(st.section, prev.layout, next.layout) ?? st.layout };
+    const ring = ringFor(st.section, prev.layout, next.layout) ?? st.layout;
+    // A roundabout the route only clips, with no room for a ring's lanes (Plaza de Minayo, 12 m
+    // at the minimum lane width) does not get a ring's lanes.
+    if (st.toS - st.fromS < CLIPPED_RING && Math.min(...ring.widths) <= LANE_MIN + 0.05 && !isRing(next.section)) {
+      // the street it leads into starts there, clear of the island: moved over a little (not into
+      // the corner house on the other side), its island-side pavement lane narrowed for the rest
+      const over = Math.max(0, next.layout.right - ring.right);
+      const moved = shiftLayout(next.layout, -Math.min(over, CLIPPED_SHIFT));
+      const k = moved.offsets.length - 1;
+      const w = Math.max(LANE_MIN, moved.widths[k]! - Math.max(0, moved.right - ring.right));
+      const fitted = moved.kinds[k] === "road" ? moved : relayout(moved, k, moved.offsets[k]! - moved.widths[k]! / 2 + w / 2, w, ring.right);
+      // (and its other pavement lane keeps the street's own outer edge)
+      const w0 = Math.max(LANE_MIN, fitted.widths[0]! - (next.layout.left - fitted.left));
+      const kept = fitted.kinds[0] === "road" ? fitted : relayout(fitted, 0, fitted.offsets[0]! + fitted.widths[0]! / 2 - w0 / 2, w0, next.layout.left);
+      return { ...st, layout: kept };
+    }
+    return { ...st, layout: ring };
   });
-  const fitted = fitStretches(redone, walls, city.buildings);
+  const fitted = fitStretches(redone, walls, city.buildings, (st) => isRing(st.section));
   const stretches = fitted.stretches;
   const pinches = fitted.pinches;
   const stFrom = stretches.map((x) => x.fromS);
