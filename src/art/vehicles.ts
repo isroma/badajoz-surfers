@@ -3,8 +3,13 @@
  * delivery vans, Tubasa city buses and the ramp truck. Their names and colours are the real ones.
  * All are modelled with their FRONT towards -Z (parked: the runner comes up behind and sees the
  * rear). Moving vehicles are turned around by the obstacle factory so their lit front faces +Z.
+ *
+ * Every vehicle of a type has the same flat roof at its type's walkable height (OBSTACLE_DEFS:
+ * cars 1.45 m, vans 2.6 m, buses and the ramp truck's deck 3.1 m), and the roof runs over most of
+ * its length, so a line of them reads as one level walkway under the runner's feet (#47).
  */
 import type * as THREE from "three";
+import { OBSTACLE_DEFS } from "../contracts";
 import { Builder, T, xf, type V3 } from "./geom";
 import { GLASS, GLOW, PAINT, SOLID } from "./materials";
 import { makeRng } from "./rng";
@@ -50,26 +55,34 @@ function prism(b: Builder, y0: number, y1: number, hw0: number, z0a: number, z0b
 
 const CAR_COLOURS = [0xffffff, 0xffffff, 0xe5484d, 0x3e7bd6, 0xf2b632, 0x3a3f4b, 0xc9ccd1, 0xffffff, 0x3a3f4b, 0xe5484d, 0x3e7bd6, 0xc9ccd1];
 
-export type CarShape = "hatch" | "sedan" | "suv";
+export type CarShape = "mpv" | "estate" | "suv";
+
+/** Every car's roof: the car's walkable top (taxis included), flat from the windscreen to the tailgate. */
+export const CAR_ROOF = OBSTACLE_DEFS.coche.yMax;
+
+/**
+ * Cabin extents (front, rear z) at the belt (f0, r0) and at the roof (f1, r1): boxy, short-nosed
+ * cartoon cars (an MPV, an estate, a small SUV), the roof about three quarters of the length.
+ */
+export const CAR_CABS: Record<CarShape, { f0: number; r0: number; f1: number; r1: number }> = {
+  mpv: { f0: -1.85, r0: 2.06, f1: -1.35, r1: 1.98 },
+  estate: { f0: -1.82, r0: 2.05, f1: -1.3, r1: 1.95 },
+  suv: { f0: -1.9, r0: 2.08, f1: -1.42, r1: 2.02 },
+};
 
 export function buildCar(b: Builder, seed: number, lit: boolean, broken = false): void {
   const r = makeRng(seed * 7919 + 17);
   const taxi = seed % 6 === 3;
-  const shape: CarShape = taxi ? "sedan" : r.pick(["hatch", "sedan", "suv"] as const);
+  const shape: CarShape = taxi ? "estate" : r.pick(["mpv", "estate", "suv"] as const);
   const colour = taxi ? 0xf7f7f2 : r.pick(CAR_COLOURS);
-  if (broken) brokenCarExtras(b, colour);
   const L = 4.3;
   const half = L / 2;
   const hw = 0.9;
-  const beltY = shape === "suv" ? 0.98 : 0.86;
-  const roofY = taxi ? 1.31 : 1.45;
+  const beltY = shape === "suv" ? 1.0 : 0.95;
+  const roofY = CAR_ROOF;
   const baseY = 0.3;
-  // cabin extents (front, rear) at the belt and at the roof
-  const cab = shape === "hatch"
-    ? { f0: -0.75, r0: 1.95, f1: -0.05, r1: 1.75 }
-    : shape === "sedan"
-      ? { f0: -0.8, r0: 1.25, f1: -0.1, r1: 0.75 }
-      : { f0: -0.85, r0: 2.0, f1: -0.25, r1: 1.95 };
+  const cab = CAR_CABS[shape];
+  if (broken) brokenCarExtras(b, colour, cab.f0, beltY - 0.06);
   const wr = shape === "suv" ? 0.36 : 0.32;
   // wheels and arches
   for (const z of [-1.35, 1.35]) {
@@ -84,9 +97,9 @@ export function buildCar(b: Builder, seed: number, lit: boolean, broken = false)
   prism(b, beltY, roofY - 0.07, hw - 0.04, cab.f0, cab.r0, hw - 0.17, cab.f1, cab.r1, GLASS_TINT, GLASS);
   // roof slab and pillars
   prism(b, roofY - 0.08, roofY, hw - 0.16, cab.f1 - 0.02, cab.r1 + 0.02, hw - 0.2, cab.f1 + 0.05, cab.r1 - 0.03, colour, PAINT);
-  const midZ = (cab.f1 + cab.r1) / 2 + 0.05;
   for (const sx of [-1, 1]) {
-    b.beam([sx * (hw - 0.05), beltY, (cab.f0 + cab.f1) / 2 + 0.25], [sx * (hw - 0.15), roofY - 0.05, midZ - 0.1], 0.07, colour, PAINT);
+    // B pillar (between the front and rear doors) and the rear pillar
+    b.beam([sx * (hw - 0.05), beltY, -0.25], [sx * (hw - 0.15), roofY - 0.05, -0.2], 0.08, colour, PAINT);
     b.beam([sx * (hw - 0.04), beltY, cab.r0 - 0.08], [sx * (hw - 0.17), roofY - 0.05, cab.r1 - 0.02], 0.12, colour, PAINT);
     // mirrors
     b.box(sx * (hw + 0.05), beltY + 0.06, cab.f0 + 0.2, 0.1, 0.09, 0.14, colour, PAINT);
@@ -108,25 +121,29 @@ export function buildCar(b: Builder, seed: number, lit: boolean, broken = false)
   }
   b.sign("plate", 0, baseY + 0.2, half + 0.045, 0.11);
   b.sign("plate", 0, baseY + 0.2, -half - 0.045, 0.11, Math.PI);
-  // rear window gets a darker tint strip on hatch/suv tailgates
-  if (shape !== "sedan") b.box(0, beltY + 0.02, half - 0.06, 1.2, 0.04, 0.04, TRIM, SOLID);
+  // a darker strip along the foot of the tailgate window; the SUV's roof bars lie flat on the roof
+  b.box(0, beltY + 0.02, half - 0.06, 1.2, 0.04, 0.04, TRIM, SOLID);
+  if (shape === "suv") for (const sx of [-1, 1]) b.box(sx * (hw - 0.26), roofY - 0.01, (cab.f1 + cab.r1) / 2, 0.05, 0.03, cab.r1 - cab.f1 - 0.3, TRIM, SOLID);
   if (taxi) {
     // A Badajoz taxi: all white, the city's arms on the front doors, the TAXI roof sign with its
-    // green "libre" lamp
-    b.boxB(0, roofY, 0.35, 0.62, 0.13, 0.24, 0xffffff, SOLID);
-    b.box(0.22, roofY + 0.135, 0.35, 0.08, 0.03, 0.08, 0x3cff6a, GLOW);
+    // green "libre" lamp (kept low: the runner's feet pass over it)
+    b.boxB(0, roofY, 0.35, 0.62, 0.1, 0.24, 0xffffff, SOLID);
+    b.box(0.22, roofY + 0.105, 0.35, 0.08, 0.03, 0.08, 0x3cff6a, GLOW);
     b.with(null, () => {
-      b.sign("taxi", 0, roofY + 0.065, 0.35 + 0.125, 0.11, 0, 0.52);
-      b.sign("taxi", 0, roofY + 0.065, 0.35 - 0.125, 0.11, Math.PI, 0.52);
+      b.sign("taxi", 0, roofY + 0.05, 0.35 + 0.125, 0.085, 0, 0.52);
+      b.sign("taxi", 0, roofY + 0.05, 0.35 - 0.125, 0.085, Math.PI, 0.52);
       for (const sx of [-1, 1]) b.sign("taxi-escudo", sx * (hw + 0.006), (baseY + beltY) / 2 + 0.02, -0.25, 0.36, sx * Math.PI / 2);
     });
   }
 }
 
-/** A broken-down car's extras: bonnet up (front, -Z) and the warning triangle on the road behind it. */
-export function brokenCarExtras(b: Builder, colour: number): void {
-  b.push(xf(0, 0.92, -0.95, 1, 1, 1, 0.45, 0, 0));
-  b.box(0, 0.0, -0.55, 1.6, 0.04, 1.1, colour, PAINT);
+/**
+ * A broken-down car's extras: bonnet up (front, -Z; hinged at the foot of the windscreen,
+ * `hingeZ`, `hingeY`) and the warning triangle on the road behind it.
+ */
+export function brokenCarExtras(b: Builder, colour: number, hingeZ = -0.95, hingeY = 0.92): void {
+  b.push(xf(0, hingeY, hingeZ, 1, 1, 1, 0.95, 0, 0));
+  b.box(0, 0.0, -0.36, 1.6, 0.04, 0.72, colour, PAINT);
   b.pop();
   // warning triangle (V-16 era aside) standing 0.4 m behind the rear bumper, inside the box: a
   // red rim round a white face, drawn a little large so it reads from the chase camera
@@ -225,7 +242,8 @@ export function buildVan(b: Builder, seed: number, lit: boolean): void {
   b.span(-hw, hw, 0.36, top, -1.15, half, body, PAINT);
   prism(b, 0.36, 1.25, hw, -half, -1.15, hw, -half + 0.05, -1.15, body, PAINT);
   prism(b, 1.25, top - 0.12, hw, -half + 0.05, -1.15, hw - 0.06, -1.95, -1.15, GLASS_TINT, GLASS);
-  prism(b, top - 0.12, top - 0.02, hw - 0.05, -1.95, -1.15, hw - 0.08, -1.9, -1.15, body, PAINT);
+  // the cab roof flush with the cargo box: one level roof from the windscreen to the back doors
+  prism(b, top - 0.12, top, hw - 0.05, -1.95, -1.15, hw - 0.08, -1.9, -1.15, body, PAINT);
   for (const sx of [-1, 1]) {
     b.beam([sx * (hw - 0.02), 1.25, -half + 0.1], [sx * (hw - 0.07), top - 0.1, -1.95], 0.1, body, PAINT);
     // cab door window
@@ -264,7 +282,7 @@ export function buildBus(b: Builder, seed: number, lit: boolean, doorsOpen = fal
   const L = 11;
   const half = L / 2;
   const hw = 1.25;
-  const top = 2.95;
+  const top = OBSTACLE_DEFS.bus.yMax;
   const green = TUBASA_GREEN;
   const black = TUBASA_BLACK;
   const [line, lineNo] = BUS_LINES[seed % BUS_LINES.length] ?? BUS_LINES[0];
@@ -313,11 +331,11 @@ export function buildBus(b: Builder, seed: number, lit: boolean, doorsOpen = fal
   b.sign("plate", 0, 0.62, half + 0.03, 0.11);
   b.box(0, 0.42, half + 0.05, 2.5, 0.18, 0.1, TRIM, SOLID);
   b.box(0, 0.42, -half - 0.05, 2.5, 0.18, 0.1, TRIM, SOLID);
-  // roof: A/C units and hatch (low, below 3.1)
-  b.span(-0.8, 0.8, top, 3.1, -2.6, -0.4, 0xd9dadc, SOLID);
-  b.span(-0.6, 0.6, top, 3.08, 1.6, 2.8, 0xd9dadc, SOLID);
-  for (let k = 0; k < 4; k++) b.span(-0.7, 0.7, 3.1, 3.105, -2.4 + k * 0.5, -2.25 + k * 0.5, 0x8a8d91, SOLID);
-  b.span(-0.35, 0.35, top, 3.02, 3.6, 4.3, 0x3c4650, GLASS);
+  // roof: A/C units and hatch, flush panels (the runner's feet stay on the roof plane)
+  b.span(-0.8, 0.8, top, top + 0.025, -2.6, -0.4, 0xd9dadc, SOLID);
+  b.span(-0.6, 0.6, top, top + 0.025, 1.6, 2.8, 0xd9dadc, SOLID);
+  for (let k = 0; k < 4; k++) b.span(-0.7, 0.7, top + 0.025, top + 0.03, -2.4 + k * 0.5, -2.25 + k * 0.5, 0x8a8d91, SOLID);
+  b.span(-0.35, 0.35, top, top + 0.02, 3.6, 4.3, 0x3c4650, GLASS);
 }
 
 export function buildRampTruck(b: Builder, seed: number): void {
