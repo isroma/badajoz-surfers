@@ -14,6 +14,7 @@ import { hash01 } from "./shared";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { clipOutsideJunctions, inRingFootprint } from "./roundabouts";
 import { junctionRadius, junctionRingAt } from "./junctions";
+import { inMouth, mouthKeep, mouthsOf } from "./mouths";
 import { GROUND_SCALE, type GroundName } from "./textures";
 import { PAL } from "../palette";
 import type { LaneLayout, TrackStretch } from "./track";
@@ -83,6 +84,7 @@ class RoadPainter {
       const p2 = this.ts.p(s1, L1(s1), Y(s1), this.c);
       const p3 = this.ts.p(s1, L0(s1), Y(s1), this.d);
       if (L1(s0) - L0(s0) < 0.01 && L1(s1) - L0(s1) < 0.01) continue;
+      if (this.hole !== null && this.hole((s0 + s1) / 2, (L0((s0 + s1) / 2) + L1((s0 + s1) / 2)) / 2, Y((s0 + s1) / 2) >= 0.1)) continue;
       const uv = (p: THREE.Vector3): [number, number] => [p.x / scale, p.z / scale];
       const cxq = (p0.x + p1.x + p2.x + p3.x) / 4;
       const czq = (p0.z + p1.z + p2.z + p3.z) / 4;
@@ -128,6 +130,7 @@ class RoadPainter {
     for (let i = 0; i + 1 < ss.length; i++) {
       const s0 = ss[i]!;
       const s1 = ss[i + 1]!;
+      if (this.hole !== null && this.hole((s0 + s1) / 2, Lf((s0 + s1) / 2), y1 >= 0.1)) continue;
       const a = this.ts.p(s0, Lf(s0), y0, this.a);
       const b = this.ts.p(s1, Lf(s1), y0, this.b);
       const c = this.ts.p(s1, Lf(s1), y1, this.c);
@@ -168,6 +171,23 @@ class RoadPainter {
     const w = 0.22;
     this.face(g, ss, Lf, low, high, dir, new THREE.Color(0.82, 0.8, 0.77));
     this.strip(g, ss, (s) => (dir > 0 ? Lf(s) - w : Lf(s)), (s) => (dir > 0 ? Lf(s) : Lf(s) + w), high + 0.012, 1.2, new THREE.Color(0.92, 0.9, 0.86));
+  }
+
+  /** Raised ground the route leaves out (side-street mouths: mouths.ts), by (s, lateral, raised). */
+  hole: ((s: number, l: number, raised: boolean) => boolean) | null = null;
+
+  /** A vertical face across the route at s from lateral l0 to l1, looking along +s (dirS 1) or −s. */
+  crossFace(mat: THREE.Material, s: number, l0: number, l1: number, y0: number, y1: number, dirS: 1 | -1, col = C1): void {
+    const { acc, tint } = this.accFor(mat);
+    const c = col.clone().multiply(tint);
+    const f = this.ts.f(s);
+    const A = this.ts.p(s, l0, y0), B = this.ts.p(s, l1, y0), C = this.ts.p(s, l1, y1), D = this.ts.p(s, l0, y1);
+    // (a junction draws its own kerbs inside its domain)
+    if (this.exclude !== null && (this.exclude(A.x, A.z, 0.3) || this.exclude(B.x, B.z, 0.3))) return;
+    // (b − a) × (d − a) is the quad's normal: flip the winding when it does not look along dirS
+    const n = new THREE.Vector3().subVectors(B, A).cross(new THREE.Vector3().subVectors(D, A));
+    if ((n.x * f.tx + n.z * f.tz) * dirS > 0) acc.quad(A, B, C, D, [l0, y0], [l1, y0], [l1, y1], [l0, y1], c);
+    else acc.quad(B, A, D, C, [l1, y0], [l0, y0], [l0, y1], [l1, y1], c);
   }
 
   /** Ground the junctions own (inside a junction's domain the route draws no ground: junctions.ts). */
@@ -365,6 +385,9 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
   P.exclude = (x, z, margin) => junctionRingAt(ctx, x, z, margin) !== null;
   P.paintExclude = (x, z, margin) => inRingFootprint(ctx, x, z, margin) !== null;
   P.ctxRef = ctx;
+  // side-street mouths: the raised pavement and kerbs stop, the side street's carriageway runs on
+  P.hole = (s, l, raised) => raised && inMouth(ctx, s, l);
+  const mouths = mouthsOf(ctx).filter((m) => m.to > s0 - 1 && m.from < s1 + 1);
   const edges: EdgeSample[] = [];
   const hyd = groundMaterial("hydraulic");
   for (const { a, b, st } of piecesOf(ctx, s0, s1)) {
@@ -374,7 +397,9 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
     // 4 m samples on straights, 2 m on curves (fewer triangles, same shape)
     let kmax = 0;
     for (let q = a; q <= b; q += 4) kmax = Math.max(kmax, Math.abs(ts.f(q).curvature));
-    const ss = samples(a, b, kmax < 0.012 ? 4 : 2);
+    const ss0 = samples(a, b, kmax < 0.012 ? 4 : 2);
+    // (samples at every mouth's ends: the pavement stops exactly there)
+    const ss = [...new Set([...ss0, ...mouths.flatMap((m) => [m.from, m.to]).filter((q) => q > a + 0.05 && q < b - 0.05)])].sort((p, q) => p - q);
     // a bridge only where its deck really is (the section's flag runs on past the deck's ends)
     const deckAt = (q: number): boolean => sec.bridge !== null && ctx.city.meta.bridges.some((bq) => bq.name === sec.bridge && q >= bq.fromS - 1 && q <= bq.toS + 1);
     const bridge = sec.bridge !== null && ss.every((q) => deckAt(q));
@@ -482,6 +507,40 @@ export function buildRoadChunk(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: n
       P.strip(groundMaterial("granite"), ss, outerL, E((l) => innerExtents(l)[0]), DECK_EDGE, 2, cap, cap);
       P.face(solidGroundMaterial("granite"), ss, E((l) => innerExtents(l)[1]), 0, DECK_EDGE, -1, cap);
       P.face(solidGroundMaterial("granite"), ss, E((l) => innerExtents(l)[0]), 0, DECK_EDGE, 1, cap);
+    }
+
+    // --- side-street mouths: asphalt from what the route keeps out to the pavement's edge, the
+    // pavement's kerb faces across at both ends ----------------------------------------------------
+    if (!bridge && !ped) {
+      for (const m of mouths) {
+        const m0 = Math.max(a, m.from);
+        const m1 = Math.min(b, m.to);
+        if (m1 - m0 < 0.05) continue;
+        const ssm = ss.filter((q) => q >= m0 - 1e-6 && q <= m1 + 1e-6);
+        if (ssm.length < 2) continue;
+        if (m.median) {
+          // the median's gap: asphalt between the two carriageways, the median's kerbs across its ends
+          P.hole = null;
+          lay.median.forEach((_, mi) => P.strip(groundMaterial("asphalt"), ssm, E((l) => l.median[mi]?.from), E((l) => l.median[mi]?.to), 0, GROUND_SCALE.asphalt));
+          P.hole = (s, l, raised) => raised && inMouth(ctx, s, l);
+          for (const md of lay.median) {
+            if (m.from >= a && m.from <= b) P.crossFace(solidGroundMaterial("granite"), m.from, md.from, md.to, 0, KERB + 0.04, 1, new THREE.Color(0.82, 0.8, 0.77));
+            if (m.to >= a && m.to <= b) P.crossFace(solidGroundMaterial("granite"), m.to, md.from, md.to, 0, KERB + 0.04, -1, new THREE.Color(0.82, 0.8, 0.77));
+          }
+          continue;
+        }
+        const keep = (q: number): number => mouthKeep(ctx.track.layoutAt(q), m.side);
+        const out = (q: number): number => (m.side > 0 ? outerR(q) : outerL(q));
+        P.hole = null;
+        if (m.side > 0) P.strip(groundMaterial("asphalt"), ssm, keep, out, 0, GROUND_SCALE.asphalt);
+        else P.strip(groundMaterial("asphalt"), ssm, out, keep, 0, GROUND_SCALE.asphalt);
+        P.hole = (s, l, raised) => raised && inMouth(ctx, s, l);
+        const granite = solidGroundMaterial("granite");
+        const kc = new THREE.Color(0.82, 0.8, 0.77);
+        const l0l1 = (q: number): [number, number] => (m.side > 0 ? [keep(q), out(q)] : [out(q), keep(q)]);
+        if (m.from >= a && m.from <= b) P.crossFace(granite, m.from, ...l0l1(m.from), 0, yWalk, 1, kc);
+        if (m.to >= a && m.to <= b) P.crossFace(granite, m.to, ...l0l1(m.to), 0, yWalk, -1, kc);
+      }
     }
 
     // --- carriageways -------------------------------------------------------------------------
@@ -822,6 +881,7 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
       // not where a neighbouring stretch makes this carriageway runnable (boundary blends)
       const wl = P.wide(ss[k]!);
       if (at > wl.left - 0.5 && at < wl.right + 0.5 && !lay.median.some((md) => at > md.from && at < md.to)) continue;
+      if (P.hole !== null && P.hole((ss[k]! + ss[k + 1]!) / 2, at, true)) continue; // a street crosses here
       const AB = P.outsideJunctions(P.ts.p(ss[k]!, at, KERB), P.ts.p(ss[k + 1]!, at, KERB));
       if (!AB) continue; // inside a junction the junction plants its medians
       const [A, B] = AB;
@@ -838,6 +898,7 @@ function legibility(P: RoadPainter, lay: LaneLayout, a: number, b: number, ped: 
     for (let k = 0; k + 1 < ss.length; k++) {
       const wl = P.wide(ss[k]!);
       if (wl.offsets.some((o, j) => Math.abs(mid - o) < (wl.widths[j] ?? 0) / 2 + w / 2 + 0.2)) continue;
+      if (P.hole !== null && P.hole((ss[k]! + ss[k + 1]!) / 2, mid, true)) continue; // a street crosses here
       const AB = P.outsideJunctions(P.ts.p(ss[k]!, mid, KERB), P.ts.p(ss[k + 1]!, mid, KERB));
       if (!AB) continue; // inside a junction the junction plants the median up to its nose
       const [A, B] = AB;

@@ -17,6 +17,7 @@ import type { CityCtx } from "./context";
 import { chevronDraw } from "./guides";
 import { newFrame } from "./track";
 import { widthOf } from "./network";
+import { inMouth } from "./mouths";
 import { laneOffsetAt, laneWidthAt } from "../../game/lanes";
 import { KERB_RETURN, SURF, SURF_DY, atRadius, isRaised, junctionRadius, junctionRingAt, partitionOf, ringsOf, type Ring } from "./junctions";
 
@@ -111,6 +112,8 @@ export function onAnyCarriageway(ctx: CityCtx, x: number, z: number, margin = 0.
     streetGridCache.set(ctx, grid);
   }
   const sp = ctx.routeSpan(pr.s);
+  // a side street's mouth across the route's pavement is carriageway (mouths.ts)
+  if (Math.abs(pr.lateral) < 40 && pr.lateral > sp.lo - 0.5 && pr.lateral < sp.hi + 0.5 && inMouth(ctx, pr.s, pr.lateral)) return true;
   if (Math.abs(pr.lateral) < 40 && pr.lateral > sp.lo - 0.5 && pr.lateral < sp.hi + 0.5) return false; // the route's own ground
   return (grid.get(`${Math.floor(x / 20)},${Math.floor(z / 20)}`) ?? []).some((g) => {
     const dx = g.bx - g.ax, dz = g.bz - g.az;
@@ -229,6 +232,10 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     });
   };
   const inOpening = (a: number, extra = 0): boolean => mouth(a) || (extra > 0 && (mouth(a - extra) || mouth(a + extra)));
+  /** A through carriageway crosses the inner kerb at angle a (± extra rad): no inner edge line there. */
+  const islandGap = (a: number, extra = 0): boolean =>
+    rb.through.length > 0 && [a - extra, a, a + extra].some((q) => part.label(rb.cx + Math.cos(q) * (rb.rInner - 0.8), rb.cz + Math.sin(q) * (rb.rInner - 0.8)) === SURF.ROAD);
+  const onIsland = (x: number, z: number): boolean => part.label(x, z) === SURF.ISLAND;
 
   const runBand = new Array<boolean>(lanes).fill(false);
   {
@@ -334,7 +341,7 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     for (let j = 0; j < lanes; j++) if (!runBand[j] && concentricWeight((a0 + a1) / 2, rb.rInner + (j + 0.5) * lw) > 0.5) sector(paint, a0, a1, rb.rInner + j * lw, rb.rInner + (j + 1) * lw, 0.008, offC);
     // edge lines: the outer one never across the runner's lanes where the route enters / leaves
     const wi = concentricWeight((a0 + a1) / 2, rb.rInner + 0.12);
-    if (wi > 0.15) sector(paint, a0, a1, rb.rInner + 0.12 - 0.07 * wi, rb.rInner + 0.12 + 0.07 * wi, 0.01, white);
+    if (wi > 0.15 && !islandGap((a0 + a1) / 2, 0.02)) sector(paint, a0, a1, rb.rInner + 0.12 - 0.07 * wi, rb.rInner + 0.12 + 0.07 * wi, 0.01, white);
     const wo = crossWeight((a0 + a1) / 2);
     if (!inOpening((a0 + a1) / 2) && wo > 0.15) sector(paint, a0, a1, rb.rOuter - 0.12 - 0.07 * wo, rb.rOuter - 0.12 + 0.07 * wo, 0.01, white);
   }
@@ -356,7 +363,7 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     const n = Math.max(3, Math.round((2 * Math.PI * r) / 20));
     for (let k = 0; k < n; k++) {
       const a = (k / n) * Math.PI * 2 + j * 0.3;
-      if (inOpening(a, 0.05) || concentricWeight(a, r) < 1 || concentricWeight(a + (dir * 3.6) / r, r) < 1) continue;
+      if (inOpening(a, 0.05) || islandGap(a, 0.12) || concentricWeight(a, r) < 1 || concentricWeight(a + (dir * 3.6) / r, r) < 1) continue;
       const a1 = a + (dir * 2.2) / r;
       sector(paint, Math.min(a, a1), Math.max(a, a1), r - 0.08, r + 0.08, 0.012, white);
       const h1 = a1 + (dir * 1.4) / r;
@@ -448,7 +455,7 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     pz /= 3 * area;
     const off = Math.hypot(px - rb.cx, pz - rb.cz);
     const r = Math.min(Math.sqrt(Math.abs(area) / 2 / Math.PI), rb.rInner - 2 - off);
-    if (r < 1.5) continue;
+    if (r < 1.5 || !onIsland(px, pz)) continue;
     // (the island follows the ring's height round it: the water lies above its highest point)
     let yb = yIsland(px, pz);
     for (let k = 0; k < 32; k++) for (const f of [0.5, 1]) yb = Math.max(yb, yIsland(px + Math.cos((k / 32) * Math.PI * 2) * r * f, pz + Math.sin((k / 32) * Math.PI * 2) * r * f));
@@ -462,7 +469,7 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     }
   }
   const fountainTag = [...tagged("amenity", /fountain/), ...tagged("natural", /water/)].length > 0;
-  if (ponds.length === 0 && (fountainTag || (monuments.length === 0 && rb.rInner > 12 && tagged("natural", /tree/).length === 0))) {
+  if (ponds.length === 0 && onIsland(rb.cx, rb.cz) && (fountainTag || (monuments.length === 0 && rb.rInner > 12 && tagged("natural", /tree/).length === 0))) {
     const R = Math.min(rb.rInner * 0.3, 6);
     p.cyl(rb.cx, y + KERB, rb.cz, R, 0.6, 0xe2dccf, 20, m);
     p.cyl(rb.cx, y + KERB + 0.55, rb.cz, R - 0.3, 0.08, PAL.water, 20, m);
@@ -472,6 +479,7 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
   for (const mo of monuments.slice(0, 1)) {
     const x = Math.hypot(mo.x - rb.cx, mo.z - rb.cz) < rb.rInner - 2 ? mo.x : rb.cx;
     const z = x === mo.x ? mo.z : rb.cz;
+    if (!onIsland(x, z)) continue;
     p.box(x, y + KERB + 0.6, z, 2.4, 1.2, 2.4, 0xd8cdb8, m);
     p.box(x, y + KERB + 2.2, z, 1.0, 2.0, 1.0, 0xcfc3ab, m);
     p.box(x, y + KERB + 4.0, z, 0.6, 1.8, 0.6, 0x8a8f94, m);
@@ -487,6 +495,7 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     signed.add(wy.arm);
     const ang = Math.atan2(M.z - rb.cz, M.x - rb.cx);
     const q = P(ang, rb.rInner - 1.2, SURF_DY[SURF.ISLAND]!);
+    if (!onIsland(q.x, q.z)) continue;
     const ry = Math.atan2(Math.cos(ang), Math.sin(ang)); // local +Z points out at the arm
     p.push(new THREE.Matrix4().makeRotationY(ry).setPosition(q.x, q.y, q.z));
     p.cyl(0, 0, 0, 0.05, 2.2, 0x8a9096, 6, m);
@@ -496,6 +505,31 @@ export function buildRoundabout(ctx: CityCtx, bag: Bag, ring: Ring): void {
     p.box(0, 1.15, -0.03, 1.9, 0.55, 0.05, 0xa7adb3, m);
     p.quad(new THREE.Matrix4().makeScale(1.8, 0.5, 1).setPosition(0, 1.15, 0), 0xffffff, signMaterial(true), chevUv);
     p.pop();
+  }
+
+  // the through carriageways across the island: dashed lines between their lanes (4 m / 6 m)
+  for (const th of rb.through) {
+    if (th.lanes < 2) continue;
+    const pts: { x: number; z: number }[] = [];
+    for (let i = 0; i + 1 < th.line.length; i += 2) pts.push({ x: th.line[i]!, z: th.line[i + 1]! });
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const A = pts[i]!, B = pts[i + 1]!;
+      const len = Math.hypot(B.x - A.x, B.z - A.z);
+      if (len < 0.5) continue;
+      const ux = (B.x - A.x) / len, uz = (B.z - A.z) / len;
+      for (let li = 1; li < th.lanes; li++) {
+        const off = -th.width / 2 + (th.width * li) / th.lanes;
+        for (let d = 1; d + 0.5 < len; d += 10) {
+          const d1 = Math.min(len, d + 4);
+          const x0 = A.x + ux * d - uz * off, z0 = A.z + uz * d + ux * off;
+          const x1 = A.x + ux * d1 - uz * off, z1 = A.z + uz * d1 + ux * off;
+          // (only on the cut through the island: the ring's own paint covers its carriageway)
+          if (Math.hypot((x0 + x1) / 2 - rb.cx, (z0 + z1) / 2 - rb.cz) > rb.rInner - 0.5) continue;
+          if (part.label(x0, z0) !== SURF.ROAD || part.label(x1, z1) !== SURF.ROAD) continue;
+          up(paint, V(x0 + uz * 0.06, z0 - ux * 0.06, 0.011), V(x0 - uz * 0.06, z0 + ux * 0.06, 0.011), V(x1 - uz * 0.06, z1 + ux * 0.06, 0.011), V(x1 + uz * 0.06, z1 - ux * 0.06, 0.011), white);
+        }
+      }
+    }
   }
 
   // --- 3. arms: give-way lines, zebras, barriers on the arms the route does not take ------------

@@ -37,6 +37,8 @@ export const KERB_RETURN = 6;
 export const WALK = 2.4; // (= the street network's pavement: they meet at the circle)
 /** A median's rounded nose stops this far (m) short of the ring's outer kerb. */
 export const NOSE_GAP = 2.0;
+/** Radius of the corners of an island cut by a through carriageway (m). */
+const ISLAND_CORNER = 2.5;
 /** Splitter islands of the arms the route does not take start this far beyond the outer kerb. */
 const SPLIT_GAP = 2.6;
 
@@ -646,6 +648,18 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
   }
   const fArm = mk();
   sweep(fArm, armSegs, KERB_RETURN + 2); // (the closing reads it up to KERB_RETURN)
+  // carriageways straight across the island (a through-about): road through the middle, the
+  // island split into kerbed pieces either side
+  const through = rb.through ?? [];
+  const fThrough = mk();
+  {
+    const segs: Seg[] = [];
+    for (const t of through) {
+      const hw = Math.max(1.6, t.width / 2);
+      for (let i = 0; i + 3 < t.line.length; i += 2) segs.push({ ax: t.line[i]!, az: t.line[i + 1]!, bx: t.line[i + 2]!, bz: t.line[i + 3]!, ha: hw, hb: hw });
+    }
+    sweep(fThrough, segs, KERB_RETURN + 2);
+  }
   const splitterNoses: Partition["splitterNoses"] = [];
   {
     const polys: number[][] = [];
@@ -694,7 +708,7 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
   for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) {
     const k = iz * gn + ix;
     const d = Math.hypot(gx0 + ix * H - cx, gz0 + iz * H - cz);
-    fA.v[k] = Math.min(d - rb.rOuter, fArm.v[k]!, fCw.v[k]!);
+    fA.v[k] = Math.min(d - rb.rOuter, fArm.v[k]!, fCw.v[k]!, fThrough.v[k]!);
   }
   /** Distance to where E crosses `level`, found on a grid twice as coarse (the contours of these
    *  smooth fields need no more) and sampled back onto the fine grid. */
@@ -721,11 +735,19 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     for (let k = 0; k < D.v.length; k++) D.v[k] = E.v[k]! < -r ? E.v[k]! : D.v[k]! - r;
     return D;
   };
+  // the central island: the disk inside the inner kerb less the through carriageways, its corners
+  // rounded and its slivers (a thin strip between two through carriageways) left as road
+  const eIsland = mk();
+  for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) {
+    const k = iz * gn + ix;
+    eIsland.v[k] = Math.max(Math.hypot(gx0 + ix * H - cx, gz0 + iz * H - cz) - rb.rInner, -fThrough.v[k]!);
+  }
+  const oIsland = through.length ? opened(eIsland, ISLAND_CORNER) : eIsland;
   const eGreen = mk(), eHard = mk(), eSplit = mk(), ePave = mk();
   for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) {
     const k = iz * gn + ix;
     const d = Math.hypot(gx0 + ix * H - cx, gz0 + iz * H - cz);
-    const above = Math.max(-fRunRoad.v[k]!, rb.rInner - d, -fRun.v[k]!);
+    const above = Math.max(-fRunRoad.v[k]!, -oIsland.v[k]!, -fRun.v[k]!);
     eGreen.v[k] = Math.max(fGreen.v[k]!, above);
     eHard.v[k] = Math.max(fHard.v[k]!, above, -fGreen.v[k]!);
     // a splitter keeps 1 m of road between itself and the runner's lanes (no strip of road thinner
@@ -747,7 +769,7 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
     const d = Math.hypot(x - cx, z - cz);
     // (beyond the domain circle too: the mesh is clipped to the circle exactly afterwards)
     if (fRunRoad.at(x, z) <= 0) return SURF.ROAD;
-    if (d < rb.rInner) return SURF.ISLAND;
+    if (d < rb.rInner) return oIsland.at(x, z) <= 0 ? SURF.ISLAND : SURF.ROAD;
     // the ground under a path lane is what it really is: a carriageway stays asphalt where a
     // pavement lane blends across it (issue #47; the borders carry "runnable" there)
     if ((fC.at(x, z) <= 0 || d < rb.rOuter) && oGreen.at(x, z) > 0 && oHard.at(x, z) > 0) return SURF.ROAD;
@@ -771,6 +793,7 @@ function buildPartition(ctx: CityCtx, ring: Ring): Partition {
   const uniform = (x: number, z: number, r: number): boolean => {
     const d = Math.hypot(x - cx, z - cz);
     if (Math.abs(d - R) < r || Math.abs(d - rb.rInner) < r || Math.abs(d - rb.rOuter) < r) return false;
+    if (through.length && d < rb.rInner + r && Math.abs(oIsland.at(x, z)) < r * 1.6) return false;
     for (const fl of fields) if (Math.abs(fl.at(x, z)) < r * 1.6) return false;
     if (Math.abs(fRun.at(x, z) - 1) < r * 1.6 || Math.abs(fC.at(x, z) - WALK) < r * 1.6 || Math.abs(fGreen.at(x, z)) < r * 1.6 || Math.abs(fHard.at(x, z)) < r * 1.6 || Math.abs(fSplit.at(x, z)) < r * 1.6) return false;
     return true;
