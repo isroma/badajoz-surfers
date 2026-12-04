@@ -3,3 +3,5 @@ dist
 .DS_Store
 *.local
 .env*
+# playtest notes taken with F on the dev server (screenshots and comments)
+playtest

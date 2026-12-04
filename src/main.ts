@@ -60,6 +60,8 @@ async function boot(): Promise<void> {
     await (game as typeof game & { ready?: Promise<void> }).ready;
     (window as Window & { __simpaLoad?: Record<string, number> }).__simpaLoad = { cityMs: Math.round(cityMs), menuMs: Math.round(performance.now() - t0) };
     shell.attach(game);
+    // Dev server only: F freezes the frame for a playtest note (src/ui/annotate.ts).
+    if (import.meta.env.DEV) void import("./ui/annotate").then((m) => m.installAnnotations(canvas));
   } catch (error) {
     showError(NO_WEBGL, error);
   }
