@@ -388,6 +388,7 @@ export function createShell(root: HTMLElement): ShellWithCity {
     if (next === "playing" || next === "paused") closePanel(false);
     switch (next) {
       case "menu":
+        fx.quiet = false;
         if (run.active) endRun(liveSummary(), true);
         fx.clear();
         hud.reset();
@@ -399,6 +400,7 @@ export function createShell(root: HTMLElement): ShellWithCity {
         audio.setMusicMode("menu");
         break;
       case "playing":
+        fx.quiet = true;
         if (prev !== "paused") beginRun();
         audio.setMusicMode("play");
         break;
@@ -406,6 +408,7 @@ export function createShell(root: HTMLElement): ShellWithCity {
         audio.setMusicMode("paused");
         break;
       case "gameover":
+        fx.quiet = false;
         // Normally the `gameover` event carries the summary; don't hang if it never comes.
         if (!run.ended) {
           window.clearTimeout(run.gameoverTimer);

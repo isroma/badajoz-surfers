@@ -646,7 +646,8 @@ export class TrackGenerator {
         const x = laneOffsetAt(track, o.lane, o.d);
         // the tree rule on the line it really stands on (the builder checked the lane's own line,
         // with the pattern's layout: near a street change both may differ)
-        if (!OBSTACLE_DEFS[o.kind].vehicle) {
+        // (a motorbike parked on a pavement counts: only what stands on the carriageway is exempt)
+        if (!OBSTACLE_DEFS[o.kind].vehicle || o.kind === "moto") {
           const def = OBSTACLE_DEFS[o.kind];
           const course = this.course();
           const hit = course
@@ -967,6 +968,8 @@ export class TrackGenerator {
       .map(onLine)
       .filter((p): p is Omit<PickupSpawn, "id"> => p !== null)
       .filter((p) => (p.ride !== undefined || !this.runOver(p.x, p.d, p.y, b.obstacles)) && !this.blockedPickup(p.d, p.y))
+      // (no acorns on a ramp truck: two squeezed onto its slope read as a mistake, playtest of 5 December 2026)
+      .filter((p) => p.kind !== "bellota" || !b.obstacles.some((o) => o.kind === "camion-rampa" && Math.abs(o.x - p.x) < 1.4 && footprintOf(o)[0] - 0.5 < p.d && footprintOf(o)[1] + 0.5 > p.d))
       .map((p) => ({ ...p, id: this.nextId++ }));
 
     // Letters and power-ups.

@@ -147,8 +147,12 @@ const YAW_OMEGA = 9;
 const OMEGA_X = 11;
 const OMEGA_Y_UP = 7;
 const OMEGA_Y_DOWN = 5.5;
-/** Share of a jump the camera follows (it trails, so the jump reads on screen). */
-export const JUMP_FOLLOW = 0.3;
+/**
+ * Share of a jump the camera follows (it trails, so the jump reads on screen). More than it was:
+ * at 0.3 the runner rose into the middle of the frame and hid the street ahead (playtest of
+ * 5 December 2026).
+ */
+export const JUMP_FOLLOW = 0.55;
 /** How far the camera ducks during a roll (m). */
 export const ROLL_DIP = 0.32;
 /** Clearance kept between the lens and solids (m). */

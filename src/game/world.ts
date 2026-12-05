@@ -42,6 +42,9 @@ import { zoneAt } from "./tuning";
 import { getCourse } from "./course";
 
 const PICKUP_VIEW = 150;
+/** A standing pedestrian paces this far (m) either way from their spot, at this rate (rad/s). */
+const PACE_REACH = 0.3;
+const PACE_RATE = 1.1;
 /** A stopped vehicle within this far (m) of a zebra ahead of it is giving way there. */
 const ZEBRA_REACH = 14;
 /** Objects closer than this behind the runner are always kept (the end-of-run camera looks back). */
@@ -119,6 +122,8 @@ interface ObstacleView {
   glows: THREE.Sprite[];
   flashT: number;
   triangle: THREE.Object3D | null;
+  /** Seconds a standing pedestrian has been pacing. */
+  clock: number;
   /** The person a vehicle stopped at a zebra is giving way to (scenery, beside the lanes). */
   crosser: THREE.Object3D | null;
   /** 0..1 growing in at the far end of the view (1 = full size). */
@@ -351,6 +356,8 @@ function fallbackBlob(width: number, length: number): THREE.Mesh {
 class BellotaBatch {
   private mesh: THREE.InstancedMesh | null = null;
   private points: THREE.Points | null = null;
+  /** A soft shadow on the ground under each acorn (playtest of 5 December 2026: they had none). */
+  private shadows: THREE.InstancedMesh | null = null;
   private failed = false;
   private readonly local = new THREE.Matrix4();
   private readonly m = new THREE.Matrix4();
@@ -394,6 +401,15 @@ class BellotaBatch {
       this.points.frustumCulled = false;
       this.points.renderOrder = 1;
       this.scene.add(this.points);
+      const blob = art.createBlobShadow?.(1, 1);
+      if (blob) {
+        this.shadows = new THREE.InstancedMesh(blob.geometry, blob.material, BellotaBatch.CAP);
+        this.shadows.frustumCulled = false;
+        this.shadows.count = 0;
+        this.shadows.renderOrder = 1;
+        this.shadows.name = "bellota-shadows";
+        this.scene.add(this.shadows);
+      }
       return true;
     } catch (error) {
       console.error("Badajoz Surfers: instanced bellotas unavailable, drawing them one by one", error);
@@ -432,6 +448,18 @@ class BellotaBatch {
       this.m.multiplyMatrices(d.matrix, this.local);
       mesh.setMatrixAt(i, this.m);
       pos.setXYZ(i, d.position.x, d.position.y, d.position.z);
+      if (this.shadows) {
+        // on the ground below it; none for the ones up on a roof or a ramp (the shadow would lie under the vehicle)
+        const high = (this.ys[i] ?? 0) > 1.7;
+        space.place(d, this.ss[i] ?? 0, this.xs[i] ?? 0, 0.03, 0, 0);
+        d.scale.setScalar(high ? 0 : 0.62 * (this.scales[i] ?? 1));
+        d.updateMatrix();
+        this.shadows.setMatrixAt(i, d.matrix);
+      }
+    }
+    if (this.shadows) {
+      this.shadows.count = this.n;
+      this.shadows.instanceMatrix.needsUpdate = true;
     }
     mesh.count = this.n;
     mesh.instanceMatrix.needsUpdate = true;
@@ -557,7 +585,7 @@ export class World {
     this.ribbon = !cityScenery && space.track ? buildRibbon(space.track) : null;
     if (this.ribbon) scene.add(this.ribbon);
 
-    this.ambient = new AmbientTraffic(scene, space, (kind, seed) => art.createObstacle(kind, seed, true), (s) => space.track?.layoutAt(s) ?? null);
+    this.ambient = new AmbientTraffic(scene, space, (kind, seed) => art.createObstacle(kind, seed, true), (s) => space.track?.layoutAt(s) ?? null, (s) => (space.track?.sectionAt(((s % space.track.lapLength) + space.track.lapLength) % space.track.lapLength).roundabout ?? null) !== null);
 
     this.runner = art.createRunner();
     scene.add(this.fill, this.fill.target);
@@ -957,7 +985,8 @@ export class World {
     // Oncoming vehicles are turned by the art to face the runner (lit); same-direction ones keep
     // the parked orientation (front towards -Z: you see their tail lights).
     // Pedestrians walk when they move (either way); street-wide obstacles span the street here.
-    const moving = spawn.kind === "peaton" ? spawn.k !== 0 : spawn.k > 0;
+    // (every pedestrian wears the walking look: the ones who hold a spot pace it)
+    const moving = spawn.kind === "peaton" ? true : spawn.k > 0;
     // The broken-down / doors-open look comes from the role, never the seed (#42); it is a pool key too.
     const zebra = this.zebraAhead(spawn);
     const variant = obstacleVariant(spawn, zebra !== null);
@@ -978,7 +1007,7 @@ export class World {
     const def = OBSTACLE_DEFS[spawn.kind];
     const view: ObstacleView = {
       obj, spawn, knocked: null, seen: this.frame, fade: World.newFade(), wheels, body: obj.children[0] ?? null,
-      wheelAngle: 0, phase: (spawn.seed % 97) * 0.37, drift: null, glows: [], flashT: 0, triangle: null, crosser: null, grow: 1,
+      wheelAngle: 0, phase: (spawn.seed % 97) * 0.37, drift: null, glows: [], flashT: 0, triangle: null, crosser: null, grow: 1, clock: 0,
     };
     const half = def.length / 2;
     if (spawn.k > 0 && def.vehicle) {
@@ -1207,10 +1236,17 @@ export class World {
       // Someone standing still is waiting, not frozen mid-walk: turned to face the street (a
       // quarter turn towards its middle), a little differently each (playtest of 4 December 2026).
       const waiting = person && spawn.k === 0;
-      const yaw = waiting
-        ? (x < 0 ? -1 : 1) * (Math.PI / 2 + (((spawn.seed % 7) - 3) * 0.09))
-        : (spawn.k === 0 && spawn.flipped) || (person && spawn.k < 0) ? Math.PI : 0;
-      space.place(obj, shown, x, 0, yaw, person ? 0 : 1);
+      // ...and nobody stands frozen (playtests of 4 and 5 December 2026): someone who is not going
+      // anywhere paces a few steps up and down the spot they hold, inside their own box.
+      let pace = 0;
+      let yaw = (spawn.k === 0 && spawn.flipped) || (person && spawn.k < 0) ? Math.PI : 0;
+      if (waiting) {
+        view.clock += dt;
+        const a = view.clock * PACE_RATE + view.phase;
+        pace = Math.sin(a) * PACE_REACH;
+        yaw = Math.cos(a) >= 0 ? 0 : Math.PI;
+      }
+      space.place(obj, shown + pace, x, 0, yaw, person ? 0 : 1);
       if (view.grow < 1) view.grow = Math.min(1, view.grow + dt / GROW_TIME);
       obj.scale.setScalar(growScale(view.grow));
       // Driving: wheels turn, the body bobs and sways a touch.

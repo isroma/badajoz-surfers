@@ -65,18 +65,6 @@ function sideOf(p: V): Side {
   return p.x < 0 ? -1 : 1;
 }
 
-const HOODIE_SLEEVE: Profile = [
-  [0, 0.064],
-  [0.1, 0.064],
-  [0.35, 0.061],
-  [0.52, 0.056],
-  [0.66, 0.058],
-  [0.86, 0.053],
-  [0.9, 0.049],
-  [0.93, 0.046],
-  [1, 0.045],
-];
-
 const BARE_ARM: Profile = [
   [0, 0.064],
   [0.12, 0.06],
@@ -149,63 +137,27 @@ const HAT_SPRINGS: SpringDef[] = [
 // clasico: orange hoodie, blue cap, navy shorts, white trainers
 // ---------------------------------------------------------------------------
 
-function hood(b: SkinBuilder, colour: number, lining: number): void {
-  const path: V[] = [];
-  for (let i = 0; i <= 14; i++) {
-    const th = -2.35 + (4.7 * i) / 14;
-    const back = Math.max(0, Math.cos(th));
-    path.push(v3(Math.sin(th) * 0.108, 1.488 - 0.05 * back * back, Math.cos(th) * 0.098 + 0.012 + 0.035 * back * back));
-  }
-  const centre = v3(0, 1.47, 0.01);
-  b.add(
-    tube(path, [[0, 0.006, 0.01, 0.006], [0.12, 0.018, 0.02, 0.018], [0.3, 0.032, 0.032, 0.036], [0.5, 0.048, 0.05, 0.075], [0.7, 0.032, 0.032, 0.036], [0.88, 0.018, 0.02, 0.018], [1, 0.006, 0.01, 0.006]], 10, 14, { up: v3(0, 1, 0), capA: 0.8, capB: 0.8 }),
-    (p, out) => {
-      // the lining shows on the side facing the neck
-      const d = Math.hypot(p.x - centre.x, (p.z - centre.z) * 1.1);
-      out.set(d < 0.1 && p.y > 1.45 ? lining : colour);
-    },
-    { bones: [B.chest, B.neck, B.hood], power: 3, bias: [1, 1.25, 0.75] },
-    { rough: 0.88 },
-  );
-}
-
-function drawstrings(b: SkinBuilder, colour: number, tip: number): void {
-  for (const s of SIDES) {
-    const bone = s < 0 ? B.strL : B.strR;
-    const x = s * 0.044;
-    b.add(tube([v3(x, 1.475, -0.08), v3(x, 1.42, -0.118), v3(x + s * 0.003, 1.33, -0.13)], [[0, 0.0055], [1, 0.005]], 6, 6, { capA: 0.5, capB: 0 }), colour, bone, { rough: 0.8, shade: 0.4 });
-    b.add(ellipsoid(v3(x + s * 0.003, 1.32, -0.13), 0.0075, 0.016, 0.0075, 8, 5), tip, bone, { rough: 0.4 });
-  }
-}
-
 function clasico(b: SkinBuilder, h: HeadCfg): SpringDef[] {
   const O = 0xff6a13;
-  const OD = shade(O, 0.72);
   const teal = 0x12b5a0;
   const navy = 0x1f2c4e;
   headBase(b, h, { fn: shortHair(0.009, 0.48), color: HAIR, rough: 0.75, flat: true });
   cap(b, h, 0x1d6fd8, 0x1a5ec2, 0x22304d, WHITE);
   neck(b, SKIN);
-  torso(b, HOODIE_ROWS, (p, out) => {
-    let c = O;
-    if (p.y < 0.958) c = OD;
-    const back = p.z > 0.03;
-    if (back && p.y > 1.255 && p.y < 1.3) c = WHITE;
-    if (back && p.y > 1.215 && p.y < 1.24) c = teal;
-    if (p.z < -0.06 && p.y > 0.985 && p.y < 1.14) {
-      const hw = 0.118 - (p.y - 0.985) * 0.32;
-      if (Math.abs(p.x) < hw) c = Math.abs(p.x) > hw - 0.012 || p.y > 1.128 ? shade(O, 0.8) : shade(O, 0.92);
-    }
-    out.set(c);
-  }, { extra: [0.952, 0.962, 1.212, 1.218, 1.237, 1.243, 1.252, 1.258, 1.297, 1.303, 0.982, 0.988, 1.125, 1.132], rough: 0.92 });
-  hood(b, O, shade(O, 0.6));
-  drawstrings(b, WHITE, teal);
-  for (const s of SIDES) {
+  // Street clothes with the city's football colours on top: a black and white striped jersey (no
+  // crest), the stripes cut into the shirt so they stay crisp, over the same cap, shorts and trainers.
+  const BLACK = 0x17171a;
+  const W = (Math.PI * 2) / 14;
+  const edges: number[] = [];
+  for (let k = 0; k < 14; k++) edges.push(Math.PI / 2 + (k + 0.5) * W);
+  torsoA(b, FITTED_ROWS, (p, a, out) => {
+    if (p.y > 1.488 || p.y < 0.955 || Number.isNaN(a)) out.set(BLACK);
+    else out.set(((Math.round((a - Math.PI / 2) / W) % 2) + 2) % 2 === 0 ? WHITE : BLACK);
+  }, edges, { extra: [0.95, 0.96, 1.484, 1.492], segs: 14, rough: 0.8 });
+  for (const s of SIDES) shortSleeve(b, s, (p, out) => {
     const a = armPoints(s);
-    sleeveAndHand(b, s, HOODIE_SLEEVE, (p, out) => {
-      out.set(p.distanceTo(a.w) < 0.035 ? OD : O);
-    }, undefined, { rough: 0.92 });
-  }
+    out.set(a.j.y - p.y > 0.1 ? BLACK : WHITE);
+  });
   pelvis(b, navy, { rough: 0.75, top: 0.99 });
   const hemY = P.hipY - 0.29 * (P.hipY - P.ankleY) + 0.035;
   for (const s of SIDES) garmentLeg(b, s, 0.29, 0.1, 0.098, (p, out) => {

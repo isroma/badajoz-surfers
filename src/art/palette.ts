@@ -11,8 +11,12 @@ export const PAL = {
   street: 0xffffff,
   streetCasing: 0xdad3c8,
   road: 0x484f60,
-  /** Carriageway the runner cannot use (beyond a median, side streets): a lighter, greyer road. */
-  roadOff: 0x7d8494,
+  /**
+   * Carriageway the runner cannot use (beyond a median, side streets): the same asphalt, a hair
+   * lighter only so the shader can tell it apart (two greys read as two roads: playtest of
+   * 5 December 2026).
+   */
+  roadOff: 0x4c5364,
   marking: 0xffffff,
   /**
    * Runnable non-road lanes: the pavement's own colour. A darker "path" strip read as a fake

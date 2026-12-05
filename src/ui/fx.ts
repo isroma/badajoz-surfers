@@ -76,7 +76,14 @@ export class Fx {
     );
   }
 
+  /**
+   * During a run nothing pops up over the street (missions, rewards, zone names, callouts, "¡Bien!"):
+   * the owner found them in the way (playtest of 5 December 2026). The tutorial's prompts stay.
+   */
+  quiet = false;
+
   toast(o: ToastOptions): void {
+    if (this.quiet) return;
     const item = { o, el: this.build(o) };
     if (o.key) {
       // Same key: replace in place (showing) or in the queue.
@@ -117,11 +124,12 @@ export class Fx {
   countdown(value: number): void {
     this.countdownEl.replaceChildren();
     const go = value <= 0;
-    const num = h("div", `count${go ? " go" : ""}`, go ? "¡Corre!" : formatInt(value));
+    if (go) return; // (no "go" card: the run just starts)
+    const num = h("div", "count", formatInt(value));
     this.countdownEl.append(num);
     this.later(() => {
       if (num.isConnected) num.remove();
-    }, go ? 900 : 950);
+    }, 950);
   }
 
   /** Zone change: a one-line toast ("Vuelta 2 · Puente Real"). */
@@ -145,19 +153,13 @@ export class Fx {
     this.el.append(el);
   }
 
-  /** Hide the prompt; `good` shows a quick "¡Bien!". */
+  /** Hide the prompt. */
   hideHint(good: boolean): void {
     const el = this.hint;
     this.hint = null;
-    if (!el) {
-      if (good) this.floater("¡Bien!");
-      return;
-    }
-    if (good) {
-      el.replaceChildren(h("div", "tut-label", "¡Bien!"));
-      el.classList.add("good");
-      this.later(() => el.remove(), 650);
-    } else el.remove();
+    void good;
+    if (!el) return;
+    el.remove();
   }
 
   /** Short callouts ("¡Por los pelos!", "¡Adiós, Casco Antiguo! +2.500") as one-line toasts. */
