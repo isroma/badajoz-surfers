@@ -43,7 +43,7 @@ import { getCourse } from "./course";
 
 const PICKUP_VIEW = 150;
 /** A standing pedestrian paces this far (m) either way from their spot, at this rate (rad/s). */
-const PACE_REACH = 0.3;
+const PACE_REACH = 0.45;
 const PACE_RATE = 1.1;
 /** A stopped vehicle within this far (m) of a zebra ahead of it is giving way there. */
 const ZEBRA_REACH = 14;
@@ -391,6 +391,7 @@ class BellotaBatch {
       this.mesh.frustumCulled = false;
       this.mesh.count = 0;
       this.mesh.name = "bellotas";
+      this.mesh.castShadow = true;
       this.scene.add(this.mesh);
       const sp = sprite as THREE.Sprite | null;
       const map = sp ? (sp.material as THREE.SpriteMaterial).map : null;
@@ -403,7 +404,11 @@ class BellotaBatch {
       this.scene.add(this.points);
       const blob = art.createBlobShadow?.(1, 1);
       if (blob) {
-        this.shadows = new THREE.InstancedMesh(blob.geometry, blob.material, BellotaBatch.CAP);
+        // (their own, darker copy of the blob: the shared one is faint because the things it lies
+        // under also cast a real shadow, and an acorn's real one is too small to read)
+        const dark = (blob.material as THREE.MeshBasicMaterial).clone();
+        dark.opacity = 1;
+        this.shadows = new THREE.InstancedMesh(blob.geometry, dark, BellotaBatch.CAP);
         this.shadows.frustumCulled = false;
         this.shadows.count = 0;
         this.shadows.renderOrder = 1;
@@ -452,7 +457,7 @@ class BellotaBatch {
         // on the ground below it; none for the ones up on a roof or a ramp (the shadow would lie under the vehicle)
         const high = (this.ys[i] ?? 0) > 1.7;
         space.place(d, this.ss[i] ?? 0, this.xs[i] ?? 0, 0.03, 0, 0);
-        d.scale.setScalar(high ? 0 : 0.62 * (this.scales[i] ?? 1));
+        d.scale.setScalar(high ? 0 : 0.8 * (this.scales[i] ?? 1));
         d.updateMatrix();
         this.shadows.setMatrixAt(i, d.matrix);
       }
@@ -1437,10 +1442,12 @@ export class World {
   }
 
   /** Debug/verification: where each live obstacle is drawn (id, kind, z, visible, opacity). */
-  debugObstacles(): { id: number; kind: string; k: number; x: number; z: number; visible: boolean; alpha: number }[] {
+  debugObstacles(): { id: number; kind: string; k: number; x: number; z: number; visible: boolean; alpha: number; at: [number, number] }[] {
     return [...this.obstacles.values()].map((v) => ({
       id: v.spawn.id, kind: v.spawn.kind, k: Number(v.spawn.k.toFixed(2)), x: v.spawn.x, z: -Number(obstacleCentre(v.spawn, this.lastP).toFixed(2)),
       visible: v.obj.visible, alpha: Number(v.fade.alpha.toFixed(2)),
+      // where it is drawn (a pedestrian holding a spot paces about its spawn point)
+      at: [Number(v.obj.position.x.toFixed(2)), Number(v.obj.position.z.toFixed(2))],
     }));
   }
 }

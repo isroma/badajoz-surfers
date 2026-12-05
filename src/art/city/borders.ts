@@ -54,6 +54,8 @@ const SEP_HALF = 0.07;
 const SEP_Y = 0.095;
 /** No band closer than this to a wall (it would show through the facade). */
 const WALL_GAP = 0.05;
+/** The band rises at most this far (m) with the surface it stands on. */
+const BAND_LIFT = 0.5;
 
 const WHITE = new THREE.Color(PAL.white);
 export const BAND_YELLOW = new THREE.Color(PAL.sun);
@@ -101,6 +103,18 @@ export function buildBorders(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: num
     const k = side > 0 ? 2 : 0;
     return laneOffsetAt(tr, k, s) + (side * laneWidthAt(tr, k, s)) / 2;
   };
+  /**
+   * A point of the band, standing on what is drawn there: a junction's pavement lies a little above
+   * the route's own level, and the band sank into it until only its top edge showed, coming and
+   * going as the camera moved (playtest of 5 December 2026: "this bit is loading as i move").
+   */
+  const on = (s: number, lat: number, y: number): THREE.Vector3 => {
+    const p = ts.p(s, lat, 0);
+    const g = ctx.surfaceAt(p.x, p.z);
+    if (Number.isFinite(g) && g > p.y) p.y = Math.min(g, p.y + BAND_LIFT);
+    p.y += y;
+    return p;
+  };
   // --- edge bands: one tile per TILE m, aligned to the lap's s --------------------------------
   const first = Math.floor(s0 / TILE) * TILE;
   for (let a = first; a < s1 - 1e-6; a += TILE) {
@@ -115,10 +129,10 @@ export function buildBorders(ctx: CityCtx, bag: Bag, ts: TS, s0: number, s1: num
         return side > 0 ? Math.min(x, w) : Math.max(x, w);
       };
       const foot = (e: number): number => e - side * BAND_IN;
-      const F0 = ts.p(a, foot(e0), 0.01), F1 = ts.p(b, foot(e1), 0.01);
-      const I0 = ts.p(a, cut(e0, a, BAND_SLOPE), BAND_H), I1 = ts.p(b, cut(e1, b, BAND_SLOPE), BAND_H);
-      const O0 = ts.p(a, cut(e0, a, BAND_OUT), BAND_H), O1 = ts.p(b, cut(e1, b, BAND_OUT), BAND_H);
-      const G0 = ts.p(a, cut(e0, a, BAND_OUT), 0), G1 = ts.p(b, cut(e1, b, BAND_OUT), 0);
+      const F0 = on(a, foot(e0), 0.01), F1 = on(b, foot(e1), 0.01);
+      const I0 = on(a, cut(e0, a, BAND_SLOPE), BAND_H), I1 = on(b, cut(e1, b, BAND_SLOPE), BAND_H);
+      const O0 = on(a, cut(e0, a, BAND_OUT), BAND_H), O1 = on(b, cut(e1, b, BAND_OUT), BAND_H);
+      const G0 = on(a, cut(e0, a, BAND_OUT), 0), G1 = on(b, cut(e1, b, BAND_OUT), 0);
       /** The band's surface at s (within the tile) and fraction v across it: foot → fold (sloped face), fold → outer (top). */
       const at = (s: number, v: number): THREE.Vector3 => {
         const t = (s - a) / TILE;
