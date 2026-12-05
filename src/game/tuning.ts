@@ -91,28 +91,30 @@ export const OBSTACLE_SHRINK_TOP = 0.05;
 export const MARGINAL_CLIP = 0.3;
 
 // --- Run: the difficulty curve ----------------------------------------------------------------
+// The run gets harder mostly by what stands in the way, not by speed (the owner, 5 December 2026:
+// "difficulty doesnt go with speed but objects"): the speed rises gently, the density quickly.
 // Everything that makes the run harder is driven by distance (never reset at a new lap) through
 // these knobs: the planned speed, and a 0..1 difficulty that sets the row and pattern gaps, the
 // reaction window, how often a row forces a jump or a roll, and the number of rows per pattern.
 
 /** Planned speed (m/s) by distance before the plateau: a ramp felt within the first minute. */
-export const SPEED_RAMP: readonly (readonly [number, number])[] = [[0, 12], [1000, 18], [3000, 22]];
+export const SPEED_RAMP: readonly (readonly [number, number])[] = [[0, 12], [1000, 14.5], [3000, 17]];
 export const START_SPEED = 12;
 /**
  * Past the ramp the speed approaches SPEED_PLATEAU over SPEED_PLATEAU_SCALE m. (Lap 4's speed
  * sizes the lane blends, lanes.ts GEOMETRY_LAP: 23.5 + 3 × LAP_SPEED_BONUS keeps it.)
  */
-export const SPEED_PLATEAU = 23.5;
-export const SPEED_PLATEAU_SCALE = 2500;
+export const SPEED_PLATEAU = 19;
+export const SPEED_PLATEAU_SCALE = 4000;
 /** Each completed lap adds this much (eased in over LAP_BONUS_EASE m)... */
-export const LAP_SPEED_BONUS = 2;
+export const LAP_SPEED_BONUS = 1;
 /** ...up to a cap that rises by lap: SPEED_CAP + SPEED_CAP_PER_LAP × laps, never over SPEED_MAX. */
-export const SPEED_CAP = 24;
-export const SPEED_CAP_PER_LAP = 2.5;
+export const SPEED_CAP = 20;
+export const SPEED_CAP_PER_LAP = 1.5;
 export const SPEED_MAX = 34;
 
 /** Difficulty (0..1) by distance: a quarter from the start (#47), rising into lap 2, 1 from 10 km. */
-export const DIFFICULTY_RAMP: readonly (readonly [number, number])[] = [[0, 0.25], [500, 0.35], [2000, 0.6], [5000, 0.85], [10000, 1]];
+export const DIFFICULTY_RAMP: readonly (readonly [number, number])[] = [[0, 0.3], [400, 0.5], [1500, 0.75], [3500, 0.92], [6000, 1]];
 /** Rows that force a jump or a roll (street-wide barriers, blocked neighbours) from this difficulty (from the start, after the opening)... */
 export const FORCED_FROM = 0.2;
 /** ...and two forced actions in sequence (a fair gap apart) from this one (≈ 1.6 km). */
@@ -137,7 +139,7 @@ export const FILLER_WEIGHT_DROP = 0.8;
 export const REACTION_EASY = 0.65;
 export const REACTION_HARD = 0.5;
 /** Extra seconds between rows at difficulty 0 (none at 1: rows come down to the reaction window). */
-export const ROW_BREATH = 0.35;
+export const ROW_BREATH = 0.3;
 /**
  * A breathing pause of PATTERN_BREATH s after a pattern longer than LONG_PATTERN s (a hard run of
  * rows), and a random extra up to PATTERN_JITTER s after every pattern (both shrink to a third at

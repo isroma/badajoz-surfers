@@ -646,7 +646,8 @@ export class TrackGenerator {
         const x = laneOffsetAt(track, o.lane, o.d);
         // the tree rule on the line it really stands on (the builder checked the lane's own line,
         // with the pattern's layout: near a street change both may differ)
-        if (!OBSTACLE_DEFS[o.kind].vehicle) {
+        // (a motorbike parked on a pavement counts: only what stands on the carriageway is exempt)
+        if (!OBSTACLE_DEFS[o.kind].vehicle || o.kind === "moto") {
           const def = OBSTACLE_DEFS[o.kind];
           const course = this.course();
           const hit = course

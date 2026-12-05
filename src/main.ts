@@ -31,20 +31,26 @@ const NO_CITY = "No se ha podido cargar el mapa de Badajoz. Comprueba tu conexi�
 
 const shell = createShell(root);
 
-// The real lap comes first: the page keeps showing "Cargando Badajoz…" until it is ready.
-/** The loading line under the spinner ("Cargando Badajoz… calles"). */
-function progress(step: string): void {
+// The real lap comes first: the loading screen (index.html #boot) stays until it is ready.
+/** How far the loading has got, 0..100: the bar, the acorn on it and the number. */
+function progress(percent: number): void {
   const boot = document.getElementById("boot");
-  if (boot) boot.textContent = `Cargando Badajoz… ${step}`;
+  if (!boot) return;
+  boot.style.setProperty("--p", String(Math.min(1, Math.max(0, percent / 100))));
+  const label = document.getElementById("boot-pct");
+  if (label) label.textContent = `${Math.round(percent)} %`;
 }
+/** Let the browser paint the loading screen before a long step holds the page. */
+const paint = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
 
 async function boot(): Promise<void> {
   const t0 = performance.now();
   let world: { city: Awaited<ReturnType<typeof loadCity>>; track: ReturnType<typeof createTrack> };
   try {
-    progress("el mapa");
+    progress(8);
     const city = await loadCity();
-    progress("las calles");
+    progress(38);
+    await paint();
     world = { city, track: createTrack(city) };
     // The shell reuses the engine's track (no second build).
     shell.setCity?.(city, world.track);
@@ -54,10 +60,14 @@ async function boot(): Promise<void> {
   }
   const cityMs = performance.now() - t0;
   try {
-    progress("la ciudad");
+    progress(52);
+    await paint();
     const game = createGame(canvas, shell.gameOptions, world);
     // Keep the loading screen until the menu scene is built and every shader compiled.
+    progress(86);
+    await paint();
     await (game as typeof game & { ready?: Promise<void> }).ready;
+    progress(100);
     (window as Window & { __simpaLoad?: Record<string, number> }).__simpaLoad = { cityMs: Math.round(cityMs), menuMs: Math.round(performance.now() - t0) };
     shell.attach(game);
     // Dev server only: F freezes the frame for a playtest note (src/ui/annotate.ts).

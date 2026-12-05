@@ -614,42 +614,42 @@ interface Palette {
 
 const PALETTES: Readonly<Record<ZoneId, Palette>> = {
   "puente-real": {
-    low: [["valla", 3], ["conos", 3]],
-    wall: [["coche", 4], ["furgoneta", 1]],
+    low: [["valla", 2], ["conos", 2], ["moto", 3]],
+    wall: [["coche", 4], ["furgoneta", 2], ["bus", 1]],
     over: [["andamio", 1]],
     movers: [["coche", 3], ["moto", 1]],
     full: [["valla-larga", 3], ["pancarta", 1]],
   },
   valdepasillas: {
-    low: [["valla", 2], ["conos", 2]],
-    wall: [["coche", 3], ["furgoneta", 3], ["bus", 3], ["contenedor", 1]],
+    low: [["valla", 1.5], ["conos", 1.5], ["moto", 3]],
+    wall: [["coche", 4], ["furgoneta", 3], ["bus", 3]],
     over: [["andamio", 1]],
     movers: [["coche", 3], ["furgoneta", 2], ["bus", 2], ["moto", 1]],
     full: [["valla-larga", 2], ["pancarta", 1]],
   },
   "san-francisco": {
-    low: [["terraza", 3], ["valla", 1.5], ["conos", 1], ["moto", 1.5]],
-    wall: [["contenedor", 4], ["coche", 2], ["furgoneta", 1]],
+    low: [["terraza", 1.5], ["valla", 1.5], ["conos", 1], ["moto", 3]],
+    wall: [["contenedor", 1.5], ["coche", 4], ["furgoneta", 2]],
     over: [["andamio", 2]],
     movers: [["moto", 3], ["coche", 1]],
     full: [["pancarta", 3], ["valla-larga", 1]],
   },
   "casco-antiguo": {
-    low: [["terraza", 3], ["valla", 3], ["moto", 1], ["conos", 1]],
-    wall: [["contenedor", 3], ["coche", 1]],
+    low: [["terraza", 2], ["valla", 2], ["moto", 3], ["conos", 1]],
+    wall: [["contenedor", 1.5], ["coche", 3], ["furgoneta", 1]],
     over: [["andamio", 4]],
     movers: [["moto", 4]],
     full: [["pancarta", 2], ["valla-larga", 2]],
   },
   "alcazaba-palmas": {
-    low: [["conos", 3], ["valla", 3], ["terraza", 1]],
-    wall: [["contenedor", 2], ["coche", 1]],
+    low: [["conos", 2], ["valla", 2], ["terraza", 1], ["moto", 2.5]],
+    wall: [["contenedor", 1], ["coche", 3]],
     over: [["andamio", 3]],
     movers: [["moto", 3]],
     full: [["pancarta", 2], ["valla-larga", 2]],
   },
   "margen-derecha": {
-    low: [["valla", 2], ["conos", 2], ["moto", 1]],
+    low: [["valla", 1.5], ["conos", 1.5], ["moto", 3]],
     wall: [["coche", 4], ["furgoneta", 3], ["bus", 2]],
     over: [["andamio", 1]],
     movers: [["coche", 4], ["furgoneta", 2], ["bus", 2], ["moto", 2]],
@@ -658,8 +658,10 @@ const PALETTES: Readonly<Record<ZoneId, Palette>> = {
 };
 
 const SIDEWALK: Palette = {
-  low: [["bolardos", 3], ["maceta", 2], ["mesa", 1], ["valla", 1]],
-  wall: [["peaton", 3], ["contenedor", 2], ["moto", 1]],
+  low: [["bolardos", 2], ["maceta", 1.5], ["mesa", 1], ["valla", 1], ["moto", 3.5]],
+  // (a motorbike parked on the pavement is everyday Badajoz: with the cars on the road, vehicles
+  // are most of what the runner dodges, as the owner asked on 5 December 2026)
+  wall: [["peaton", 1.4], ["contenedor", 1.2], ["moto", 3.4]],
   over: [["andamio", 2]],
   movers: [["peaton", 1]],
   full: [],
@@ -693,8 +695,8 @@ function palette(b: PatternBuilder, lane?: number): Palette {
     case "pedestrian": {
       const old = ctx.zone === "casco-antiguo" || ctx.zone === "san-francisco";
       pal = {
-        low: [["mesa", 3], ["maceta", 2], ["bolardos", 2], ["terraza", old ? 2 : 0.5], ["valla", 1]],
-        wall: [["peaton", 4], ["contenedor", 1], ["moto", 1]],
+        low: [["mesa", 2.5], ["maceta", 1.5], ["bolardos", 1.5], ["terraza", old ? 2 : 0.5], ["valla", 1], ["moto", 3]],
+        wall: [["peaton", 2.5], ["contenedor", 1], ["moto", 2.5]],
         over: [["andamio", 2]],
         movers: [["peaton", 4], ["moto", 0.6]],
         full: road ? [] : base.full,
@@ -792,7 +794,7 @@ const single: PatternFn = (b) => {
   const lane = rng.pick(choices);
   const pal = palette(b, lane);
   // (aimed at a pavement that clutter rarely fits, under its trees: often someone walking there)
-  const walker = target !== undefined && role === "wall" && !b.isRoad(lane) && pal.wall.some(([k]) => k === "peaton");
+  const walker = target !== undefined && role === "wall" && !b.isRoad(lane) && pal.wall.some(([k]) => k === "peaton") && b.rng.chance(0.4);
   const kind = walker ? "peaton" : b.pick(role === "low" ? pal.low : role === "wall" ? pal.wall : pal.over);
   const front = b.start + b.approach(lane);
   const end = role === "wall" ? b.wall(kind, lane, front) : b.place(kind, lane, front);
@@ -1459,7 +1461,7 @@ export type PatternName = keyof typeof PATTERNS;
  * obvious-way rule (fairness.ts) they are mostly roof routes beside an open lane; driving traffic
  * (overtake, oncoming) more common, so most vehicles still drive.
  */
-const REWEIGHT: Partial<Record<PatternName, number>> = { carHop: 0.5, trafficJam: 0.5, overtake: 3.2, oncoming: 1.2 };
+const REWEIGHT: Partial<Record<PatternName, number>> = { carHop: 1, trafficJam: 1, overtake: 4, oncoming: 2.4 };
 
 /** Patterns whose rows force a jump or a roll on the line (more of them as the difficulty grows). */
 const FORCED_PATTERNS: ReadonlySet<PatternName> = new Set<PatternName>(["fullBarrier", "arcValla", "andamioRoll", "twoBlock"]);
@@ -1472,7 +1474,7 @@ export function patternWeights(ctx: PatternContext): Weights<PatternName> {
   const pedestrianStreet = kinds.length > 0 && kinds.every((k) => k !== "road");
   // The real streets add their own moments: buses at real stops, people on foot, the grass median.
   const city: [PatternName, number][] = [
-    ["crowd", pedestrianStreet ? 5 : foot > 0 ? 1.2 : 0],
+    ["crowd", pedestrianStreet ? 2.5 : foot > 0 ? 0.5 : 0],
   ];
   // The difficulty shifts weight from filler to rows that force a jump or a roll (none of the
   // street-wide ones before FORCED_FROM).
