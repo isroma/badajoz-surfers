@@ -210,9 +210,10 @@ function buildContenedor(b: Builder, seed: number): void {
 /** A row of three cast-iron bollards (the old town's "bolardos") with a chain. */
 function buildBolardos(b: Builder): void {
   for (const x of [-0.65, 0, 0.65]) {
-    b.cyl(x, 0, 0, 0.11, 0.7, 0x24272a, 8, SOLID, 0.09);
-    b.sphere(x, 0.74, 0, 0.1, 0.08, 0.1, 0x24272a, SOLID, 8, 4);
-    b.cyl(x, 0.55, 0, 0.115, 0.05, 0xc9a23a, 8, SOLID);
+    // (stout posts: a thin one's shadow washed out, leaving only its cap's as a blur off its foot)
+    b.cyl(x, 0, 0, 0.16, 0.7, 0x24272a, 8, SOLID, 0.13);
+    b.sphere(x, 0.75, 0, 0.14, 0.1, 0.14, 0x24272a, SOLID, 8, 4);
+    b.cyl(x, 0.55, 0, 0.165, 0.05, 0xc9a23a, 8, SOLID);
   }
   for (const x of [-0.33, 0.33]) b.add(T.torus(Math.PI, 0.04, 4, 8), xf(x, 0.62, 0, 0.32, 0.15, 0.32, 0, 0, Math.PI), 0x1a1a1a, SOLID);
 }

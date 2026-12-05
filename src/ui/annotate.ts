@@ -40,7 +40,7 @@ export function installAnnotations(canvas: HTMLCanvasElement): void {
     const stats = d.stats();
     const player = (stats["player"] ?? null) as Record<string, unknown> | null;
     const meta: Record<string, string | number | boolean | null> = {
-      time: new Date().toLocaleTimeString("es-ES"),
+      time: new Date().toLocaleTimeString("en-GB"),
       state: String(stats["state"] ?? ""),
       distance: player && typeof player["distance"] === "number" ? Math.round(player["distance"]) : null,
       lane: player && typeof player["lane"] === "number" ? player["lane"] : null,
@@ -61,11 +61,11 @@ export function installAnnotations(canvas: HTMLCanvasElement): void {
     const panel = document.createElement("div");
     panel.style.cssText = "position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:min(560px,92vw);background:#1c2230f2;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;cursor:default;box-shadow:0 8px 30px #0008";
     const hint = document.createElement("div");
-    hint.textContent = `Nota ${count + 1} · arrastra para marcar una zona (opcional) · Intro guarda · Esc cancela`;
+    hint.textContent = `Note ${count + 1} · drag to mark an area (optional) · Enter saves · Esc cancels`;
     hint.style.cssText = "opacity:.8;font-size:12px";
     const text = document.createElement("textarea");
     text.rows = 3;
-    text.placeholder = "¿Qué has visto?";
+    text.placeholder = "What did you see?";
     text.style.cssText = "width:100%;box-sizing:border-box;border-radius:8px;border:1px solid #fff3;background:#0c101a;color:#fff;padding:8px;font:inherit;resize:vertical";
     const row = document.createElement("div");
     row.style.cssText = "display:flex;gap:8px;justify-content:flex-end";
@@ -76,8 +76,8 @@ export function installAnnotations(canvas: HTMLCanvasElement): void {
       b.style.cssText = `border:0;border-radius:8px;padding:8px 14px;font:600 14px system-ui,sans-serif;cursor:pointer;${primary ? "background:#ffc53d;color:#1c2230" : "background:#ffffff22;color:#fff"}`;
       return b;
     };
-    const cancel = mk("Cancelar", false);
-    const save = mk("Guardar", true);
+    const cancel = mk("Cancel", false);
+    const save = mk("Save", true);
     row.append(cancel, save);
     panel.append(hint, text, row);
     veil.append(img, boxEl, panel);
@@ -155,12 +155,12 @@ export function installAnnotations(canvas: HTMLCanvasElement): void {
           body: JSON.stringify({ run, n, comment: text.value, image: out.toDataURL("image/jpeg", 0.88), meta: { ...meta, box: box ? "yes" : "no" } }),
         });
         const body = (await res.json()) as { ok: boolean; path?: string; error?: string };
-        if (!body.ok) throw new Error(body.error ?? "no se pudo guardar");
+        if (!body.ok) throw new Error(body.error ?? "could not save");
         count = n;
         close();
-        toast(`Nota ${n} guardada en ${body.path ?? "playtest/"}`);
+        toast(`Note ${n} saved to ${body.path ?? "playtest/"}`);
       } catch (error) {
-        toast(`No se pudo guardar la nota: ${String(error)}`, true);
+        toast(`Could not save the note: ${String(error)}`, true);
       }
     };
     // keys typed in the note must not reach the game
@@ -192,5 +192,5 @@ export function installAnnotations(canvas: HTMLCanvasElement): void {
     },
     true,
   );
-  toast("Modo de pruebas: pulsa F para anotar lo que ves");
+  toast("Playtest mode: press F to note what you see");
 }

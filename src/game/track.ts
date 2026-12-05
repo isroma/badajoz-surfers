@@ -968,6 +968,8 @@ export class TrackGenerator {
       .map(onLine)
       .filter((p): p is Omit<PickupSpawn, "id"> => p !== null)
       .filter((p) => (p.ride !== undefined || !this.runOver(p.x, p.d, p.y, b.obstacles)) && !this.blockedPickup(p.d, p.y))
+      // (no acorns on a ramp truck: two squeezed onto its slope read as a mistake, playtest of 5 December 2026)
+      .filter((p) => p.kind !== "bellota" || !b.obstacles.some((o) => o.kind === "camion-rampa" && Math.abs(o.x - p.x) < 1.4 && footprintOf(o)[0] - 0.5 < p.d && footprintOf(o)[1] + 0.5 > p.d))
       .map((p) => ({ ...p, id: this.nextId++ }));
 
     // Letters and power-ups.

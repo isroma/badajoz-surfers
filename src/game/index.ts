@@ -36,6 +36,9 @@ import { forcedRows } from "./fairness";
 import { LAP_LENGTH, TICK, difficultyAt, reactionWindow, rowGapTime, setDifficultyOverride, speedAt, zoneAt } from "./tuning";
 import { World } from "./world";
 
+/** How far ahead of himself, as a share of his gap to the runner, the waiter reads the runner's path. */
+const WAITER_LEAD = 0.55;
+
 export interface GameDebug {
   setInvincible(on: boolean): void;
   setBot(on: boolean): void;
@@ -741,7 +744,9 @@ class Game implements GameApi {
       const wp = p - gap;
       const sample = this.pathSample;
       let wy = 0;
-      if (this.path.sample(wp, sample)) {
+      // (he copies a move a little before he reaches the spot where the runner made it: at the
+      // spot itself he read as slow to react, playtest of 5 December 2026)
+      if (this.path.sample(wp + gap * WAITER_LEAD, sample)) {
         this.waiterX = sample.x;
         wy = sample.y;
       } else {

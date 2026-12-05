@@ -477,7 +477,9 @@ export class PatternBuilder {
     const role: VehicleRole =
       flow === 1 ? (kind === "bus" && lane === this.n - 1 ? "bus-stop" : this.rng.chance(0.5) ? "broken" : "lights")
       : flow === -1 ? (!atLine && this.rng.chance(0.5) ? "broken" : "lights") : "parked";
-    return this.place(kind, lane, front, role);
+    // (a bus never breaks down: it waits, at its stop or in the queue; playtest of 5 December 2026)
+    const shown: VehicleRole = role === "broken" && kind === "bus" ? "lights" : role;
+    return this.place(kind, lane, front, shown);
   }
 
   /** Oncoming vehicle whose footprint starts at `front`. Returns its footprint end (rejects the pattern if it cannot drive). */

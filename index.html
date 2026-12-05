@@ -32,7 +32,7 @@
       .boot-title { font-size: 2.3em; font-weight: 800; letter-spacing: 0.01em; }
       .boot-title span { color: #ffc53d; }
       .boot-road {
-        position: relative; width: min(72vw, 21em); height: 0.62em; border-radius: 0.31em; background: #2b3760; overflow: visible;
+        position: relative; width: min(72vw, 21em); height: 0.8em; border-radius: 0.4em; background: #2b3760; overflow: visible; margin-top: 1.6em;
       }
       .boot-road::after {
         content: ""; position: absolute; left: 0.5em; right: 0.5em; top: 50%; height: 0.07em; margin-top: -0.035em;
@@ -43,12 +43,14 @@
         transform: scaleX(var(--p, 0)); transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
       }
       .boot-acorn {
-        position: absolute; left: 0; top: 50%; width: 1.5em; height: 1.5em; margin: -1.45em 0 0 -0.75em; z-index: 1;
+        position: absolute; left: 0; top: 50%; width: 2.3em; height: 2.3em; margin: -2.5em 0 0 -1.15em; z-index: 1;
         transform: translateX(calc(var(--p, 0) * min(72vw, 21em))); transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
       }
       .boot-acorn svg { width: 100%; height: 100%; display: block; animation: boot-hop 0.52s ease-in-out infinite alternate; }
       @keyframes boot-hop { from { transform: translateY(0) rotate(-9deg); } to { transform: translateY(-0.34em) rotate(11deg); } }
-      .boot-pct { font-size: 0.95em; font-variant-numeric: tabular-nums; opacity: 0.85; }
+      .boot-pct { font-size: 1.25em; font-variant-numeric: tabular-nums; }
+      /* the city's skyline behind it all: the Puente Real's pylon, Puerta de Palmas, the Espantaperros tower */
+      .boot-sky { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 34vh; fill: #1f2e5c; }
       @media (prefers-reduced-motion: reduce) { .boot-acorn svg { animation: none; } .boot-fill, .boot-acorn { transition: none; } }
       .noscript { flex-direction: column; text-align: center; padding: 1em; pointer-events: auto; background: #141f3f; }
       .noscript strong { color: #ffc53d; font-size: 1.6em; }
@@ -58,6 +60,10 @@
     <canvas id="game"></canvas>
     <div id="ui"></div>
     <div id="boot" role="status" aria-label="Cargando Badajoz Surfers">
+      <svg class="boot-sky" viewBox="0 0 400 100" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <path d="M0 100V78h18V62h14v16h20V70h10V54h6v16h22v-8h16v8h10V40l3-34 3 34v38h14V66h8V52h4v-6h3v6h4v-6h3v6h4v14h6V56h4v-6h3v6h4v-6h3v6h4v10h8V52h4v-6h3v6h10v-6h3v6h4v14h14V60h12v18h10V58h6v-9h2v-5h2v5h2v9h6v20h16V68h12v10h18V64h10v14h14V72h12v6h22v22z"/>
+        <path d="M118 6 96 78h2L119 12 142 78h2z" opacity="0.6"/>
+      </svg>
       <div class="boot-title">Badajoz <span>Surfers</span></div>
       <div class="boot-road">
         <div class="boot-fill"></div>

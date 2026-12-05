@@ -23,7 +23,7 @@ const CLEAR = 0.4;
 const KINDS: readonly ObstacleKind[] = ["coche", "coche", "coche", "furgoneta", "coche", "bus"];
 const FADE = 0.5;
 /** A vehicle is only put on a lane that goes on at least this far (m). */
-const CLEAR_RUN = 260;
+const CLEAR_RUN = 150;
 /** What ambient traffic drives at (m/s, about 50 km/h). */
 export const TOWN_SPEED = 13.5;
 /** Above this runner speed, traffic going the runner's way is met from behind it, not passed by it. */
@@ -77,6 +77,8 @@ export class AmbientTraffic {
     private readonly space: TrackSpace,
     private readonly create: (kind: ObstacleKind, seed: number) => THREE.Object3D,
     private readonly layoutAt: (s: number) => LaneLayout | null,
+    /** On a roundabout at s: its lanes curve round the island, which a lane drawn straight would cut across. */
+    private readonly onRing: (s: number) => boolean = () => false,
   ) {}
 
   /** Number on the road (tests, stats). */
@@ -108,6 +110,8 @@ export class AmbientTraffic {
 
   /** Whether (s, lat) is still a free ambient lane. */
   private valid(s: number, lat: number, flow: number): boolean {
+    // (never round a ring: scenery cars drove straight over its island, playtest of 5 December 2026)
+    if (this.onRing(s)) return false;
     return ambientLanes(this.layoutAt(s)).some((l) => l.flow === flow && Math.abs(l.lat - lat) < 0.6);
   }
 
